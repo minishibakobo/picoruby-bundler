@@ -1,3 +1,6 @@
+#if defined(__linux__)
+#define _GNU_SOURCE
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -33,8 +36,32 @@ extern struct mrb_data_type mrb_io_type;
 #define ST_CTIM(st) ((st)->st_ctim)
 #endif
 
+struct birth_time {
+  int known;
+  long long sec;
+  long nsec;
+};
+
+static void
+linux_birth_time(int dirfd, const char *path, int flags, struct birth_time *birth)
+{
+  birth->known = 0;
+#if defined(__linux__) && defined(STATX_BTIME)
+  struct statx stx;
+  if (statx(dirfd, path, flags, STATX_BTIME, &stx) == 0 && (stx.stx_mask & STATX_BTIME)) {
+    birth->known = 1;
+    birth->sec = stx.stx_btime.tv_sec;
+    birth->nsec = stx.stx_btime.tv_nsec;
+  }
+#else
+  (void)dirfd;
+  (void)path;
+  (void)flags;
+#endif
+}
+
 static mrb_value
-stat_values(mrb_state *mrb, struct stat *st)
+stat_values(mrb_state *mrb, struct stat *st, struct birth_time *birth)
 {
   mrb_value values[22];
   values[0] = mrb_int_value(mrb, (mrb_int)st->st_dev);
@@ -57,8 +84,8 @@ stat_values(mrb_state *mrb, struct stat *st)
   values[16] = mrb_int_value(mrb, (mrb_int)st->st_birthtimespec.tv_sec);
   values[17] = mrb_int_value(mrb, (mrb_int)st->st_birthtimespec.tv_nsec);
 #else
-  values[16] = mrb_nil_value();
-  values[17] = mrb_nil_value();
+  values[16] = birth->known ? mrb_int_value(mrb, (mrb_int)birth->sec) : mrb_nil_value();
+  values[17] = birth->known ? mrb_int_value(mrb, (mrb_int)birth->nsec) : mrb_nil_value();
 #endif
   values[18] = mrb_int_value(mrb, (mrb_int)major(st->st_dev));
   values[19] = mrb_int_value(mrb, (mrb_int)minor(st->st_dev));
@@ -73,8 +100,10 @@ posix_native_stat(mrb_state *mrb, mrb_value self)
   const char *path;
   struct stat st;
   mrb_get_args(mrb, "z", &path);
+  struct birth_time birth;
   if (stat(path, &st) == -1) mrb_sys_fail(mrb, path);
-  return stat_values(mrb, &st);
+  linux_birth_time(AT_FDCWD, path, 0, &birth);
+  return stat_values(mrb, &st, &birth);
 }
 
 static mrb_value
@@ -83,8 +112,10 @@ posix_native_lstat(mrb_state *mrb, mrb_value self)
   const char *path;
   struct stat st;
   mrb_get_args(mrb, "z", &path);
+  struct birth_time birth;
   if (lstat(path, &st) == -1) mrb_sys_fail(mrb, path);
-  return stat_values(mrb, &st);
+  linux_birth_time(AT_FDCWD, path, AT_SYMLINK_NOFOLLOW, &birth);
+  return stat_values(mrb, &st, &birth);
 }
 
 static mrb_value
@@ -93,8 +124,22 @@ posix_native_fstat(mrb_state *mrb, mrb_value self)
   mrb_int fd;
   struct stat st;
   mrb_get_args(mrb, "i", &fd);
+  struct birth_time birth;
   if (fstat((int)fd, &st) == -1) mrb_sys_fail(mrb, NULL);
-  return stat_values(mrb, &st);
+#if defined(__linux__)
+  linux_birth_time((int)fd, "", AT_EMPTY_PATH, &birth);
+#else
+  linux_birth_time(-1, NULL, 0, &birth);
+#endif
+  return stat_values(mrb, &st, &birth);
+}
+
+static mrb_value
+posix_native_strerror(mrb_state *mrb, mrb_value self)
+{
+  mrb_int number;
+  mrb_get_args(mrb, "i", &number);
+  return mrb_str_new_cstr(mrb, strerror((int)number));
 }
 
 static mrb_value
@@ -351,6 +396,10 @@ mrb_picoruby_posix_native_gem_init(mrb_state *mrb)
   mrb_define_module_function(mrb, module, "spawn", posix_native_spawn, MRB_ARGS_REQ(5));
   mrb_define_module_function(mrb, module, "stop_tick", posix_native_stop_tick, MRB_ARGS_NONE());
   mrb_define_module_function(mrb, module, "resume_tick", posix_native_resume_tick, MRB_ARGS_NONE());
+  mrb_define_module_function(mrb, module, "strerror", posix_native_strerror, MRB_ARGS_REQ(1));
+#if defined(__linux__) && defined(STATX_BTIME)
+  mrb_define_const(mrb, module, "STATX", mrb_true_value());
+#endif
   mrb_define_const(mrb, module, "OPEN_FLAGS", open_flags(mrb));
   mrb_define_const(mrb, module, "F_GETFL", mrb_fixnum_value(F_GETFL));
   mrb_define_const(mrb, module, "F_SETFL", mrb_fixnum_value(F_SETFL));

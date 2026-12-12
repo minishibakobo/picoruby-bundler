@@ -49,7 +49,8 @@ The socket library of the build is `mruby-socket`, from the same directory, in p
 
 | Module function | Calls | Returns |
 | --- | --- | --- |
-| `stat(path)`, `lstat(path)`, `fstat(fd)` | `stat`, `lstat`, `fstat` | Array of `dev`, `ino`, `mode`, `nlink`, `uid`, `gid`, `rdev`, `size`, `blksize`, `blocks`, the seconds and nanoseconds of `atime`, `mtime`, `ctime` and the birth time (`nil` where `struct stat` has none), and the `major` and `minor` of `dev` and `rdev` |
+| `stat(path)`, `lstat(path)`, `fstat(fd)` | `stat`, `lstat`, `fstat`, and on Linux `statx` with `STATX_BTIME` for the birth time | Array of `dev`, `ino`, `mode`, `nlink`, `uid`, `gid`, `rdev`, `size`, `blksize`, `blocks`, the seconds and nanoseconds of `atime`, `mtime`, `ctime` and the birth time (`nil` where neither `struct stat` nor `statx` gives one), and the `major` and `minor` of `dev` and `rdev` |
+| `strerror(errno)` | `strerror` | String |
 | `fcntl(fd, cmd, arg)` | `fcntl` | Integer |
 | `lseek(fd, offset, whence)` | `lseek` | Integer offset |
 | `read_pending(io)` | none: `buf->len` of the IO's `struct mrb_io` | Integer, the bytes the IO has read ahead |
@@ -61,8 +62,7 @@ The socket library of the build is `mruby-socket`, from the same directory, in p
 
 The interval timer of `ITIMER_REAL` stays through `execve` and is cleared in the child of `fork`. picoruby-polyfill calls `stop_tick` before `exec`, so that the program run does not get `SIGALRM`, and `resume_tick` in the child of `fork` and `IO.popen("-")`, so that `sleep` returns there. `picoruby-posix-native` keeps the parent's timer with `pthread_atfork`.
 
-Its constants are `OPEN_FLAGS`, a Hash from each name of `MRB_O_*` whose `O_*` the platform defines, and `BINARY` and `SHARE_DELETE`, to the pair of the platform's value (0 for `BINARY` and `SHARE_DELETE` where the platform lacks them) and the `MRB_O_*` value; `F_GETFL` and `F_SETFL`; and `SEEK_DATA`, `SEEK_HOLE` and `EHWPOISON` where the platform defines them.
-
+Its constants are `OPEN_FLAGS`, a Hash from each name of `MRB_O_*` whose `O_*` the platform defines, and `BINARY` and `SHARE_DELETE`, to the pair of the platform's value (0 for `BINARY` and `SHARE_DELETE` where the platform lacks them) and the `MRB_O_*` value; `F_GETFL` and `F_SETFL`; `SEEK_DATA`, `SEEK_HOLE` and `EHWPOISON` where the platform defines them; and `STATX`, `true`, where `statx` gives the birth time.
 `examples/rails/template.rb` is a Rails app template. It writes three places in the generated app:
 
 - `Gemfile`: the plugin line and the picoruby-polyfill line
