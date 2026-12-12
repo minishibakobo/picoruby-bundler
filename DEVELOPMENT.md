@@ -15,6 +15,7 @@ This repository is the Bundler plugin gem `bundler-picoruby`. The gem ships `plu
 | `mrbgems/picoruby-prism-native` | PicoRuby build | Yes | The mrbgem that defines `PrismNative` |
 | `mrbgems/picoruby-posix-native` | PicoRuby build | Yes | The mrbgem that defines `PosixNative` |
 | `examples/rails` | CRuby | No | An example Rails app template |
+| `examples/rubicure` | CRuby and PicoRuby | No | An example script app that uses the rubicure gem |
 | `test` | CRuby and PicoRuby | No | Runs the same code on CRuby and PicoRuby and compares the results |
 | `tools` | CRuby | No | Development scripts |
 

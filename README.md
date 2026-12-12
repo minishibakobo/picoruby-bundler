@@ -69,6 +69,8 @@ Gems with C extensions run only when PicoRuby or picoruby-polyfill has a replace
 
 To create a new Rails app, run `rails new <app> -m <picoruby-bundler>/examples/rails/template.rb`, then `bundle picoruby build` in the app. The app's `Gemfile` has the lines from "Installing the plugin", `config/application.rb` has the setting in the table, and `bin/rails server` starts the server on PicoRuby through `bundle picoruby exec`.
 
+[examples/rubicure](examples/rubicure) is a script that uses the [rubicure](https://github.com/sue445/rubicure) gem. Run `bundle install` and `bundle picoruby build` in it, then `bundle picoruby exec ruby precure.rb`.
+
 ## Environment variables
 
 | Name | Meaning |

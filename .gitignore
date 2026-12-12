@@ -4,3 +4,5 @@
 /test/stdlib/bundler_require_fixtures/.bundle/
 /test/cache/
 /test/generated/
+/examples/rubicure/.bundle/
+/examples/rubicure/Gemfile.lock
