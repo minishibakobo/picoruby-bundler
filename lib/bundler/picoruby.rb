@@ -289,7 +289,7 @@ module Bundler
 
     def self.rubygems_literals(specs)
       literals(
-        { "VERSION" => Gem::VERSION, "dir" => Gem.dir, "path" => Gem.path, "default_dir" => Gem.default_dir, "constants" => GEM_CONSTANTS.to_h { |name| [name, Gem.const_get(name)] } },
+        { "VERSION" => Gem::VERSION, "dir" => Gem.dir, "path" => Gem.path, "default_dir" => Gem.default_dir, "ruby_version" => Gem.ruby_version.to_s, "constants" => GEM_CONSTANTS.to_h { |name| [name, Gem.const_get(name)] } },
         *spec_records(specs)
       )
     end

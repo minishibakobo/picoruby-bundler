@@ -73,4 +73,9 @@ check("Gem.plugin_suffix_regexp", [true, false]) { [Gem.plugin_suffix_regexp.mat
 check("Gem.location_of_caller", [__FILE__, __LINE__]) { Gem.location_of_caller(0) }
 check("Gem.rubygems_version", Gem::Version.new(Gem::VERSION)) { Gem.rubygems_version }
 
+check("Gem.try_activate", [true, true, false, false]) { [Gem.try_activate("bigdecimal"), Gem.try_activate("drb/drb"), Gem.try_activate("brqplain"), Gem.try_activate("nonexistent/thing")] }
+check("Gem.try_activate of a default gem out of the bundle", [false, true, true, true]) { [Gem.loaded_specs.key?("net-http"), Gem.try_activate("net/http"), Gem.loaded_specs.key?("net-http"), Gem::Specification.find_inactive_by_path("net/http").nil?] }
+puts "Gem.ruby_version #{Gem.ruby_version}"
+check("Gem.ruby_version", [Gem::Version, true]) { [Gem.ruby_version.class, Gem.ruby_version.equal?(Gem.ruby_version)] }
+
 check_finish

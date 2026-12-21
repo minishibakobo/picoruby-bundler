@@ -1260,6 +1260,15 @@ module Gem
         @all.find { |spec| spec.full_name == full_name }&.to_spec
       end
 
+      def find_by_path(path)
+        path = path.dup.freeze
+        @all.find { |spec| spec.contains_requirable_file?(path) }&.to_spec
+      end
+
+      def find_inactive_by_path(path)
+        @all.find { |spec| !spec.activated? && spec.contains_requirable_file?(path) }&.to_spec
+      end
+
       def latest_specs(prerelease = false)
         latest = {}
         @all.reverse_each do |spec|

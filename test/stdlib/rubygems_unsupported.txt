@@ -85,7 +85,6 @@ Gem.read_binary: rubygems is not run on PicoRuby: Bundler resolved the gems in C
 Gem.refresh: rubygems is not run on PicoRuby: Bundler resolved the gems in CRuby, so there is no installed-gem database, installer, source or command to back it
 Gem.register_default_spec: rubygems is not run on PicoRuby: Bundler resolved the gems in CRuby, so there is no installed-gem database, installer, source or command to back it
 Gem.ruby_engine: rubygems is not run on PicoRuby: Bundler resolved the gems in CRuby, so there is no installed-gem database, installer, source or command to back it
-Gem.ruby_version: rubygems is not run on PicoRuby: Bundler resolved the gems in CRuby, so there is no installed-gem database, installer, source or command to back it
 Gem.set_target_rbconfig: rubygems is not run on PicoRuby: Bundler resolved the gems in CRuby, so there is no installed-gem database, installer, source or command to back it
 Gem.solaris_platform?: rubygems is not run on PicoRuby: Bundler resolved the gems in CRuby, so there is no installed-gem database, installer, source or command to back it
 Gem.sources: rubygems is not run on PicoRuby: Bundler resolved the gems in CRuby, so there is no installed-gem database, installer, source or command to back it
@@ -94,7 +93,6 @@ Gem.spec_cache_dir: rubygems is not run on PicoRuby: Bundler resolved the gems i
 Gem.state_file: rubygems is not run on PicoRuby: Bundler resolved the gems in CRuby, so there is no installed-gem database, installer, source or command to back it
 Gem.state_home: rubygems is not run on PicoRuby: Bundler resolved the gems in CRuby, so there is no installed-gem database, installer, source or command to back it
 Gem.time: rubygems is not run on PicoRuby: Bundler resolved the gems in CRuby, so there is no installed-gem database, installer, source or command to back it
-Gem.try_activate: rubygems is not run on PicoRuby: Bundler resolved the gems in CRuby, so there is no installed-gem database, installer, source or command to back it
 Gem.ui: rubygems is not run on PicoRuby: Bundler resolved the gems in CRuby, so there is no installed-gem database, installer, source or command to back it
 Gem.use_gemdeps: rubygems is not run on PicoRuby: Bundler resolved the gems in CRuby, so there is no installed-gem database, installer, source or command to back it
 Gem.use_paths: rubygems is not run on PicoRuby: Bundler resolved the gems in CRuby, so there is no installed-gem database, installer, source or command to back it

@@ -16,6 +16,7 @@ module Gem
   @dir = data["dir"]
   @path = data["path"]
   @default_dir = data["default_dir"]
+  @ruby_version_string = data["ruby_version"]
   @loaded_specs = {}
   @platforms = []
 
@@ -132,6 +133,20 @@ module Gem
 
   def self.loaded_specs
     @loaded_specs
+  end
+
+  def self.try_activate(path)
+    spec = Gem::Specification.find_by_path(path)
+    return false unless spec
+    return true if spec.activated?
+    spec.activated = true
+    @loaded_specs[spec.name] = spec
+    spec.full_require_paths.each { |dir| $LOAD_PATH << dir unless $LOAD_PATH.include?(dir) }
+    true
+  end
+
+  def self.ruby_version
+    @ruby_version ||= Gem::Version.new(@ruby_version_string)
   end
 
   def self.rubygems_version

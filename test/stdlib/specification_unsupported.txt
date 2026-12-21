@@ -16,10 +16,8 @@ Gem::Specification.dirs=: the spec list is what Bundler resolved, written at bun
 Gem::Specification.each_gemspec: internal of rubygems' spec store and resolver, with no caller on PicoRuby
 Gem::Specification.each_spec: internal of rubygems' spec store and resolver, with no caller on PicoRuby
 Gem::Specification.find_active_stub_by_path: rubygems searches the gem's directory under gems_dir/full_name, which is not where a path or git gem lives; PicoRuby has no such directory layout to search
-Gem::Specification.find_by_path: rubygems searches the gem's directory under gems_dir/full_name, which is not where a path or git gem lives; PicoRuby has no such directory layout to search
 Gem::Specification.find_in_unresolved: internal of rubygems' spec store and resolver, with no caller on PicoRuby
 Gem::Specification.find_in_unresolved_tree: internal of rubygems' spec store and resolver, with no caller on PicoRuby
-Gem::Specification.find_inactive_by_path: rubygems searches the gem's directory under gems_dir/full_name, which is not where a path or git gem lives; PicoRuby has no such directory layout to search
 Gem::Specification.find_unloaded_by_path: rubygems searches the gem's directory under gems_dir/full_name, which is not where a path or git gem lives; PicoRuby has no such directory layout to search
 Gem::Specification.from_yaml: needs Gem.load_yaml and Gem::SafeYAML, which PicoRuby does not run
 Gem::Specification.gemspec_stubs_in: internal of rubygems' spec store and resolver, with no caller on PicoRuby

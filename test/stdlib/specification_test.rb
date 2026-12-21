@@ -572,4 +572,9 @@ check("Gem::Specification#validate_for_resolution", [nil, "missing value for att
   [good.validate_for_resolution, message]
 end
 
+FIND_PATHS = ["bigdecimal", "bigdecimal/util", "drb/drb", "date", "brqplain", "picoruby_polyfill", "nonexistent/thing"]
+check("Gem::Specification.find_by_path", ["bigdecimal-4.1.3", "bigdecimal-4.1.3", "drb-2.3.0", "date-3.6.0", nil, nil, nil]) { FIND_PATHS.map { |path| Gem::Specification.find_by_path(path)&.full_name } }
+["bigdecimal", "json", "net/http", "nonexistent/thing"].each { |path| puts "Gem::Specification.find_inactive_by_path #{path} #{Gem::Specification.find_inactive_by_path(path)&.full_name.inspect}" }
+check("Gem::Specification.find_inactive_by_path", [nil, nil]) { [Gem::Specification.find_inactive_by_path("bigdecimal"), Gem::Specification.find_inactive_by_path("nonexistent/thing")] }
+
 check_finish
