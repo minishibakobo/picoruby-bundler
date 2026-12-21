@@ -1,7 +1,6 @@
-load File.join(MRUBY_ROOT, "build_config", "host-full.rb")
+load File.join(MRUBY_ROOT, "build_config", "default.rb")
 
 MRuby.targets["host"].instance_eval do
-  cc.defines << "MRB_USE_REFINEMENTS"
   cc.defines << "MRB_USE_ALL_SYMBOLS"
   gems.delete "picoruby-logger"
   gems.delete "picoruby-net-http"
@@ -13,12 +12,28 @@ MRuby.targets["host"].instance_eval do
   gems.delete "picoruby-net-mqtt"
   gem core: "picoruby-mbedtls"
   gem gemdir: "#{MRUBY_ROOT}/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-socket"
-  gems["mruby-compiler"].build_config_initializer = proc do
-    cc.defines.delete "PRISM_BUILD_MINIMAL"
-    cc.defines << "PRISM_EXCLUDE_JSON"
-    cc.defines << "PRISM_EXCLUDE_PRETTYPRINT"
-    cc.defines << "PRISM_ENCODING_EXCLUDE_FULL"
-  end
+  %w[
+    picoruby-bin-picoirb
+    picoruby-prism
+    picoruby-regexp-ext
+    picoruby-string-grapheme
+    picoruby-rubygems
+    picoruby-rbconfig
+    picoruby-pathname
+    picoruby-date
+    picoruby-strscan
+    picoruby-bigdecimal
+    picoruby-openssl
+    picoruby-zlib
+    picoruby-etc
+    picoruby-digest
+    mruby-stringio
+    mruby-task-monitor
+    mruby-task-thread
+    picoruby-shell
+    picoruby-bin-r2p2
+    mruby-io-stat
+  ].each { |name| gems.delete name }
   gem gemdir: File.expand_path("../../mrbgems/picoruby-prism-native", __dir__)
   gem gemdir: File.expand_path("../../mrbgems/picoruby-posix-native", __dir__)
 end

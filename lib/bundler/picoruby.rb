@@ -11,7 +11,7 @@ module Bundler
     BIN = File.expand_path("../../picoruby/bin", __dir__)
     BUILD_CONFIG = File.expand_path("../../examples/build_config/host-bundler.rb", __dir__)
     PICORUBY_REPOSITORY = "https://github.com/picoruby/picoruby.git".freeze
-    PICORUBY_REVISION = "e250ce75ae8c32b7e3441fc5f61402ae2db34b31".freeze
+    PICORUBY_REVISION = "d18f2934113066079acbceb96c80f48201bf6c01".freeze
     PICORUBY_SUBMODULES = %w[mrbgems/picoruby-mruby/lib/mruby mrbgems/mruby-compiler mrbgems/mruby-bin-mrbc mrbgems/picoruby-machine/lib/estalloc].freeze
     STDLIB_KEYS = %w[sitelibdir sitearchdir sitedir vendorlibdir vendorarchdir vendordir rubylibdir rubyarchdir].freeze
     FEATURES = %w[rubygems].freeze
