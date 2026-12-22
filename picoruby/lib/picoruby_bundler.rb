@@ -46,18 +46,18 @@ module PicorubyBundler
 
     def add_load_path(paths)
       index = $LOAD_PATH.index(STDLIB.first) || $LOAD_PATH.size
-      $LOAD_PATH[index, 0] = paths.reject { |path| $LOAD_PATH.include?(path) }
+      $LOAD_PATH[index, 0] = paths.reject { $LOAD_PATH.include?(it) }
     end
 
     private
 
     def read(dir, gemfile)
-      files = %w[bundle.literals rubygems.literals].map { |name| File.join(dir, name) }
+      files = %w[bundle.literals rubygems.literals].map { File.join(dir, it) }
       lock = File.expand_path(lockfile(gemfile))
-      return nil unless [gemfile, lock, *files].all? { |file| File.file?(file) }
-      sources = [gemfile, lock, File.join(File.dirname(gemfile), ".bundle", "config")].select { |file| File.file?(file) }
-      written = files.map { |file| File.mtime(file) }.min
-      return nil if sources.any? { |file| File.mtime(file) > written }
+      return nil unless [gemfile, lock, *files].all? { File.file?(it) }
+      sources = [gemfile, lock, File.join(File.dirname(gemfile), ".bundle", "config")].select { File.file?(it) }
+      written = files.map { File.mtime(it) }.min
+      return nil if sources.any? { File.mtime(it) > written }
       bundle = eval(File.read(files.first))
       bundle["environment"].fetch("BUNDLE_LOCKFILE", lock) == lock ? bundle : nil
     end
@@ -73,9 +73,7 @@ module PicorubyBundler
       end
     end
 
-    def prepend(key, values, separator)
-      set(key, (values + ENV[key].to_s.split(separator)).uniq.join(separator))
-    end
+    def prepend(key, values, separator) = set(key, (values + ENV[key].to_s.split(separator)).uniq.join(separator))
 
     def set(key, value)
       ENV["#{ORIGINAL_PREFIX}#{key}"] ||= ENV[key] || INTENTIONALLY_NIL

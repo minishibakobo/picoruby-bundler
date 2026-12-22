@@ -25,31 +25,21 @@ module Gem
   @loaded_specs = {}
   @platforms = []
 
-  %w[rubygems rubygems/specification rubygems/defaults rubygems/win_platform].each { |feature| $LOADED_FEATURES << File.join(RUBYGEMS_DIR, "#{feature}.rb") }
+  %w[rubygems rubygems/specification rubygems/defaults rubygems/win_platform].each { $LOADED_FEATURES << File.join(RUBYGEMS_DIR, "#{it}.rb") }
 
-  def self.dir
-    @dir
-  end
+  def self.dir = @dir
 
-  def self.path
-    @path
-  end
+  def self.path = @path
 
-  def self.default_dir
-    @default_dir
-  end
+  def self.default_dir = @default_dir
 
   def self.default_specifications_dir
     @default_specifications_dir ||= File.join(Gem.default_dir, "specifications", "default")
   end
 
-  def self.default_ext_dir_for(base_dir)
-    nil
-  end
+  def self.default_ext_dir_for(base_dir) = nil
 
-  def self.target_rbconfig
-    @target_rbconfig || Gem::TargetRbConfig.for_running_ruby
-  end
+  def self.target_rbconfig = @target_rbconfig || Gem::TargetRbConfig.for_running_ruby
 
   def self.ruby_api_version
     @ruby_api_version ||= target_rbconfig["ruby_version"].dup
@@ -113,9 +103,7 @@ module Gem
     end
   end
 
-  def self.open_file(path, flags, &block)
-    File.open(path, flags, &block)
-  end
+  def self.open_file(path, flags, &block) = File.open(path, flags, &block)
 
   def self.source_date_epoch_string
     specified_epoch = ENV["SOURCE_DATE_EPOCH"]
@@ -124,26 +112,18 @@ module Gem
     epoch.strip
   end
 
-  def self.source_date_epoch
-    Time.at(source_date_epoch_string.to_i).utc.freeze
-  end
+  def self.source_date_epoch = Time.at(source_date_epoch_string.to_i).utc.freeze
 
-  def self.ruby
-    RbConfig.ruby
-  end
+  def self.ruby = RbConfig.ruby
 
-  def self.win_platform?
-    false
-  end
+  def self.win_platform? = false
 
-  def self.loaded_specs
-    @loaded_specs
-  end
+  def self.loaded_specs = @loaded_specs
 
   def self.load_records(records)
     Specification.load_records(records)
     @loaded_specs.clear
-    Specification.each { |spec| @loaded_specs[spec.name] = spec if spec.activated? }
+    Specification.each { @loaded_specs[it.name] = it if it.activated? }
   end
 
   def self.load_literals(path)
@@ -163,9 +143,9 @@ module Gem
   end
 
   def self.ask_rubygems(method, *args)
-    activated = @loaded_specs.values.map { |spec| "#{spec.name}=#{spec.version}" }
+    activated = @loaded_specs.values.map { "#{it.name}=#{it.version}" }
     command = [PicorubyBundler::CRUBY, PicorubyBundler::ASK_RUBYGEMS, method, activated.size.to_s, *activated, *args.map(&:to_s)]
-    answer, *records = IO.popen(command) { |io| io.read }.lines.map { |line| eval(line) }
+    answer, *records = IO.popen(command) { it.read }.lines.map { eval(it) }
     records.each do |record|
       spec = Specification.add_record(record)
       @loaded_specs[spec.name] = spec
@@ -197,9 +177,9 @@ module Gem
   private_class_method :executable_path
 
   def self.bundled_spec_for_exe(gem_name, exec_name)
-    specs = Specification.to_h { |spec| [spec.name, spec] }
+    specs = Specification.to_h { [it.name, it] }
     named = specs[gem_name]
-    matching = specs.values.select { |spec| spec.executables.include?(exec_name) }
+    matching = specs.values.select { it.executables.include?(exec_name) }
     spec = matching.delete(named)
     if spec.nil? && matching.empty?
       message = "can't find executable #{exec_name} for gem #{gem_name}"
@@ -276,9 +256,7 @@ Object.prepend(PicorubyBundler::InstalledGems)
 module Kernel
   private
 
-  def gem(name, *requirements)
-    true
-  end
+  def gem(name, *requirements) = true
 end
 
 require "rubygems/version"

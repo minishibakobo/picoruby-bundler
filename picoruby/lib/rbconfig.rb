@@ -35,14 +35,12 @@ module RbConfig
       keys.clear
       mkconf.each { |k, v| keys << k if re =~ v }
     end until keys.empty?
-    deps.each { |k| conf[k] = mkconf[k].dup }
-    deps.each { |k| expand(conf[k]) }
+    deps.each { conf[it] = mkconf[it].dup }
+    deps.each { expand(conf[it]) }
     deps
   end
 
-  def self.ruby
-    File.join(CONFIG["bindir"], CONFIG["ruby_install_name"] + CONFIG["EXEEXT"])
-  end
+  def self.ruby = File.join(CONFIG["bindir"], CONFIG["ruby_install_name"] + CONFIG["EXEEXT"])
 end
 
 CROSS_COMPILING = nil unless defined? CROSS_COMPILING

@@ -18,14 +18,46 @@ until options.empty?
   end
 end
 verbose = opt_verbose if verbose.empty?
-features = opt_features.map { |feature| feature.end_with?("/bundler/setup") ? "bundler/setup" : feature } + features
+features = opt_features.map { it.end_with?("/bundler/setup") ? "bundler/setup" : it } + features
 
 $VERBOSE = { "true" => true, "false" => false, "nil" => nil }.fetch(verbose) unless verbose.empty?
 
-$LOAD_PATH.unshift(*includes.map { |dir| File.expand_path(dir) })
-features.each { |feature| require feature }
+$LOAD_PATH.unshift(*includes.map { File.expand_path(it) })
+features.each { require it }
 
-if $0 != "-e" && !File.file?($0)
-  warn "ruby: No such file or directory -- #{$0} (LoadError)"
+source = ENV.delete("PICORUBY_RUBY_SCRIPT")
+if source
+  $0 = "-e"
+elsif ARGV.empty? || ARGV.first == "-"
+  ARGV.shift
+  $0 = "-"
+  source = $stdin.read
+elsif File.file?(ARGV.first)
+  $0 = ARGV.shift
+  source = File.read($0)
+  if (data = source.b.index(/^__END__\r?\n/))
+    DATA = File.open($0)
+    DATA.pos = data
+    DATA.gets
+  end
+else
+  warn "ruby: No such file or directory -- #{ARGV.first} (LoadError)"
   exit 1
 end
+
+PicorubyPolyfillBacktrace::CORE_METHODS << __FILE__
+uncaught = nil
+at_exit { $stderr.write(uncaught.full_message) if uncaught }
+begin
+  program = Sandbox.new("main")
+  program.close
+  program.compile(source, filename: $0)
+  program.run_inline
+rescue SignalException
+  raise
+rescue SystemExit => error
+  exit error.status
+rescue Exception => uncaught
+  exit 1
+end
+nil

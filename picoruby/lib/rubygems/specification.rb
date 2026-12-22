@@ -208,9 +208,7 @@ module Gem
 
     attr_accessor :signing_key
 
-    def add_development_dependency(gem, *requirements)
-      add_dependency_with_type(gem, :development, requirements)
-    end
+    def add_development_dependency(gem, *requirements) = add_dependency_with_type(gem, :development, requirements)
 
     def add_dependency(gem, *requirements)
       if requirements.uniq.size != requirements.size
@@ -251,7 +249,7 @@ module Gem
 
       @required_ruby_version.requirements.map! do |op, v|
         if v >= LATEST_RUBY_WITHOUT_PATCH_VERSIONS && v.release.segments.size == 4
-          [op == "~>" ? "=" : op, Gem::Version.new(v.segments.tap { |s| s.delete_at(3) }.join("."))]
+          [op == "~>" ? "=" : op, Gem::Version.new(v.segments.tap { it.delete_at(3) }.join("."))]
         else
           [op, v]
         end
@@ -294,9 +292,7 @@ module Gem
 
     private_class_method :clear_load_cache
 
-    def self.gem_path
-      Gem.path
-    end
+    def self.gem_path = Gem.path
 
     private_class_method :gem_path
 
@@ -314,13 +310,9 @@ module Gem
       end
     end
 
-    def self.array_attributes
-      @@array_attributes.dup
-    end
+    def self.array_attributes = @@array_attributes.dup
 
-    def self.attribute_names
-      @@attributes.dup
-    end
+    def self.attribute_names = @@attributes.dup
 
     def self._latest_specs(specs, prerelease = false)
       result = {}
@@ -371,9 +363,7 @@ module Gem
       nil
     end
 
-    def self.non_nil_attributes
-      @@non_nil_attributes.dup
-    end
+    def self.non_nil_attributes = @@non_nil_attributes.dup
 
     def self.normalize_yaml_input(input)
       result = input.respond_to?(:read) ? input.read : input
@@ -388,17 +378,13 @@ module Gem
       @@required_attributes.include? name.to_sym
     end
 
-    def self.required_attributes
-      @@required_attributes.dup
-    end
+    def self.required_attributes = @@required_attributes.dup
 
     def self.unresolved_deps
       @unresolved_deps ||= Hash.new { |h, n| h[n] = Gem::Dependency.new n }
     end
 
-    def <=>(other)
-      sort_obj <=> other.sort_obj
-    end
+    def <=>(other) = sort_obj <=> other.sort_obj
 
     def ==(other)
       self.class === other &&
@@ -419,7 +405,7 @@ module Gem
       self.summary              = sanitize_string(summary)
       self.description          = sanitize_string(description)
       self.post_install_message = sanitize_string(post_install_message)
-      self.authors              = authors.collect { |a| sanitize_string(a) }
+      self.authors              = authors.collect { sanitize_string(it) }
     end
 
     def sanitize_string(string)
@@ -432,7 +418,7 @@ module Gem
       return nil if executables.nil?
 
       if @bindir
-        Array(executables).map { |e| File.join(@bindir, e) }
+        Array(executables).map { File.join(@bindir, it) }
       else
         executables
       end
@@ -459,9 +445,7 @@ module Gem
 
     alias_method :add_runtime_dependency, :add_dependency
 
-    def author
-      (val = authors) && val.first
-    end
+    def author = (val = authors) && val.first
 
     def authors
       @authors ||= []
@@ -497,9 +481,7 @@ module Gem
 
     DateLike = Object.new
 
-    def DateLike.===(obj)
-      defined?(::Date) && Date === obj
-    end
+    def DateLike.===(obj) = defined?(::Date) && Date === obj
 
     DateTimeFormat =
       /\A
@@ -523,9 +505,7 @@ module Gem
       end
     end
 
-    def default_value(name)
-      @@default_value[name]
-    end
+    def default_value(name) = @@default_value[name]
 
     def dependencies
       @dependencies ||= []
@@ -535,9 +515,7 @@ module Gem
       @description = str.to_s
     end
 
-    def development_dependencies
-      dependencies.select { |d| d.type == :development }
-    end
+    def development_dependencies = dependencies.select { it.type == :development }
 
     def doc_dir(type = nil)
       @doc_dir ||= File.join base_dir, "doc", full_name
@@ -549,13 +527,9 @@ module Gem
       end
     end
 
-    def eql?(other)
-      self.class === other && same_attributes?(other)
-    end
+    def eql?(other) = self.class === other && same_attributes?(other)
 
-    def executable
-      (val = executables) && val.first
-    end
+    def executable = (val = executables) && val.first
 
     def executable=(o)
       self.executables = [o]
@@ -573,9 +547,7 @@ module Gem
       @extra_rdoc_files = Array files
     end
 
-    def file_name
-      "#{full_name}.gem"
-    end
+    def file_name = "#{full_name}.gem"
 
     def files=(files)
       @files = Array files
@@ -590,32 +562,26 @@ module Gem
       spec
     end
 
-    def gem_dir
-      super
-    end
+    def gem_dir = super
 
     def gems_dir
       @gems_dir ||= File.join(base_dir, "gems")
     end
 
-    def has_unit_tests?
-      !test_files.empty?
-    end
+    def has_unit_tests? = !test_files.empty?
 
     alias_method :has_test_suite?, :has_unit_tests?
 
-    def hash
-      name.hash ^ version.hash
-    end
+    def hash = name.hash ^ version.hash
 
     eval <<-RUBY, binding, __FILE__, __LINE__ + 1
       def set_nil_attributes_to_nil
-        #{@@nil_attributes.map { |key| "@#{key} = nil" }.join "; "}
+        #{@@nil_attributes.map { "@#{it} = nil" }.join "; "}
       end
       private :set_nil_attributes_to_nil
 
       def set_not_nil_attributes_to_default_values
-        #{@@non_nil_attributes.map { |key| "@#{key} = #{INITIALIZE_CODE_FOR_DEFAULTS[key]}" }.join ";"}
+        #{@@non_nil_attributes.map { "@#{it} = #{INITIALIZE_CODE_FOR_DEFAULTS[it]}" }.join ";"}
       end
       private :set_not_nil_attributes_to_default_values
     RUBY
@@ -686,9 +652,7 @@ module Gem
       end
     end
 
-    def license
-      licenses.first
-    end
+    def license = licenses.first
 
     def licenses
       @licenses ||= []
@@ -755,9 +719,7 @@ module Gem
       @rdoc_options = Array options
     end
 
-    def require_path
-      (val = require_paths) && val.first
-    end
+    def require_path = (val = require_paths) && val.first
 
     def require_path=(path)
       self.require_paths = Array(path)
@@ -767,9 +729,7 @@ module Gem
       @requirements = Array req
     end
 
-    def respond_to_missing?(m, include_private = false)
-      false
-    end
+    def respond_to_missing?(m, include_private = false) = false
 
     def ri_dir
       @ri_dir ||= File.join base_dir, "ri", full_name
@@ -778,9 +738,9 @@ module Gem
     def ruby_code(obj)
       case obj
       when String             then obj.dump + ".freeze"
-      when Array              then "[" + obj.map { |x| ruby_code x }.join(", ") + "]"
+      when Array              then "[" + obj.map { ruby_code it }.join(", ") + "]"
       when Hash               then
-        seg = obj.keys.sort.map { |k| "#{k.to_s.dump} => #{obj[k].to_s.dump}" }
+        seg = obj.keys.sort.map { "#{it.to_s.dump} => #{obj[it].to_s.dump}" }
         "{ #{seg.join(", ")} }"
       when Gem::Version       then ruby_code(obj.to_s)
       when DateLike           then obj.strftime("%Y-%m-%d").dump
@@ -797,13 +757,9 @@ module Gem
 
     private :ruby_code
 
-    def runtime_dependencies
-      dependencies.select(&:runtime?)
-    end
+    def runtime_dependencies = dependencies.select(&:runtime?)
 
-    def same_attributes?(spec)
-      @@attributes.all? { |name, _default| send(name) == spec.send(name) }
-    end
+    def same_attributes?(spec) = @@attributes.all? { |name, _default| send(name) == spec.send(name) }
 
     private :same_attributes?
 
@@ -812,13 +768,9 @@ module Gem
         dependency.requirement.satisfied_by?(@version)
     end
 
-    def sort_obj
-      [@name, @version, Gem::Platform.sort_priority(@new_platform)]
-    end
+    def sort_obj = [@name, @version, Gem::Platform.sort_priority(@new_platform)]
 
-    def source
-      Gem::Source::Installed.new
-    end
+    def source = Gem::Source::Installed.new
 
     def spec_dir
       @spec_dir ||= File.join base_dir, "specifications"
@@ -828,18 +780,14 @@ module Gem
       @spec_file ||= File.join spec_dir, "#{full_name}.gemspec"
     end
 
-    def spec_name
-      "#{full_name}.gemspec"
-    end
+    def spec_name = "#{full_name}.gemspec"
 
     def summary=(str)
       @summary = str.to_s.strip.
         gsub(/(\w-)\n[ \t]*(\w)/, '\1\2').gsub(/\n[ \t]*/, " ")
     end
 
-    def test_file
-      (val = test_files) && val.first
-    end
+    def test_file = (val = test_files) && val.first
 
     def test_file=(file)
       self.test_files = [file]
@@ -927,29 +875,23 @@ module Gem
       result.join "\n"
     end
 
-    def to_ruby_for_cache
-      for_cache.to_ruby
-    end
+    def to_ruby_for_cache = for_cache.to_ruby
 
-    def to_s
-      "#<Gem::Specification name=#{@name} version=#{@version}>"
-    end
+    def to_s = "#<Gem::Specification name=#{@name} version=#{@version}>"
 
     def keep_only_files_and_directories
-      @executables.delete_if      { |x| File.directory?(File.join(@bindir, x)) }
-      @extensions.delete_if       { |x| File.directory?(x) && !File.symlink?(x) }
-      @extra_rdoc_files.delete_if { |x| File.directory?(x) && !File.symlink?(x) }
-      @files.delete_if            { |x| File.directory?(x) && !File.symlink?(x) }
-      @test_files.delete_if       { |x| File.directory?(x) && !File.symlink?(x) }
+      @executables.delete_if      { File.directory?(File.join(@bindir, it)) }
+      @extensions.delete_if       { File.directory?(it) && !File.symlink?(it) }
+      @extra_rdoc_files.delete_if { File.directory?(it) && !File.symlink?(it) }
+      @files.delete_if            { File.directory?(it) && !File.symlink?(it) }
+      @test_files.delete_if       { File.directory?(it) && !File.symlink?(it) }
     end
 
     def version=(version)
       @version = version.nil? ? version : Gem::Version.create(version)
     end
 
-    def stubbed?
-      false
-    end
+    def stubbed? = false
 
     def reset_nil_attributes_to_default
       nil_attributes = self.class.non_nil_attributes.find_all do |name|
@@ -979,9 +921,7 @@ module Gem
       raw_require_paths.flatten!
     end
 
-    def raw_require_paths
-      @require_paths
-    end
+    def raw_require_paths = @require_paths
 
     def _dump(limit)
       Marshal.dump [
@@ -1033,7 +973,7 @@ module Gem
 
     def conflicts_when_loaded_with?(list_of_specs)
       result = list_of_specs.any? do |spec|
-        spec.runtime_dependencies.any? { |dep| (dep.name == name) && !satisfies_requirement?(dep) }
+        spec.runtime_dependencies.any? { (it.name == name) && !satisfies_requirement?(it) }
       end
       result
     end
@@ -1070,9 +1010,7 @@ module Gem
       out
     end
 
-    def dependent_specs
-      runtime_dependencies.flat_map(&:to_specs)
-    end
+    def dependent_specs = runtime_dependencies.flat_map(&:to_specs)
 
     def find_all_satisfiers(dep)
       Gem::Specification.each do |spec|
@@ -1145,7 +1083,7 @@ module Gem
             next if result == :next
             spec_name = dep_spec.name
             dep_spec.traverse(trail, visited, &block) unless
-              trail.any? { |s| s.name == spec_name }
+              trail.any? { it.name == spec_name }
           end
         end
       ensure
@@ -1161,9 +1099,7 @@ module Gem
       validation_policy.validate(strict)
     end
 
-    def validate_for_resolution
-      Gem::SpecificationPolicy.new(self).validate_for_resolution
-    end
+    def validate_for_resolution = Gem::SpecificationPolicy.new(self).validate_for_resolution
 
     def to_spec
       @to_spec ||= @stub ? self.class.from_record(@record.merge("stub" => false, "activated" => false)) : self
@@ -1176,7 +1112,7 @@ module Gem
     private :raise_if_recorded
 
     def load_record(record)
-      RECORD_IVARS.each { |key| instance_variable_set(:"@#{key}", record.fetch(key)) }
+      RECORD_IVARS.each { instance_variable_set(:"@#{it}", record.fetch(it)) }
       @require_paths = record.fetch("raw_require_paths")
       @version = Gem::Version.new(record.fetch("version"))
       @new_platform = platform_of(record.fetch("platform"))
@@ -1195,21 +1131,17 @@ module Gem
 
     private :load_record
 
-    def platform_of(string)
-      string == Gem::Platform::RUBY ? string : Gem::Platform.new(string)
-    end
+    def platform_of(string) = string == Gem::Platform::RUBY ? string : Gem::Platform.new(string)
 
     private :platform_of
 
     extend Enumerable
 
     class << self
-      def from_record(record)
-        new.send(:load_record, record)
-      end
+      def from_record(record) = new.send(:load_record, record)
 
       def load_records(records)
-        @all = records.map { |record| from_record(record) }
+        @all = records.map { from_record(it) }
         @by_name = @all.group_by(&:name)
       end
 
@@ -1220,32 +1152,22 @@ module Gem
         spec
       end
 
-      def all
-        @all
-      end
+      def all = @all
 
       alias stubs all
       alias _all all
 
-      def each(&block)
-        @all.each(&block)
-      end
+      def each(&block) = @all.each(&block)
 
-      def all_names
-        @all.map(&:full_name)
-      end
+      def all_names = @all.map(&:full_name)
 
-      def dirs
-        Gem.path.map { |path| File.join(path, "specifications") }
-      end
+      def dirs = Gem.path.map { File.join(it, "specifications") }
 
-      def stubs_for(name)
-        @by_name[name] || []
-      end
+      def stubs_for(name) = @by_name[name] || []
 
       def find_all_by_name(name, *requirements)
         requirement = Gem::Requirement.create(*requirements)
-        stubs_for(name).select { |spec| requirement.satisfied_by?(spec.version) }.map(&:to_spec)
+        stubs_for(name).select { requirement.satisfied_by?(it.version) }.map(&:to_spec)
       end
 
       def find_by_name(name, *requirements)
@@ -1256,25 +1178,19 @@ module Gem
           raise Gem::MissingSpecError.new(name, dependency.requirement) if specs.empty?
           raise Gem::MissingSpecVersionError.new(name, dependency.requirement, specs)
         end
-        matches.find(&:activated?) || matches.reject { |spec| spec.version.prerelease? }.first || matches.first
+        matches.find(&:activated?) || matches.reject { it.version.prerelease? }.first || matches.first
       end
 
-      def find_all_by_full_name(full_name)
-        @all.select { |spec| spec.full_name == full_name }.map(&:to_spec)
-      end
+      def find_all_by_full_name(full_name) = @all.select { it.full_name == full_name }.map(&:to_spec)
 
-      def find_by_full_name(full_name)
-        @all.find { |spec| spec.full_name == full_name }&.to_spec
-      end
+      def find_by_full_name(full_name) = @all.find { it.full_name == full_name }&.to_spec
 
       def find_by_path(path)
         path = path.dup.freeze
-        @all.find { |spec| spec.contains_requirable_file?(path) }&.to_spec
+        @all.find { it.contains_requirable_file?(path) }&.to_spec
       end
 
-      def find_inactive_by_path(path)
-        @all.find { |spec| !spec.activated? && spec.contains_requirable_file?(path) }&.to_spec
-      end
+      def find_inactive_by_path(path) = @all.find { !it.activated? && it.contains_requirable_file?(path) }&.to_spec
 
       def latest_specs(prerelease = false)
         latest = {}
@@ -1285,9 +1201,7 @@ module Gem
         latest.values.sort_by(&:name)
       end
 
-      def latest_spec_for(name)
-        latest_specs(true).find { |spec| spec.name == name }
-      end
+      def latest_spec_for(name) = latest_specs(true).find { it.name == name }
     end
   end
 end

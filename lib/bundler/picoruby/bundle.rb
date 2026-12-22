@@ -4,9 +4,7 @@ require_relative "../picoruby"
 module Bundler
   module Picoruby
     module Command
-      def command?(command)
-        command == "picoruby" || super
-      end
+      def command?(command) = command == "picoruby" || super
 
       def exec_command(command, args)
         return super unless command == "picoruby"

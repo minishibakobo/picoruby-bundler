@@ -59,9 +59,7 @@ module Rackup
           0
         end
 
-        def close
-          nil
-        end
+        def close = nil
       end
 
       def self.run(app, **options)
@@ -113,7 +111,7 @@ module Rackup
         app.call(env)
       rescue StandardError => e
         $stderr.puts "#{e.class}: #{e.message}"
-        (e.backtrace || []).each { |line| $stderr.puts "  #{line}" }
+        (e.backtrace || []).each { $stderr.puts "  #{it}" }
         [500, { "content-type" => "text/plain" }, ["Internal Server Error"]]
       end
 
@@ -170,7 +168,7 @@ module Rackup
         if body.respond_to?(:to_path)
           payload << File.read(body.to_path)
         else
-          body.each { |chunk| payload << chunk.to_s }
+          body.each { payload << it.to_s }
         end
         body.close if body.respond_to?(:close)
 
@@ -183,7 +181,7 @@ module Rackup
           next if name.start_with?("rack.")
           has_length = true if name.downcase == "content-length"
           items = value.is_a?(Array) ? value : value.to_s.split("\n")
-          items.each { |item| head << "#{name}: #{item}\r\n" }
+          items.each { head << "#{name}: #{it}\r\n" }
         end
         unless has_length || status < 200 || status == 204 || status == 304
           head << "content-length: #{payload.bytesize}\r\n"

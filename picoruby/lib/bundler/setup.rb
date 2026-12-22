@@ -2,9 +2,7 @@ require "picoruby_bundler"
 
 module Bundler
   class BundlerError < StandardError
-    def self.status_code(code)
-      define_method(:status_code) { code }
-    end
+    def self.status_code(code) = define_method(:status_code) { code }
   end
 
   class GemRequireError < BundlerError
@@ -43,11 +41,11 @@ module Bundler
   end
 
   def self.__picoruby_loadable?(file, extensions)
-    extensions.nil? || __picoruby_replaced?(file) || (!extensions.empty? && extensions.all? { |feature| __picoruby_replaced?(feature) })
+    extensions.nil? || __picoruby_replaced?(file) || (!extensions.empty? && extensions.all? { __picoruby_replaced?(it) })
   end
 
   def self.__picoruby_replaced?(feature)
-    $LOADED_FEATURES.include?(feature) || !extern(feature).nil? || PicorubyBundler::LIBS.any? { |lib| File.file?(File.join(lib, "#{feature}.rb")) || File.file?(File.join(lib, "#{feature}.so.rb")) }
+    $LOADED_FEATURES.include?(feature) || !extern(feature).nil? || PicorubyBundler::LIBS.any? { File.file?(File.join(it, "#{feature}.rb")) || File.file?(File.join(it, "#{feature}.so.rb")) }
   end
 end
 

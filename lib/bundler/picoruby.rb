@@ -38,21 +38,13 @@ module Bundler
       @dir = dir
     end
 
-    def self.bundle_dir(dir, gemfile)
-      File.join(dir, "bundles", gemfile)
-    end
+    def self.bundle_dir(dir, gemfile) = File.join(dir, "bundles", gemfile)
 
-    def self.bundle_literals(dir, gemfile)
-      eval(File.read(File.join(bundle_dir(dir, gemfile), "bundle.literals")))
-    end
+    def self.bundle_literals(dir, gemfile) = eval(File.read(File.join(bundle_dir(dir, gemfile), "bundle.literals")))
 
-    def self.source_dir
-      File.join(dir, "src")
-    end
+    def self.source_dir = File.join(dir, "src")
 
-    def self.built_binary(source)
-      File.join(source, "build", "host", "bin", "picoruby")
-    end
+    def self.built_binary(source) = File.join(source, "build", "host", "bin", "picoruby")
 
     def self.binary
       built = built_binary(source_dir)
@@ -128,7 +120,7 @@ module Bundler
 
     def self.resolve(cmd)
       return cmd if File.file?(cmd)
-      spec = Bundler.definition.specs.find { |candidate| candidate.executables.include?(cmd) }
+      spec = Bundler.definition.specs.find { it.executables.include?(cmd) }
       spec ? spec.bin_file(cmd) : Bundler.which(cmd)
     end
 
@@ -139,15 +131,15 @@ module Bundler
 
     def self.owners
       owners = Bundler.definition.specs.each_with_object({}) do |spec, map|
-        spec.full_require_paths.each { |path| map[path] = spec.full_name }
+        spec.full_require_paths.each { map[it] = spec.full_name }
       end
-      STDLIB_KEYS.each { |key| owners[RbConfig::CONFIG.fetch(key)] ||= "ruby stdlib" }
+      STDLIB_KEYS.each { owners[RbConfig::CONFIG.fetch(it)] ||= "ruby stdlib" }
       owners
     end
 
     def self.hidden_names(relative)
       feature = relative.delete_suffix(".rb")
-      return %w[.rb .so .bundle].map { |ext| "#{feature}#{ext}" } unless feature.end_with?(".so")
+      return %w[.rb .so .bundle].map { "#{feature}#{it}" } unless feature.end_with?(".so")
       base = feature.delete_suffix(".so")
       %W[#{base}.so #{base}.bundle]
     end
@@ -177,19 +169,19 @@ module Bundler
         checks << [status.success? && out.start_with?("picoruby"), "picoruby binary: #{binary} RUBY_DESCRIPTION=#{out.strip.inspect}"]
       end
 
-      polyfills = Bundler.definition.specs.select { |spec| spec.metadata["picoruby_load_path"] }.map(&:full_name)
+      polyfills = Bundler.definition.specs.select { it.metadata["picoruby_load_path"] }.map(&:full_name)
       checks << [!polyfills.empty?, "gems with picoruby_load_path: #{polyfills.empty? ? "none (add picoruby-polyfill to the Gemfile)" : polyfills.join(", ")}"]
 
       lock = Bundler.default_lockfile.to_s
       gemfile = Bundler.default_gemfile.to_s
-      generated = HOME_FILES.map { |name| File.join(dir, name) } + BUNDLE_FILES.map { |name| File.join(bundle_dir(dir, gemfile), name) }
-      generated.each { |file| checks << [File.file?(file), "#{file}: #{File.file?(file) ? "exists" : "missing"}"] }
-      if File.file?(lock) && generated.all? { |file| File.file?(file) }
-        generated.each { |file| checks << [File.mtime(file) > File.mtime(lock), "#{file} (#{File.mtime(file)}) newer than #{lock} (#{File.mtime(lock)})"] }
+      generated = HOME_FILES.map { File.join(dir, it) } + BUNDLE_FILES.map { File.join(bundle_dir(dir, gemfile), it) }
+      generated.each { checks << [File.file?(it), "#{it}: #{File.file?(it) ? "exists" : "missing"}"] }
+      if File.file?(lock) && generated.all? { File.file?(it) }
+        generated.each { checks << [File.mtime(it) > File.mtime(lock), "#{it} (#{File.mtime(it)}) newer than #{lock} (#{File.mtime(lock)})"] }
         load_path = eval(File.read(File.join(dir, "boot.literals"))).fetch("LIBS") + bundle_literals(dir, gemfile).fetch("load_path") + stdlib_dirs
-        missing = load_path.reject { |path| File.directory?(path) }
+        missing = load_path.reject { File.directory?(it) }
         checks << [missing.empty?, "load path: #{load_path.size} dirs, #{missing.size} missing"]
-        missing.each { |path| checks << [false, "missing dir: #{path}"] }
+        missing.each { checks << [false, "missing dir: #{it}"] }
       else
         checks << [false, "#{lock}: missing or a generated file missing, cannot compare mtime"]
       end
@@ -224,7 +216,7 @@ module Bundler
       bundle = bundle_dir(dir, gemfile)
       write_file(File.join(bundle, "rubygems.literals"), rubygems_literals(specs))
       write_file(File.join(bundle, "bundle.literals"), literals(
-        "load_path" => gem_dirs(specs).select { |path| File.directory?(path) }.uniq,
+        "load_path" => gem_dirs(specs).select { File.directory?(it) }.uniq,
         "requires" => requires(dependencies, specs),
         "environment" => bundle_environment(gemfile)
       ))
@@ -241,7 +233,7 @@ module Bundler
     def self.bundle_environment(gemfile)
       backup = ENV.to_hash
       ENV["BUNDLE_GEMFILE"] = gemfile
-      PREFIX_KEYS.each_key { |key| ENV.delete(key) }
+      PREFIX_KEYS.each_key { ENV.delete(it) }
       SharedHelpers.set_bundle_environment
       ENV.to_hash.slice(*BUNDLE_KEYS, *PREFIX_KEYS.keys).reject { |key, value| value == ENV["#{EnvironmentPreserver::BUNDLER_PREFIX}#{key}"] }
     ensure
@@ -267,6 +259,7 @@ module Bundler
         PICORUBY_RUBY_INCLUDES=
         PICORUBY_RUBY_FEATURES=
         PICORUBY_RUBY_VERBOSE=
+        unset PICORUBY_RUBY_SCRIPT
         n=$#
         while [ "$n" -gt 0 ]; do
           case $1 in
@@ -275,8 +268,8 @@ module Bundler
             -I*) PICORUBY_RUBY_INCLUDES="$PICORUBY_RUBY_INCLUDES:${1#-I}"; shift; n=$((n - 1)) ;;
             -r) PICORUBY_RUBY_FEATURES="$PICORUBY_RUBY_FEATURES:$2"; shift 2; n=$((n - 2)) ;;
             -r*) PICORUBY_RUBY_FEATURES="$PICORUBY_RUBY_FEATURES:${1#-r}"; shift; n=$((n - 1)) ;;
-            -e) set -- "$@" -e "$2"; shift 2; n=$((n - 2)) ;;
-            -e*) set -- "$@" -e "${1#-e}"; shift; n=$((n - 1)) ;;
+            -e) PICORUBY_RUBY_SCRIPT="${PICORUBY_RUBY_SCRIPT:-}$2\n"; shift 2; n=$((n - 2)) ;;
+            -e*) PICORUBY_RUBY_SCRIPT="${PICORUBY_RUBY_SCRIPT:-}${1#-e}\n"; shift; n=$((n - 1)) ;;
             -w|-W|-W2) PICORUBY_RUBY_VERBOSE=true; shift; n=$((n - 1)) ;;
             -W1) PICORUBY_RUBY_VERBOSE=false; shift; n=$((n - 1)) ;;
             -W0) PICORUBY_RUBY_VERBOSE=nil; shift; n=$((n - 1)) ;;
@@ -285,12 +278,7 @@ module Bundler
             *) break ;;
           esac
         done
-        set -- "$@" --
-        while [ "$n" -gt 0 ]; do
-          set -- "$@" "$1"
-          shift
-          n=$((n - 1))
-        done
+        [ -z "${PICORUBY_RUBY_SCRIPT+x}" ] || export PICORUBY_RUBY_SCRIPT
         export PICORUBY_RUBY_INCLUDES PICORUBY_RUBY_FEATURES PICORUBY_RUBY_VERBOSE
         export PICORUBY_HEAP_SIZE="${PICORUBY_HEAP_SIZE:-#{DEFAULT_HEAP_SIZE}}"
         picoruby=${PICORUBY:-}
@@ -298,7 +286,7 @@ module Bundler
           picoruby=#{Shellwords.escape(built_binary(File.join(dir, "src")))}
           [ -x "$picoruby" ] || picoruby=picoruby
         fi
-        exec "$picoruby" -r #{Shellwords.escape(boot)} -r #{Shellwords.escape(command)} "$@"
+        exec "$picoruby" -r #{Shellwords.escape(boot)} #{Shellwords.escape(command)} "$@"
       SH
     end
 
@@ -314,25 +302,23 @@ module Bundler
 
     def self.rubygems_literals(specs)
       literals(
-        { "VERSION" => Gem::VERSION, "dir" => Gem.dir, "path" => Gem.path, "default_dir" => Gem.default_dir, "ruby_version" => Gem.ruby_version.to_s, "constants" => GEM_CONSTANTS.to_h { |name| [name, Gem.const_get(name)] } },
+        { "VERSION" => Gem::VERSION, "dir" => Gem.dir, "path" => Gem.path, "default_dir" => Gem.default_dir, "ruby_version" => Gem.ruby_version.to_s, "constants" => GEM_CONSTANTS.to_h { [it, Gem.const_get(it)] } },
         *spec_records(specs)
       )
     end
 
-    def self.literals(*values)
-      values.map { |value| JSON.parse(JSON.generate(value)).inspect }.join("\n") + "\n"
-    end
+    def self.literals(*values) = values.map { JSON.parse(JSON.generate(it)).inspect }.join("\n") + "\n"
 
     def self.spec_records(specs)
       names = specs.map(&:name)
-      defaults = Bundler.rubygems.default_stubs.map(&:to_spec).reject { |spec| names.include?(spec.name) }
-      specs.map { |spec| spec_record(spec, true) } + defaults.map { |spec| spec_record(spec, false) }
+      defaults = Bundler.rubygems.default_stubs.map(&:to_spec).reject { names.include?(it.name) }
+      specs.map { spec_record(it, true) } + defaults.map { spec_record(it, false) }
     end
 
     def self.spec_record(spec, activated)
       full = spec.to_spec
-      record = SPEC_READERS.to_h { |reader| [reader, spec.public_send(reader)] }
-      record = record.merge(FULL_SPEC_READERS.to_h { |reader| [reader, full.public_send(reader)] })
+      record = SPEC_READERS.to_h { [it, spec.public_send(it)] }
+      record = record.merge(FULL_SPEC_READERS.to_h { [it, full.public_send(it)] })
       record.merge(
         "date" => full.date.strftime("%Y-%m-%d"),
         "installed_by_version" => full.installed_by_version.to_s,
@@ -341,18 +327,16 @@ module Bundler
         "original_platform" => spec.original_platform.to_s,
         "required_ruby_version" => spec.required_ruby_version.as_list,
         "required_rubygems_version" => spec.required_rubygems_version.as_list,
-        "dependencies" => spec.dependencies.map { |dep| [dep.name, dep.requirement.as_list, dep.type.to_s] },
+        "dependencies" => spec.dependencies.map { [it.name, it.requirement.as_list, it.type.to_s] },
         "activated" => activated,
         "stub" => !spec.instance_of?(Gem::Specification)
       )
     end
 
-    def self.gem_dirs(specs)
-      specs.reject { |spec| spec.name == "bundler" }.map(&:full_require_paths).reverse.flatten
-    end
+    def self.gem_dirs(specs) = specs.reject { it.name == "bundler" }.map(&:full_require_paths).reverse.flatten
 
     def self.requires(dependencies, specs)
-      extensions = specs.to_h { |spec| [spec.name, spec.extensions.empty? ? nil : extension_features(spec)] }
+      extensions = specs.to_h { [it.name, it.extensions.empty? ? nil : extension_features(it)] }
       dependencies.select(&:should_include?).flat_map do |dep|
         Array(dep.autorequire || dep.name).map do |file|
           [dep.name, dep.groups.map(&:to_s), (file == true ? dep.name : file), dep.autorequire.nil?, extensions[dep.name]]
@@ -362,8 +346,8 @@ module Bundler
 
     def self.extension_features(spec)
       ext = ".#{RbConfig::CONFIG.fetch("DLEXT")}"
-      built = Dir.glob("**/*#{ext}", base: spec.extension_dir).reject { |path| path.include?(".dSYM/") }
-      (built + spec.files.select { |path| path.end_with?(ext) }).map { |path| path.delete_suffix(ext) }.uniq.sort
+      built = Dir.glob("**/*#{ext}", base: spec.extension_dir).reject { it.include?(".dSYM/") }
+      (built + spec.files.select { it.end_with?(ext) }).map { it.delete_suffix(ext) }.uniq.sort
     end
 
     def self.picoruby_dirs(specs)
@@ -373,13 +357,9 @@ module Bundler
       end
     end
 
-    def self.picoruby_requires(specs)
-      specs.filter_map { |spec| spec.metadata["picoruby_require"] }
-    end
+    def self.picoruby_requires(specs) = specs.filter_map { it.metadata["picoruby_require"] }
 
-    def self.stdlib_dirs
-      STDLIB_KEYS.map { |key| RbConfig::CONFIG.fetch(key) }
-    end
+    def self.stdlib_dirs = STDLIB_KEYS.map { RbConfig::CONFIG.fetch(it) }
 
     def self.boot_source(dir, specs)
       <<~RUBY
@@ -388,7 +368,7 @@ module Bundler
         end
         $LOAD_PATH.unshift(*PicorubyBundler::LIBS)
         $LOAD_PATH.concat(PicorubyBundler::STDLIB)
-        #{(picoruby_requires(specs) + %w[rubygems]).map { |feature| "require #{feature.inspect}" }.join("\n")}
+        #{(picoruby_requires(specs) + %w[rubygems]).map { "require #{it.inspect}" }.join("\n")}
         ENV["RACKUP_HANDLER"] ||= "picoruby"
       RUBY
     end
