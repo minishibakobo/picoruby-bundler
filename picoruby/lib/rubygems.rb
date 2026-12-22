@@ -213,7 +213,7 @@ module Gem
   end
 
   def self.location_of_caller(depth = 1)
-    caller[depth] =~ /(.*?):(\d+).*?$/i
+    caller(0)[depth] =~ /(.*?):(\d+).*?$/i
     [$1, $2.to_i]
   end
 
@@ -239,6 +239,8 @@ module Gem
   autoload :SpecificationPolicy, "rubygems/specification_policy"
   autoload :Util, "rubygems/util"
 end
+
+FrameNative.core_paths << __FILE__ if defined?(FrameNative.core_paths)
 
 module PicorubyBundler
   module InstalledGems

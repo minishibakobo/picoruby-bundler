@@ -45,7 +45,7 @@ else
   exit 1
 end
 
-PicorubyPolyfillBacktrace::CORE_METHODS << __FILE__
+FrameNative.core_paths << __FILE__ if defined?(FrameNative.core_paths)
 uncaught = nil
 at_exit { $stderr.write(uncaught.full_message) if uncaught }
 begin
