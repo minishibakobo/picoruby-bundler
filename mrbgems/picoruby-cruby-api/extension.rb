@@ -1,0 +1,28 @@
+require 'digest'
+require 'fileutils'
+
+module CRubyExtension
+  API = "#{__dir__}/include"
+
+  def self.unpack(spec, name, version, digest)
+    sources = "#{spec.build_dir}/#{name}-#{version}"
+    return sources if File.directory?(sources)
+    FileUtils.mkdir_p(spec.build_dir)
+    archive = "#{sources}.gem"
+    gem_command = [RbConfig.ruby, '-S', 'gem']
+    system(*gem_command, 'fetch', name, '--version', version, '--platform', 'ruby', chdir: spec.build_dir, out: File::NULL) or abort "#{spec.name}: cannot fetch #{name} #{version}"
+    abort "#{spec.name}: #{archive} is not the #{name} #{version} this gem is written for" unless Digest::SHA256.file(archive).hexdigest == digest
+    system(*gem_command, 'unpack', archive, chdir: spec.build_dir, out: File::NULL) or abort "#{spec.name}: cannot unpack #{archive}"
+    sources
+  end
+
+  def self.compile(spec, sources, pattern)
+    spec.cc.include_paths << API
+    headers = Dir.glob("#{API}/**/*.h")
+    Dir.glob("#{sources}/#{pattern}").sort.each do |source|
+      object = spec.objfile(source.sub(sources, sources[/\A.+(?=-)/]).sub(/\.c\z/, ''))
+      Rake::FileTask.define_task(object => [source, *headers]) { spec.cc.run(object, source) }
+      spec.objs << object
+    end
+  end
+end

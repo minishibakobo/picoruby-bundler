@@ -1,3 +1,4 @@
+#include <fcntl.h>
 #include <stdarg.h>
 #include <mruby.h>
 #include <mruby/array.h>
@@ -12,6 +13,7 @@
 
 #include "cruby_api.h"
 #include "ruby.h"
+#include "ruby/io.h"
 
 #define ARGUMENTS_MAX 16
 
@@ -226,6 +228,26 @@ cruby_api_long(VALUE value)
   return (long long)mrb_as_int(state, mrb_funcall_argv(state, number, rb_intern("to_int"), 0, NULL));
 }
 
+VALUE
+cruby_api_unsigned_integer(unsigned long long number)
+{
+  if (number <= INT64_MAX) return cruby_api_integer((long long)number);
+  VALUE high = rb_funcall(cruby_api_integer((long long)(number >> 32)), rb_intern("<<"), 1, cruby_api_integer(32));
+  return rb_funcall(high, rb_intern("|"), 1, cruby_api_integer((long long)(number & UINT32_MAX)));
+}
+
+unsigned long long
+cruby_api_unsigned_long(VALUE value)
+{
+  if (!mrb_bigint_p(from_value(value))) return (unsigned long long)cruby_api_long(value);
+  if (NUM2INT(rb_funcall(value, rb_intern("bit_length"), 0)) > 64) {
+    mrb_raise(state, ERROR_CLASS("RangeError"), "bignum too big to convert into 'unsigned long'");
+  }
+  VALUE low = rb_funcall(value, rb_intern("&"), 1, cruby_api_integer(UINT32_MAX));
+  VALUE high = rb_funcall(rb_funcall(value, rb_intern(">>"), 1, cruby_api_integer(32)), rb_intern("&"), 1, cruby_api_integer(UINT32_MAX));
+  return (unsigned long long)cruby_api_long(high) << 32 | (unsigned long long)cruby_api_long(low);
+}
+
 int
 cruby_api_int(VALUE value)
 {
@@ -266,10 +288,23 @@ rb_Integer(VALUE value)
   return rb_funcall(cruby_api_class("Kernel"), rb_intern("Integer"), 1, value);
 }
 
+VALUE
+rb_to_int(VALUE value)
+{
+  mrb_value number = from_value(value);
+  return mrb_integer_p(number) || mrb_bigint_p(number) ? value : cruby_api_integer(cruby_api_long(value));
+}
+
 ID
 rb_intern(const char *name)
 {
   return mrb_intern_cstr(state, name);
+}
+
+const char *
+rb_id2name(ID id)
+{
+  return mrb_sym_name(state, id);
 }
 
 VALUE
@@ -377,6 +412,23 @@ long
 cruby_api_array_length(VALUE array)
 {
   return (long)ARY_LEN(mrb_ary_ptr(from_value(array)));
+}
+
+const VALUE *
+cruby_api_array_values(VALUE array)
+{
+  long length = cruby_api_array_length(array);
+  VALUE *values = (VALUE *)cruby_api_string_pointer(rb_str_new(NULL, (long)sizeof(VALUE) * (length + 1)));
+  for (long i = 0; i < length; i++) values[i] = rb_ary_entry(array, i);
+  return values;
+}
+
+VALUE
+rb_check_string_type(VALUE value)
+{
+  if (RB_TYPE_P(value, T_STRING)) return value;
+  VALUE string = rb_check_funcall(value, rb_intern("to_str"), 0, NULL);
+  return string == Qundef ? Qnil : string;
 }
 
 VALUE
@@ -494,9 +546,33 @@ rb_undef_alloc_func(VALUE klass)
 }
 
 void
+rb_undef_method(VALUE klass, const char *name)
+{
+  mrb_undef_method(state, class_ptr(klass), name);
+}
+
+void
 rb_const_set(VALUE module, ID name, VALUE value)
 {
   mrb_const_set(state, from_value(module), name, from_value(value));
+}
+
+void
+rb_define_const(VALUE module, const char *name, VALUE value)
+{
+  rb_const_set(module, rb_intern(name), value);
+}
+
+int
+rb_const_defined(VALUE module, ID name)
+{
+  return mrb_const_defined(state, from_value(module), name);
+}
+
+VALUE
+rb_const_remove(VALUE module, ID name)
+{
+  return rb_funcall(module, rb_intern("remove_const"), 1, ID2SYM(name));
 }
 
 VALUE
@@ -719,6 +795,12 @@ rb_funcallv(VALUE receiver, ID name, int argc, const VALUE *argv)
 }
 
 VALUE
+rb_check_funcall(VALUE receiver, ID name, int argc, const VALUE *argv)
+{
+  return rb_respond_to(receiver, name) ? rb_funcallv(receiver, name, argc, argv) : Qundef;
+}
+
+VALUE
 rb_call_super(int argc, const VALUE *argv)
 {
   struct RClass *owner = current_call->owner->super;
@@ -775,6 +857,72 @@ rb_yield(VALUE value)
 {
   rb_need_block();
   return to_value(mrb_yield(state, current_call->block, from_value(value)));
+}
+
+static mrb_value
+call_block(mrb_state *mrb, mrb_value self)
+{
+  const mrb_value *argv;
+  mrb_value block;
+  mrb_int argc;
+  mrb_get_args(mrb, "*&", &argv, &argc, &block);
+  VALUE values[ARGUMENTS_MAX];
+  if (argc > ARGUMENTS_MAX) mrb_argnum_error(mrb, argc, 0, ARGUMENTS_MAX);
+  for (mrb_int i = 0; i < argc; i++) values[i] = to_value(argv[i]);
+  rb_block_call_func *function = (rb_block_call_func *)mrb_cptr(mrb_proc_cfunc_env_get(mrb, 0));
+  VALUE data = to_value(mrb_proc_cfunc_env_get(mrb, 1));
+  return from_value(function(argc > 0 ? values[0] : Qnil, data, (int)argc, values, to_value(block)));
+}
+
+static mrb_value
+block_of(rb_block_call_func *function, VALUE data)
+{
+  mrb_value environment[2] = { mrb_cptr_value(state, (void *)function), from_value(data) };
+  return mrb_obj_value(mrb_proc_new_cfunc_with_env(state, call_block, 2, environment));
+}
+
+typedef struct {
+  mrb_value receiver, block;
+  mrb_sym name;
+  int argc;
+  mrb_value argv[ARGUMENTS_MAX];
+} block_call_t;
+
+static mrb_value
+block_call_body(mrb_state *mrb, void *data)
+{
+  block_call_t *call = data;
+  return mrb_funcall_with_block(mrb, call->receiver, call->name, call->argc, call->argv, call->block);
+}
+
+VALUE
+rb_block_call(VALUE receiver, ID name, int argc, const VALUE *argv, rb_block_call_func *function, VALUE data)
+{
+  block_call_t body = { from_value(receiver), block_of(function, data), name, argc };
+  if (argc > ARGUMENTS_MAX) mrb_raise(state, ERROR_CLASS("ArgumentError"), "too many arguments");
+  copy_arguments(body.argv, argc, argv);
+  call_t *call = current_call;
+  mrb_bool failed = FALSE;
+  mrb_value result = mrb_protect_error(state, block_call_body, &body, &failed);
+  current_call = call;
+  if (!failed) return to_value(result);
+  if (mrb_exception_p(result) && mrb_obj_ptr(result)->c == state->eException_class && mrb_true_p(mrb_iv_get(state, result, hidden_name("__iter_break__")))) return Qnil;
+  mrb_exc_raise(state, result);
+}
+
+void
+rb_iter_break(void)
+{
+  mrb_value stop = mrb_exc_new_lit(state, state->eException_class, "break");
+  mrb_iv_set(state, stop, hidden_name("__iter_break__"), mrb_true_value());
+  mrb_exc_raise(state, stop);
+}
+
+VALUE
+rb_catch(const char *tag, rb_block_call_func *function, VALUE data)
+{
+  mrb_value name = mrb_symbol_value(rb_intern(tag));
+  return to_value(mrb_funcall_with_block(state, mrb_obj_value(state->kernel_module), rb_intern("catch"), 1, &name, block_of(function, data)));
 }
 
 VALUE
@@ -954,6 +1102,14 @@ rb_ary_new_from_args(long count, ...)
 }
 
 VALUE
+rb_ary_new_from_values(long count, const VALUE *values)
+{
+  VALUE array = rb_ary_new_capa(count);
+  for (long i = 0; i < count; i++) rb_ary_push(array, values[i]);
+  return array;
+}
+
+VALUE
 rb_assoc_new(VALUE first, VALUE second)
 {
   return rb_ary_new_from_args(2, first, second);
@@ -987,6 +1143,24 @@ rb_ary_push(VALUE array, VALUE value)
 {
   mrb_ary_push(state, from_value(array), from_value(value));
   return array;
+}
+
+VALUE
+rb_ary_pop(VALUE array)
+{
+  return to_value(mrb_ary_pop(state, from_value(array)));
+}
+
+void
+rb_ary_store(VALUE array, long index, VALUE value)
+{
+  mrb_ary_set(state, from_value(array), index, from_value(value));
+}
+
+VALUE
+rb_ary_subseq(VALUE array, long begin, long length)
+{
+  return to_value(mrb_ary_new_from_values(state, length, RARRAY_PTR(from_value(array)) + begin));
 }
 
 VALUE
@@ -1170,7 +1344,7 @@ format_text(const char *format, va_list list)
           size = snprintf(buffer, capacity, specification, va_arg(copy, const char *));
           break;
         case 'p':
-          size = snprintf(buffer, capacity, specification, va_arg(copy, void *));
+          size = snprintf(buffer, capacity, "0x%0*lx", (int)sizeof(void *) * 2, (unsigned long)va_arg(copy, void *));
           break;
         case '%':
           size = snprintf(buffer, capacity, "%%");
@@ -1227,6 +1401,22 @@ rb_raise(VALUE klass, const char *format, ...)
   mrb_value text = format_text(format, list);
   va_end(list);
   mrb_exc_raise(state, mrb_exc_new_str(state, class_ptr(klass), text));
+}
+
+void
+rb_error_arity(int argc, int min, int max)
+{
+  mrb_argnum_error(state, argc, min, max);
+}
+
+void
+rb_bug(const char *format, ...)
+{
+  va_list list;
+  va_start(list, format);
+  vfprintf(stderr, format, list);
+  va_end(list);
+  abort();
 }
 
 static mrb_value
@@ -1492,6 +1682,26 @@ void *
 rb_thread_call_without_gvl(void *(*function)(void *), void *argument, void (*unblock)(void *), void *unblock_argument)
 {
   return function(argument);
+}
+
+void *
+rb_thread_call_with_gvl(void *(*function)(void *), void *argument)
+{
+  return function(argument);
+}
+
+int
+ruby_thread_has_gvl_p(void)
+{
+  return 1;
+}
+
+FILE *
+rb_io_stdio_file(rb_io_t *file)
+{
+  int flags = fcntl(file->fd, F_GETFL);
+  int access = flags & O_ACCMODE;
+  return fdopen(file->fd, access == O_RDONLY ? "r" : access == O_WRONLY ? "w" : "r+");
 }
 
 static mrb_value
