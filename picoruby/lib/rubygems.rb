@@ -261,36 +261,17 @@ module Gem
 end
 
 module PicorubyBundler
-  def self.activates?(name, error)
-    bundle.nil? && error.path == name && Gem.try_activate(name)
-  end
-
   module InstalledGems
     private
 
-    def require(name)
-      super
-    rescue LoadError => e
-      raise unless PicorubyBundler.activates?(name, e)
+    def __require_file(name)
+      Gem.try_activate(name) unless PicorubyBundler.bundle || __require_find(name)
       super
     end
   end
 end
 
 Object.prepend(PicorubyBundler::InstalledGems)
-
-module Kernel
-  class << self
-    alias __require_from_load_path require
-
-    def require(name)
-      __require_from_load_path(name)
-    rescue LoadError => e
-      raise unless PicorubyBundler.activates?(name, e)
-      __require_from_load_path(name)
-    end
-  end
-end
 
 module Kernel
   private

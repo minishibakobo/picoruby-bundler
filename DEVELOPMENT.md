@@ -13,9 +13,10 @@ This repository is the Bundler plugin gem `bundler-picoruby`. The gem ships `plu
 | `picoruby/lib` | PicoRuby | Yes | `bundler/setup`, `rubygems` and `rbconfig` for PicoRuby, and the Rack handler `rackup/handler/picoruby`. File names match CRuby's feature names |
 | `picoruby/bin/ruby.rb` | PicoRuby | Yes | The `ruby` command for processes that a program on PicoRuby starts. Reads CRuby's `-w`, `-W`, `-W0`, `-W1`, `-W2`, `-I`, `-r`, `-e` and `--`, then loads the script by its absolute path, which is also `$0` |
 | `picoruby/bin/bundle.rb` | PicoRuby | Yes | The script `Gem.bin_path("bundler", "bundle")` returns. Execs `.bundle/picoruby/bin/bundle` with its arguments |
-| `examples/build_config/host-bundler.rb` | PicoRuby build | Yes | The build config of `bundle picoruby build`. Loads PicoRuby's `build_config/default.rb`, defines `MRB_USE_ALL_SYMBOLS`, removes the gems named below under the regular expression engine, the socket library and the built-in libraries, adds `mruby-regexp`, `mruby-socket` and `picoruby-mbedtls`, raises the limit of the call depth, and adds `picoruby-prism-native`, `picoruby-posix-native`, `picoruby-frame-native`, `picoruby-herb-native` and `picoruby-nokogiri-native` |
+| `examples/build_config/host-bundler.rb` | PicoRuby build | Yes | The build config of `bundle picoruby build`. Loads PicoRuby's `build_config/default.rb`, defines `MRB_USE_ALL_SYMBOLS`, removes the gems named below under the regular expression engine, the socket library and the built-in libraries, adds `mruby-regexp`, `mruby-socket` and `picoruby-mbedtls`, raises the limit of the call depth, and adds `picoruby-prism-native`, `picoruby-posix-native`, `picoruby-scale`, `picoruby-frame-native`, `picoruby-herb-native` and `picoruby-nokogiri-native` |
 | `mrbgems/picoruby-prism-native` | PicoRuby build | Yes | The mrbgem that defines `PrismNative` |
 | `mrbgems/picoruby-posix-native` | PicoRuby build | Yes | The mrbgem that defines `PosixNative` |
+| `mrbgems/picoruby-scale` | PicoRuby build | Yes | The mrbgem that keeps the symbol lookup, `Class#subclasses`, the search of `require` and the GC fast in a program of the size of a Rails app |
 | `mrbgems/picoruby-frame-native` | PicoRuby build | Yes | The mrbgem that defines `FrameNative`, the bindings of the frames on the call stack |
 | `mrbgems/picoruby-cruby-api` | PicoRuby build | Yes | The part of CRuby's C API that the C extensions below use, implemented on mruby |
 | `mrbgems/picoruby-herb-native` | PicoRuby build | Yes | The mrbgem that defines `HerbNative`, the C extension of the herb gem on mruby |
@@ -91,6 +92,8 @@ The socket library of the build is `mruby-socket`, from the same directory, in p
 
 `options` is the String that `Prism.dump_options` of the gem builds, and `format` is the value of `pm_errors_format_type_t`. The Prism takes memory from `global_mrb` of `mruby-compiler`, so each function sets it to the calling `mrb_state` for the call and restores it afterwards. The Strings it returns are as the buffers hold them, and the caller sets their encoding. Prism's nesting depth limit in this build is the `PRISM_DEPTH_MAXIMUM` of `mruby-compiler`.
 
+`PrismNative.global_variable_tokens`, which the prism gem does not have, gives picoruby-polyfill the global variables of a source with their positions, so that `Sandbox#compile` can rewrite the aliased ones without reading every token in Ruby.
+
 `PosixNative` gives picoruby-polyfill the POSIX functions that no built-in gem of the host build hands to Ruby. `picoruby-posix-native` depends on `mruby-io`, reads `struct mrb_io` and the `MRB_O_*` values from its `include/mruby/io.h`, and defines these module functions. Each raises the `SystemCallError` of `errno` when the call fails.
 
 | Module function | Calls | Returns |
@@ -111,6 +114,15 @@ The interval timer of `ITIMER_REAL` stays through `execve` and is cleared in the
 Its constants are `OPEN_FLAGS`, a Hash from each name of `MRB_O_*` whose `O_*` the platform defines, and `BINARY` and `SHARE_DELETE`, to the pair of the platform's value (0 for `BINARY` and `SHARE_DELETE` where the platform lacks them) and the `MRB_O_*` value; `F_GETFL` and `F_SETFL`; `SEEK_DATA`, `SEEK_HOLE` and `EHWPOISON` where the platform defines them; and `STATX`, `true`, where `statx` gives the birth time.
 
 `host-bundler.rb` sets `MRB_CALL_LEVEL_MAX` to 10000. mruby's default of 512 calls is less than the depth of a Rails request that renders nested HTML with herb, and CRuby allows about 10000. 512 also keeps calls that nest through C from running off the machine stack, so the build defines `MRB_USE_C_STACK_CHECK`, and `picoruby-posix-native` sets the limit at boot to the stack size `getrlimit` gives (at most 256 MB) less 1 MB. A call that passes either limit raises `SystemStackError`.
+
+`picoruby-scale` replaces what takes time in proportion to the size of the program. A Rails app has tens of thousands of symbols, hundreds of thousands of objects and more than a hundred load paths:
+
+- mruby finds a symbol by a hash of 256 chains, or in the whole table once a chain skips more than 255 symbols. `src/symbol_index.c` includes mruby's `symbol.c`, and `mrbgem.rake` takes the object of `symbol.c` out of `libmruby.a`. It defines `mrb_byte_hash` as a macro that finds the symbol in a hash table as large as the symbol table needs and puts it at the head of its chain, where `find_symbol_hash` looks first.
+- `Class#subclasses` of `mruby-class-ext` runs a full GC before it reads the heap. The one here reads the heap without it. While the GC marks, live objects it has not reached look dead, so in that state it reads the heap as `mruby-class-ext` does.
+- `Kernel#__require_find` of `picoruby-require` calls `File.expand_path` for each file name on each load path. The one here joins the two and calls `stat`, and skips the load paths without the directory of the name.
+- `GC.interval_ratio` starts at 108. mruby starts at 200, where the heap fills before a generational collection is due, and each time it fills mruby runs a full GC once a tenth of the heap may be garbage.
+
+`rake picoruby` at a revision of PicoRuby whose `symbol.c` does not call `mrb_byte_hash(name, len)` in a function with the parameter `mrb` fails to compile, and one where `symbol.c` has another object path aborts with the path.
 
 `picoruby-cruby-api` lets the C extension of a gem compile unchanged into PicoRuby. `include/ruby.h` and the headers in `include/ruby` declare the part of CRuby's C API that the extensions use, and `src/cruby_api.c` implements it on mruby. A `VALUE` there is an integer tagged as CRuby tags it, since the `mrb_value` of this build (`MRB_NO_BOXING`) is a struct of two words, which C code written for CRuby cannot compare with `==`. The mrbgem of an extension calls `cruby_api_load(mrb, Init_name)`, which runs the `Init` function of the extension.
 
