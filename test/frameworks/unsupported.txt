@@ -1,2 +1,1 @@
-test-unit: test-unit requires CRuby's English.rb, whose alias $ERROR_INFO $! PicoRuby's compiler rejects (Not implemented: PM_ALIAS_GLOBAL_VARIABLE_NODE, bash0C7/picoruby-polyfill#10)
 rspec: mruby's rescue does not call === on a module matcher, so RSpec::Core::Example#run misses a failing example's error (bash0C7/picoruby-polyfill#8)
