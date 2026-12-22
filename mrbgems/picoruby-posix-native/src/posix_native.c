@@ -6,6 +6,7 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/types.h>
@@ -374,9 +375,28 @@ posix_native_resume_tick(mrb_state *mrb, mrb_value self)
   return mrb_nil_value();
 }
 
+#ifdef MRB_USE_C_STACK_CHECK
+#define C_STACK_HEADROOM (1024 * 1024)
+#define C_STACK_MAX (256 * 1024 * 1024)
+
+static void
+limit_c_stack(mrb_state *mrb)
+{
+  struct rlimit limit;
+  char here;
+  if (getrlimit(RLIMIT_STACK, &limit) != 0) return;
+  uintptr_t size = limit.rlim_cur == RLIM_INFINITY || limit.rlim_cur > C_STACK_MAX ? C_STACK_MAX : (uintptr_t)limit.rlim_cur;
+  if (size <= 2 * C_STACK_HEADROOM) return;
+  mrb_c_stack_limit_set(mrb, (void *)((uintptr_t)&here - (size - C_STACK_HEADROOM)));
+}
+#else
+#define limit_c_stack(mrb) ((void)0)
+#endif
+
 void
 mrb_picoruby_posix_native_gem_init(mrb_state *mrb)
 {
+  limit_c_stack(mrb);
   static int atfork_registered = 0;
   if (!atfork_registered) {
     pthread_atfork(fork_prepare, NULL, NULL);

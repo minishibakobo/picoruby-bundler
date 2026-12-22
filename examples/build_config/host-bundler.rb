@@ -2,6 +2,8 @@ load File.join(MRUBY_ROOT, "build_config", "default.rb")
 
 MRuby.targets["host"].instance_eval do
   cc.defines << "MRB_USE_ALL_SYMBOLS"
+  cc.defines << "MRB_CALL_LEVEL_MAX=10000"
+  cc.defines << "MRB_USE_C_STACK_CHECK"
   gems.delete "picoruby-logger"
   gems.delete "picoruby-net-http"
   gems.delete "picoruby-drb"
@@ -36,4 +38,5 @@ MRuby.targets["host"].instance_eval do
   ].each { |name| gems.delete name }
   gem gemdir: File.expand_path("../../mrbgems/picoruby-prism-native", __dir__)
   gem gemdir: File.expand_path("../../mrbgems/picoruby-posix-native", __dir__)
+  gem gemdir: File.expand_path("../../mrbgems/picoruby-herb-native", __dir__)
 end

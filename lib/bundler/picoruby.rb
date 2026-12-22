@@ -1,3 +1,4 @@
+require "digest"
 require "fileutils"
 require "json"
 require "open3"
@@ -66,9 +67,18 @@ module Bundler
       unless system("git", "-C", source, "cat-file", "-e", "#{PICORUBY_REVISION}^{commit}", err: File::NULL)
         return false unless system("git", "-C", source, "fetch", "--quiet", "origin")
       end
+      discard_objects_of_another_config(source)
       system("git", "-C", source, "checkout", "--quiet", PICORUBY_REVISION) &&
         system("git", "-C", source, "submodule", "update", "--init", "--recursive", "--depth", "1", "--", *PICORUBY_SUBMODULES) &&
         Bundler.with_unbundled_env { system(RbConfig.ruby, "-S", "rake", "-C", source, "MRUBY_CONFIG=#{BUILD_CONFIG}") }
+    end
+
+    def self.discard_objects_of_another_config(source)
+      record = File.join(source, "build", "build_config.sha256")
+      digest = ::Digest::SHA256.file(BUILD_CONFIG).hexdigest
+      return if File.file?(record) && File.read(record) == digest
+      FileUtils.rm_rf(File.dirname(record))
+      write_file(record, digest)
     end
 
     def self.build_command
