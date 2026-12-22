@@ -7,6 +7,7 @@ MRuby::Gem::Specification.new('picoruby-herb-native') do |spec|
   spec.summary = 'HerbNative, the C extension of the herb gem on mruby'
 
   spec.add_dependency 'mruby-compiler'
+  spec.add_dependency 'picoruby-cruby-api', gemdir: File.expand_path('../picoruby-cruby-api', __dir__)
 
   version = '0.11.3'
   digest = '9a7e18732354a44fb40e009522243fb24b882346f184c9df411a56cc44e91cd1'
@@ -22,14 +23,15 @@ MRuby::Gem::Specification.new('picoruby-herb-native') do |spec|
   end
 
   compiler = build.gems['mruby-compiler']
-  cc.include_paths << "#{dir}/include"
+  api = "#{File.expand_path('../picoruby-cruby-api', __dir__)}/include"
+  cc.include_paths << api
   cc.include_paths << "#{build.build_root}/prism/include"
   cc.include_paths << "#{compiler.dir}/vendor/prism/include"
   cc.include_paths << "#{sources}/src/include"
   cc.defines << 'HERB_EXCLUDE_PRETTYPRINT'
   cc.defines << %(HERB_NATIVE_VERSION=\\"#{version}\\")
 
-  headers = Dir.glob("#{dir}/include/**/*.h")
+  headers = Dir.glob("#{api}/**/*.h")
   Dir.glob("#{sources}/{ext/herb,src}/**/*.c").sort.each do |source|
     object = objfile(source.sub(sources, "#{build_dir}/herb").sub(/\.c\z/, ''))
     file object => [source, *headers] do |t|
