@@ -1,5 +1,5 @@
 module RbConfig
-  data = eval(File.read(File.join(PicorubyBundler::DIR, "rbconfig.literals")))
+  data = eval(File.read(File.join(PicorubyBundler::HOME, "rbconfig.literals")))
   TOPDIR = data["TOPDIR"]
   DESTDIR = data["DESTDIR"]
   CONFIG = data["CONFIG"]

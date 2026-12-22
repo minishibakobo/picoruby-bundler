@@ -1,8 +1,5 @@
-Gem.activate_and_load_bin_path
-Gem.activate_bin_path
 Gem.activated_gem_paths
 Gem.add_to_load_path
-Gem.bin_path
 Gem.binary_mode
 Gem.bindir
 Gem.cache_home

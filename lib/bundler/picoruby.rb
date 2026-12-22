@@ -1,7 +1,6 @@
 require "fileutils"
 require "json"
 require "open3"
-require "prism"
 require "rbconfig"
 require "shellwords"
 
@@ -9,16 +8,20 @@ module Bundler
   module Picoruby
     LIB = File.expand_path("../../picoruby/lib", __dir__)
     BIN = File.expand_path("../../picoruby/bin", __dir__)
+    COMMANDS = File.expand_path("picoruby", __dir__)
     BUILD_CONFIG = File.expand_path("../../examples/build_config/host-bundler.rb", __dir__)
     PICORUBY_REPOSITORY = "https://github.com/picoruby/picoruby.git".freeze
     PICORUBY_REVISION = "d18f2934113066079acbceb96c80f48201bf6c01".freeze
     PICORUBY_SUBMODULES = %w[mrbgems/picoruby-mruby/lib/mruby mrbgems/mruby-compiler mrbgems/mruby-bin-mrbc mrbgems/picoruby-machine/lib/estalloc].freeze
     STDLIB_KEYS = %w[sitelibdir sitearchdir sitedir vendorlibdir vendorarchdir vendordir rubylibdir rubyarchdir].freeze
-    FEATURES = %w[rubygems].freeze
+    PREFIX_KEYS = { "PATH" => File::PATH_SEPARATOR, "RUBYLIB" => File::PATH_SEPARATOR, "RUBYOPT" => " " }.freeze
+    BUNDLE_KEYS = %w[BUNDLE_BIN_PATH BUNDLE_GEMFILE BUNDLE_LOCKFILE BUNDLER_VERSION BUNDLER_SETUP GEM_HOME GEM_PATH].freeze
     DEFAULT_HEAP_SIZE = "131072".freeze
     GEM_CONSTANTS = %w[DEFAULT_HOST DEFAULT_SOURCE_DATE_EPOCH GEM_DEP_FILES MARSHAL_SPEC_DIR REPOSITORY_DEFAULT_GEM_SUBDIRECTORIES REPOSITORY_SUBDIRECTORIES RUBYGEMS_DIR].freeze
     SPEC_READERS = %w[name summary description authors email homepage licenses metadata executables extensions bindir raw_require_paths full_require_paths full_gem_path gem_dir gems_dir base_dir spec_dir spec_file extension_dir extensions_dir loaded_from bin_dir].freeze
     FULL_SPEC_READERS = %w[post_install_message requirements rdoc_options extra_rdoc_files autorequire rubygems_version specification_version].freeze
+    HOME_FILES = %w[boot.rb boot.literals rbconfig.literals rubygems.literals bin/ruby bin/bundle].freeze
+    BUNDLE_FILES = %w[bundle.literals rubygems.literals].freeze
     USAGE = <<~TEXT.freeze
       usage: bundle picoruby exec <script|command> [args]
              bundle picoruby build
@@ -26,42 +29,20 @@ module Bundler
              bundle picoruby doctor
     TEXT
 
-    class Manifest < Prism::Visitor
-      attr_reader :constants, :load_path, :prepended
-
-      def self.read(path)
-        manifest = new
-        Prism.parse_file(path).value.accept(manifest)
-        manifest
-      end
-
-      def initialize
-        @constants = {}
-        @load_path = []
-        @prepended = []
-      end
-
-      def visit_constant_write_node(node)
-        @constants[node.name] = node.value.unescaped if node.value.is_a?(Prism::StringNode)
-        super
-      end
-
-      def visit_call_node(node)
-        if node.receiver.is_a?(Prism::GlobalVariableReadNode) && node.receiver.name == :$LOAD_PATH
-          paths = node.arguments.arguments.map { |arg| arg.is_a?(Prism::StringNode) ? arg.unescaped : @constants.fetch(arg.name) }
-          case node.name
-          when :<< then @load_path.concat(paths)
-          when :unshift
-            @load_path.unshift(*paths)
-            @prepended.unshift(*paths)
-          end
-        end
-        super
-      end
+    def self.dir
+      @dir ||= File.join(Bundler.root.to_s, ".bundle", "picoruby")
     end
 
-    def self.dir
-      File.join(Bundler.root.to_s, ".bundle", "picoruby")
+    def self.dir=(dir)
+      @dir = dir
+    end
+
+    def self.bundle_dir(dir, gemfile)
+      File.join(dir, "bundles", gemfile)
+    end
+
+    def self.bundle_literals(dir, gemfile)
+      eval(File.read(File.join(bundle_dir(dir, gemfile), "bundle.literals")))
     end
 
     def self.source_dir
@@ -118,15 +99,14 @@ module Bundler
       SharedHelpers.set_bundle_environment
       binary = self.binary
       return fail_with("picoruby: binary not found (run bundle picoruby build, set PICORUBY or put picoruby on PATH)", 127) if binary.nil?
-      setup = File.join(dir, "setup.rb")
-      return fail_with("picoruby: #{setup} not found (run bundle install)", 127) unless File.file?(setup)
-      ENV["PICORUBY_HEAP_SIZE"] ||= DEFAULT_HEAP_SIZE
+      ruby = File.join(dir, "bin", "ruby")
+      return fail_with("picoruby: #{ruby} not found (run bundle install)", 127) unless File.file?(ruby)
       ENV["PICORUBY"] = File.expand_path(binary)
       ENV["PATH"] = [File.join(dir, "bin"), ENV["PATH"]].join(File::PATH_SEPARATOR)
       script = resolve(cmd)
       return fail_with("bundler: command not found: #{cmd}", 127) if script.nil?
       return Kernel.exec(script, *rest) unless ruby_script?(script)
-      Kernel.exec(binary, "-r", setup, script, *rest)
+      Kernel.exec(ruby, script, *rest)
     end
 
     def self.ruby_script?(path)
@@ -163,10 +143,9 @@ module Bundler
     end
 
     def self.polyfills
-      manifest = Manifest.read(File.join(dir, "setup.rb"))
-      others = manifest.load_path - manifest.prepended
+      others = bundle_literals(dir, Bundler.default_gemfile.to_s).fetch("load_path") + stdlib_dirs
       owners = self.owners
-      manifest.prepended.each do |lib|
+      eval(File.read(File.join(dir, "boot.literals"))).fetch("LIBS").each do |lib|
         puts "#{lib}:"
         Dir.glob("**/*.rb", base: lib).sort.each do |relative|
           puts "  #{relative}"
@@ -191,52 +170,87 @@ module Bundler
       polyfills = Bundler.definition.specs.select { |spec| spec.metadata["picoruby_load_path"] }.map(&:full_name)
       checks << [!polyfills.empty?, "gems with picoruby_load_path: #{polyfills.empty? ? "none (add picoruby-polyfill to the Gemfile)" : polyfills.join(", ")}"]
 
-      setup = File.join(dir, "setup.rb")
       lock = Bundler.default_lockfile.to_s
-      generated = [setup, File.join(dir, "rbconfig.literals"), File.join(dir, "rubygems.literals"), File.join(dir, "bin", "ruby"), File.join(dir, "bin", "bundle")]
+      gemfile = Bundler.default_gemfile.to_s
+      generated = HOME_FILES.map { |name| File.join(dir, name) } + BUNDLE_FILES.map { |name| File.join(bundle_dir(dir, gemfile), name) }
       generated.each { |file| checks << [File.file?(file), "#{file}: #{File.file?(file) ? "exists" : "missing"}"] }
       if File.file?(lock) && generated.all? { |file| File.file?(file) }
         generated.each { |file| checks << [File.mtime(file) > File.mtime(lock), "#{file} (#{File.mtime(file)}) newer than #{lock} (#{File.mtime(lock)})"] }
-      else
-        checks << [false, "#{lock}: missing or manifest missing, cannot compare mtime"]
-      end
-
-      if File.file?(setup)
-        manifest = Manifest.read(setup)
-        missing = manifest.load_path.reject { |path| File.directory?(path) }
-        checks << [missing.empty?, "manifest load path: #{manifest.load_path.size} dirs, #{missing.size} missing"]
+        load_path = eval(File.read(File.join(dir, "boot.literals"))).fetch("LIBS") + bundle_literals(dir, gemfile).fetch("load_path") + stdlib_dirs
+        missing = load_path.reject { |path| File.directory?(path) }
+        checks << [missing.empty?, "load path: #{load_path.size} dirs, #{missing.size} missing"]
         missing.each { |path| checks << [false, "missing dir: #{path}"] }
+      else
+        checks << [false, "#{lock}: missing or a generated file missing, cannot compare mtime"]
       end
 
       checks.each { |ok, message| puts "#{ok ? "ok" : "NG"} #{message}" }
       checks.all?(&:first) ? 0 : 1
     end
 
-    def self.write(dir, dependencies, specs)
-      FileUtils.mkdir_p(File.join(dir, "bin"))
-      File.write(File.join(dir, "rbconfig.literals"), rbconfig_literals(dir))
-      File.write(File.join(dir, "rubygems.literals"), rubygems_literals(specs))
-      File.write(File.join(dir, "setup.rb"), setup_source(dir, dependencies, specs))
-      ruby = File.join(dir, "bin", "ruby")
-      File.write(ruby, ruby_command_source(dir))
-      File.chmod(0o755, ruby)
-      bundle = File.join(dir, "bin", "bundle")
-      File.write(bundle, bundle_command_source)
-      File.chmod(0o755, bundle)
+    def self.write(dir, gemfile, dependencies, specs)
+      write_home(dir, specs)
+      write_bundle(dir, gemfile, dependencies, specs)
     end
 
-    def self.bundle_command_source
+    def self.write_home(dir, specs)
+      write_file(File.join(dir, "rbconfig.literals"), rbconfig_literals(dir))
+      write_file(File.join(dir, "rubygems.literals"), rubygems_literals([]))
+      write_file(File.join(dir, "bin", "ruby"), ruby_command_source(dir), 0o755)
+      write_file(File.join(dir, "bin", "bundle"), bundle_command_source(dir), 0o755)
+      write_file(File.join(dir, "boot.literals"), literals(
+        "HOME" => dir,
+        "CRUBY" => RbConfig.ruby,
+        "SETUP_BUNDLE" => File.join(COMMANDS, "setup_bundle.rb"),
+        "ASK_RUBYGEMS" => File.join(COMMANDS, "ask_rubygems.rb"),
+        "BUNDLE_COMMAND" => File.join(BIN, "bundle.rb"),
+        "LIBS" => [LIB] + picoruby_dirs(specs),
+        "STDLIB" => stdlib_dirs
+      ))
+      write_file(File.join(dir, "boot.rb"), boot_source(dir, specs))
+    end
+
+    def self.write_bundle(dir, gemfile, dependencies, specs)
+      bundle = bundle_dir(dir, gemfile)
+      write_file(File.join(bundle, "rubygems.literals"), rubygems_literals(specs))
+      write_file(File.join(bundle, "bundle.literals"), literals(
+        "load_path" => gem_dirs(specs).select { |path| File.directory?(path) }.uniq,
+        "requires" => requires(dependencies, specs),
+        "environment" => bundle_environment(gemfile)
+      ))
+    end
+
+    def self.write_file(path, content, mode = 0o644)
+      FileUtils.mkdir_p(File.dirname(path))
+      temporary = "#{path}.#{Process.pid}"
+      File.write(temporary, content)
+      File.chmod(mode, temporary)
+      File.rename(temporary, path)
+    end
+
+    def self.bundle_environment(gemfile)
+      backup = ENV.to_hash
+      ENV["BUNDLE_GEMFILE"] = gemfile
+      PREFIX_KEYS.each_key { |key| ENV.delete(key) }
+      SharedHelpers.set_bundle_environment
+      ENV.to_hash.slice(*BUNDLE_KEYS, *PREFIX_KEYS.keys).reject { |key, value| value == ENV["#{EnvironmentPreserver::BUNDLER_PREFIX}#{key}"] }
+    ensure
+      ENV.replace(backup)
+    end
+
+    def self.bundle_command_source(dir)
+      ruby = Shellwords.escape(RbConfig.ruby)
       <<~SH
         #!/bin/sh
         case ${1-} in
-          exec|e) shift; set -- picoruby exec "$@" ;;
+          exec|e) shift; PICORUBY_BUNDLER_HOME=#{Shellwords.escape(dir)} exec #{ruby} #{Shellwords.escape(File.join(COMMANDS, "bundle.rb"))} picoruby exec "$@" ;;
         esac
-        exec #{Shellwords.escape(RbConfig.ruby)} "$BUNDLE_BIN_PATH" "$@"
+        exec #{ruby} "${BUNDLE_BIN_PATH:-#{Gem.bin_path("bundler", "bundle")}}" "$@"
       SH
     end
 
     def self.ruby_command_source(dir)
-      setup = File.join(dir, "setup.rb")
+      boot = File.join(dir, "boot.rb")
       command = File.join(BIN, "ruby.rb")
       <<~SH
         #!/bin/sh
@@ -268,12 +282,13 @@ module Bundler
           n=$((n - 1))
         done
         export PICORUBY_RUBY_INCLUDES PICORUBY_RUBY_FEATURES PICORUBY_RUBY_VERBOSE
+        export PICORUBY_HEAP_SIZE="${PICORUBY_HEAP_SIZE:-#{DEFAULT_HEAP_SIZE}}"
         picoruby=${PICORUBY:-}
         if [ -z "$picoruby" ]; then
           picoruby=#{Shellwords.escape(built_binary(File.join(dir, "src")))}
           [ -x "$picoruby" ] || picoruby=picoruby
         fi
-        exec "$picoruby" -r #{Shellwords.escape(setup)} -r #{Shellwords.escape(command)} "$@"
+        exec "$picoruby" -r #{Shellwords.escape(boot)} -r #{Shellwords.escape(command)} "$@"
       SH
     end
 
@@ -352,20 +367,18 @@ module Bundler
       specs.filter_map { |spec| spec.metadata["picoruby_require"] }
     end
 
-    def self.setup_source(dir, dependencies, specs)
-      libs = [LIB] + picoruby_dirs(specs)
-      load_path = gem_dirs(specs).select { |path| File.directory?(path) }.uniq + STDLIB_KEYS.map { |key| RbConfig::CONFIG.fetch(key) }
+    def self.stdlib_dirs
+      STDLIB_KEYS.map { |key| RbConfig::CONFIG.fetch(key) }
+    end
+
+    def self.boot_source(dir, specs)
       <<~RUBY
         module PicorubyBundler
-          DIR = #{dir.inspect}
-          LIBS = #{libs.inspect}
-          REQUIRES = [
-        #{requires(dependencies, specs).map { |entry| "    #{entry.inspect}," }.join("\n")}
-          ]
+          eval(File.read(#{File.join(dir, "boot.literals").inspect})).each { |name, value| const_set(name, value) }
         end
-        $LOAD_PATH.unshift(#{libs.map(&:inspect).join(", ")})
-        #{load_path.map { |path| "$LOAD_PATH << #{path.inspect}" }.join("\n")}
-        #{(picoruby_requires(specs) + FEATURES).map { |feature| "require #{feature.inspect}" }.join("\n")}
+        $LOAD_PATH.unshift(*PicorubyBundler::LIBS)
+        $LOAD_PATH.concat(PicorubyBundler::STDLIB)
+        #{(picoruby_requires(specs) + %w[rubygems]).map { |feature| "require #{feature.inspect}" }.join("\n")}
         ENV["RACKUP_HANDLER"] ||= "picoruby"
       RUBY
     end

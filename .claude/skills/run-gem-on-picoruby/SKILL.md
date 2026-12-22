@@ -11,7 +11,7 @@ The goal is to list every difference that must close before the gem gives the sa
 
 - Run `rake picoruby` in this repository. `<binary>` is `test/cache/picoruby/<revision>/build/host/bin/picoruby` of this repository, where `<revision>` is `PICORUBY_REVISION` in `lib/bundler/picoruby.rb`.
 - Let `<dir>` be the directory holding a `Gemfile` with the gem. Add the two lines from "Installing the plugin" in README to that `Gemfile`. To try a change to picoruby-polyfill, point the gem at a local checkout with `BUNDLE_GEMFILE=<dir>/Gemfile bundle config set --local local.picoruby-polyfill <checkout>` and add `branch: "main"` to its line.
-- Run `BUNDLE_GEMFILE=<dir>/Gemfile bundle install`, which writes `<dir>/.bundle/picoruby/setup.rb`.
+- Run `BUNDLE_GEMFILE=<dir>/Gemfile bundle install`, which writes the files of `<dir>/.bundle/picoruby`.
 
 ## 1. Run side by side with CRuby
 
@@ -44,7 +44,7 @@ Example (rspec):
 
 | Gap | Goes to |
 | --- | --- |
-| How `setup.rb` is written, or Bundler, RubyGems, RbConfig or the Rack handler on PicoRuby | This repository, following "Where changes go" in CLAUDE.md |
+| How the files of `.bundle/picoruby` are written, or Bundler, RubyGems, RbConfig or the Rack handler on PicoRuby | This repository, following "Where changes go" in CLAUDE.md |
 | Any other CRuby standard library, C extension, or core class or method | The close-gap skill in picoruby-polyfill |
 | Needs a change to PicoRuby itself or mruby, or a new component | An issue in picoruby-polyfill, filed with its file-gap-issue skill |
 

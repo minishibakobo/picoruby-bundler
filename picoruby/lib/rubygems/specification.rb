@@ -1213,6 +1213,13 @@ module Gem
         @by_name = @all.group_by(&:name)
       end
 
+      def add_record(record)
+        spec = from_record(record)
+        @all << spec
+        @by_name = @all.group_by(&:name)
+        spec
+      end
+
       def all
         @all
       end

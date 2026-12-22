@@ -1,21 +1,26 @@
 require "rbconfig"
+require "picoruby_bundler"
 
 module Gem
-  data = nil
-  @spec_records = []
-  File.open(File.join(PicorubyBundler::DIR, "rubygems.literals")) do |file|
-    data = eval(file.gets)
-    while (line = file.gets)
-      @spec_records << eval(line)
+  def self.read_literals(path)
+    File.open(path) do |file|
+      data = eval(file.gets)
+      @dir = data["dir"]
+      @path = data["path"]
+      @default_dir = data["default_dir"]
+      records = []
+      while (line = file.gets)
+        records << eval(line)
+      end
+      [data, records]
     end
   end
+
+  data, records = read_literals(File.join(PicorubyBundler::HOME, "rubygems.literals"))
   VERSION = data["VERSION"]
   data["constants"].each { |name, value| const_set(name, value) }
   WIN_PATTERNS = [/bccwin/i, /cygwin/i, /djgpp/i, /mingw/i, /mswin/i, /wince/i].freeze
   LOADED_SPECS_MUTEX = Thread::Mutex.new
-  @dir = data["dir"]
-  @path = data["path"]
-  @default_dir = data["default_dir"]
   @ruby_version_string = data["ruby_version"]
   @loaded_specs = {}
   @platforms = []
@@ -135,15 +140,89 @@ module Gem
     @loaded_specs
   end
 
+  def self.load_records(records)
+    Specification.load_records(records)
+    @loaded_specs.clear
+    Specification.each { |spec| @loaded_specs[spec.name] = spec if spec.activated? }
+  end
+
+  def self.load_literals(path)
+    _, records = read_literals(path)
+    load_records(records)
+  end
+
   def self.try_activate(path)
+    return ask_rubygems("try_activate", path) unless PicorubyBundler.bundle
     spec = Gem::Specification.find_by_path(path)
     return false unless spec
     return true if spec.activated?
     spec.activated = true
     @loaded_specs[spec.name] = spec
-    spec.full_require_paths.each { |dir| $LOAD_PATH << dir unless $LOAD_PATH.include?(dir) }
+    PicorubyBundler.add_load_path(spec.full_require_paths)
     true
   end
+
+  def self.ask_rubygems(method, *args)
+    activated = @loaded_specs.values.map { |spec| "#{spec.name}=#{spec.version}" }
+    command = [PicorubyBundler::CRUBY, PicorubyBundler::ASK_RUBYGEMS, method, activated.size.to_s, *activated, *args.map(&:to_s)]
+    answer, *records = IO.popen(command) { |io| io.read }.lines.map { |line| eval(line) }
+    records.each do |record|
+      spec = Specification.add_record(record)
+      @loaded_specs[spec.name] = spec
+      PicorubyBundler.add_load_path(spec.full_require_paths)
+    end
+    raise Object.const_get(answer["error"][0]), answer["error"][1] if answer["error"]
+    answer["value"]
+  end
+  private_class_method :ask_rubygems
+
+  def self.bin_path(name, exec_name = nil, *requirements)
+    raise ArgumentError, "you must supply exec_name" unless exec_name
+    executable_path("bin_path", name, exec_name, requirements)
+  end
+
+  def self.activate_bin_path(name, exec_name = nil, *requirements)
+    raise ArgumentError, "you must supply exec_name" unless exec_name
+    executable_path("activate_bin_path", name, exec_name, requirements)
+  end
+
+  def self.activate_and_load_bin_path(name, exec_name = nil, *requirements)
+    load activate_bin_path(name, exec_name, *requirements)
+  end
+
+  def self.executable_path(method, name, exec_name, requirements)
+    path = PicorubyBundler.bundle ? bundled_spec_for_exe(name, exec_name).bin_file(exec_name) : ask_rubygems(method, name, exec_name, *requirements)
+    exec_name == "bundle" ? PicorubyBundler::BUNDLE_COMMAND : path
+  end
+  private_class_method :executable_path
+
+  def self.bundled_spec_for_exe(gem_name, exec_name)
+    specs = Specification.to_h { |spec| [spec.name, spec] }
+    named = specs[gem_name]
+    matching = specs.values.select { |spec| spec.executables.include?(exec_name) }
+    spec = matching.delete(named)
+    if spec.nil? && matching.empty?
+      message = "can't find executable #{exec_name} for gem #{gem_name}"
+      if named.nil?
+        message += ". #{gem_name} is not currently included in the bundle, " \
+                   "perhaps you meant to add it to your #{File.basename(PicorubyBundler.find_gemfile)}?"
+      end
+      raise Gem::Exception, message
+    end
+    unless spec
+      spec = matching.shift
+      warn "Bundler is using a binstub that was created for a different gem (#{spec.name}).\n" \
+           "You should run `bundle binstub #{gem_name}` " \
+           "to work around a system/bundle conflict."
+    end
+    unless matching.empty?
+      warn "The `#{exec_name}` executable in the `#{spec.name}` gem is being loaded, but it's also present in other gems (#{matching.map(&:name).join(", ")}).\n" \
+           "If you meant to run the executable for another gem, make sure you use a project specific binstub (`bundle binstub <gem_name>`).\n" \
+           "If you plan to use multiple conflicting executables, generate binstubs for them and disambiguate their names."
+    end
+    spec
+  end
+  private_class_method :bundled_spec_for_exe
 
   def self.ruby_version
     @ruby_version ||= Gem::Version.new(@ruby_version_string)
@@ -164,8 +243,7 @@ module Gem
   require "rubygems/basic_specification"
   require "rubygems/stub_specification"
   require "rubygems/specification"
-  Specification.load_records(@spec_records)
-  Specification.each { |spec| @loaded_specs[spec.name] = spec if spec.activated? }
+  load_records(records)
 
   autoload :BUNDLED_GEMS, "bundled_gems"
   autoload :CIDetector, "rubygems/ci_detector"
@@ -180,6 +258,38 @@ module Gem
   autoload :SourceList, "rubygems/source_list"
   autoload :SpecificationPolicy, "rubygems/specification_policy"
   autoload :Util, "rubygems/util"
+end
+
+module PicorubyBundler
+  def self.activates?(name, error)
+    bundle.nil? && error.path == name && Gem.try_activate(name)
+  end
+
+  module InstalledGems
+    private
+
+    def require(name)
+      super
+    rescue LoadError => e
+      raise unless PicorubyBundler.activates?(name, e)
+      super
+    end
+  end
+end
+
+Object.prepend(PicorubyBundler::InstalledGems)
+
+module Kernel
+  class << self
+    alias __require_from_load_path require
+
+    def require(name)
+      __require_from_load_path(name)
+    rescue LoadError => e
+      raise unless PicorubyBundler.activates?(name, e)
+      __require_from_load_path(name)
+    end
+  end
 end
 
 module Kernel

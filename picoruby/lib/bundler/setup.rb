@@ -1,3 +1,5 @@
+require "picoruby_bundler"
+
 module Bundler
   class BundlerError < StandardError
     def self.status_code(code)
@@ -22,7 +24,7 @@ module Bundler
 
   def self.require(*groups)
     wanted = groups.empty? ? ["default"] : groups.map(&:to_s)
-    PicorubyBundler::REQUIRES.each do |_name, entry_groups, file, retry_with_slash, extensions|
+    PicorubyBundler.bundle["requires"].each do |_name, entry_groups, file, retry_with_slash, extensions|
       next if (entry_groups & wanted).empty?
       next unless __picoruby_loadable?(file, extensions)
       required = file
@@ -48,3 +50,5 @@ module Bundler
     $LOADED_FEATURES.include?(feature) || !extern(feature).nil? || PicorubyBundler::LIBS.any? { |lib| File.file?(File.join(lib, "#{feature}.rb")) || File.file?(File.join(lib, "#{feature}.so.rb")) }
   end
 end
+
+PicorubyBundler.setup

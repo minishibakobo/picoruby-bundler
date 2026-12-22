@@ -54,6 +54,8 @@ bundle picoruby exec <command> [args]
 
 `<command>` can be a file path, a gem's command name, or a command name on `PATH`. A Ruby script runs on PicoRuby. Any other command runs as it is, and `ruby` in it starts PicoRuby, as `bundle picoruby exec ruby test.rb` does, and `bundle exec <command>` in it runs `<command>` as `bundle picoruby exec <command>` does.
 
+A program on PicoRuby gets its bundle as on CRuby: `bundler/setup` takes `BUNDLE_GEMFILE`, else the nearest `Gemfile` from the current directory upward. That `Gemfile` does not need the plugin line, so `bundle picoruby exec rails new <app>` can install and set up the new app. To run `bundle picoruby exec` in an app from its own directory, its `Gemfile` needs the lines from "Installing the plugin".
+
 If something does not run, `bundle picoruby doctor` tells you whether everything needed to run on PicoRuby is in place.
 
 Gems with C extensions run only when PicoRuby or picoruby-polyfill has a replacement for them.

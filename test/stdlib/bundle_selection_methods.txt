@@ -1,0 +1,11 @@
+bundler/setup.BUNDLE_GEMFILE
+bundler/setup.nearest
+bundler/setup.puts
+bundler/setup.sets
+bundler/setup.its
+bundler/setup.RUBYOPT
+bundler/setup.of
+Gem.bin_path
+Gem.activate_bin_path
+Gem.activate_and_load_bin_path
+Kernel#require

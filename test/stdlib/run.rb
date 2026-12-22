@@ -6,7 +6,7 @@ ROOT = File.expand_path("../..", DIR)
 PICORUBY = ENV.fetch("PICORUBY", "picoruby")
 TIMEOUT = (ENV["RUN_TIMEOUT"] || "120").to_i
 NOFILE = [256, Process.getrlimit(:NOFILE)[1]]
-NAMES = %w[bundler_require rubygems specification rubygems_constants rbconfig ruby_command boot socket drb]
+NAMES = %w[bundler_require rubygems specification rubygems_constants rbconfig ruby_command bundle_selection boot socket drb]
 
 SETUP_DIR = File.join(ROOT, "test/generated/stdlib")
 
@@ -14,11 +14,12 @@ $LOAD_PATH.unshift(File.join(ROOT, "lib"))
 ENV["BUNDLER_VERSION"] = File.read(File.join(DIR, "bundler_require_fixtures/Gemfile.lock"))[/^BUNDLED WITH\n\s+(\S+)/, 1]
 require "bundler"
 require "bundler/picoruby"
-ENV["BUNDLE_GEMFILE"] = File.join(DIR, "bundler_require_fixtures/Gemfile")
+GEMFILE = File.join(DIR, "bundler_require_fixtures/Gemfile")
+ENV["BUNDLE_GEMFILE"] = GEMFILE
 definition = Bundler.definition
 specs = definition.specs
 ENV.delete("BUNDLE_GEMFILE")
-Bundler::Picoruby.write(SETUP_DIR, definition.dependencies, specs)
+Bundler::Picoruby.write(SETUP_DIR, GEMFILE, definition.dependencies, specs)
 
 def run_interpreter(env, *argv)
   out = err = nil
@@ -74,7 +75,7 @@ names.each do |name|
   puts "=" * 72
 
   c_out, c_err, c_status = run_interpreter({}, RbConfig.ruby, test)
-  p_out, p_err, p_status = run_interpreter({"PICO_LOAD_PATH" => $LOAD_PATH.join(":"), "PICO_SETUP" => File.join(SETUP_DIR, "setup.rb"), "PICORUBY_HEAP_SIZE" => ENV.fetch("PICORUBY_HEAP_SIZE", Bundler::Picoruby::DEFAULT_HEAP_SIZE)}, PICORUBY, test)
+  p_out, p_err, p_status = run_interpreter({"PICO_LOAD_PATH" => $LOAD_PATH.join(":"), "PICO_SETUP" => File.join(DIR, "setup.rb"), "PICORUBY_HEAP_SIZE" => ENV.fetch("PICORUBY_HEAP_SIZE", Bundler::Picoruby::DEFAULT_HEAP_SIZE)}, PICORUBY, test)
 
   puts "-- CRuby stdout"
   puts c_out
