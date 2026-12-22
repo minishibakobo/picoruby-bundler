@@ -66,6 +66,8 @@ If something does not run, `bundle picoruby doctor` tells you whether everything
 
 Gems with C extensions run only when PicoRuby or picoruby-polyfill has a replacement for them.
 
+What still differs from CRuby is listed under [Known limitations](https://github.com/bash0C7/picoruby-polyfill#known-limitations) in the README of picoruby-polyfill.
+
 ## Examples
 
 | App | What the app needs | Start |
