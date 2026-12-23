@@ -3,6 +3,14 @@ module CRubyApi
     klass.new(**options)
   end
 
+  def self.path_to_class(path)
+    found = Object.const_get(path)
+    raise TypeError, "#{path} does not refer to class/module" unless Module === found
+    found
+  rescue NameError
+    raise ArgumentError, "undefined class/module #{path}"
+  end
+
   def self.warning(message, category)
     return unless $VERBOSE
     return if category && !Warning[category]

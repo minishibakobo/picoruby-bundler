@@ -233,11 +233,15 @@ VALUE rb_obj_as_string(VALUE object);
 int rb_respond_to(VALUE object, ID name);
 VALUE rb_iv_set(VALUE object, const char *name, VALUE value);
 VALUE rb_iv_get(VALUE object, const char *name);
+#define rb_attr_get rb_ivar_get
 VALUE rb_ivar_get(VALUE object, ID name);
 VALUE rb_ivar_set(VALUE object, ID name, VALUE value);
 VALUE rb_funcall(VALUE receiver, ID name, int argc, ...);
 VALUE rb_funcallv(VALUE receiver, ID name, int argc, const VALUE *argv);
 #define rb_funcall2 rb_funcallv
+#define rb_funcall3 rb_funcallv
+VALUE rb_require(const char *feature);
+VALUE rb_path_to_class(VALUE path);
 VALUE rb_check_funcall(VALUE receiver, ID name, int argc, const VALUE *argv);
 VALUE rb_call_super(int argc, const VALUE *argv);
 int rb_block_given_p(void);
@@ -255,6 +259,7 @@ VALUE rb_utf8_str_new(const char *bytes, long length);
 VALUE rb_utf8_str_new_cstr(const char *text);
 VALUE rb_str_new_cstr(const char *text);
 #define rb_str_new2 rb_str_new_cstr
+#define rb_usascii_str_new2 rb_str_new_cstr
 #define rb_utf8_str_new_static(bytes, length) rb_utf8_str_new(bytes, length)
 VALUE rb_str_new_frozen(VALUE string);
 VALUE rb_str_buf_new(long capacity);
@@ -272,6 +277,16 @@ rb_encoding *rb_ascii8bit_encoding(void);
 VALUE rb_enc_associate(VALUE string, rb_encoding *encoding);
 rb_encoding *rb_to_encoding(VALUE encoding);
 rb_encoding *rb_default_internal_encoding(void);
+int rb_ascii8bit_encindex(void);
+int rb_utf8_encindex(void);
+int rb_usascii_encindex(void);
+int rb_enc_find_index(const char *name);
+int rb_to_encoding_index(VALUE encoding);
+int rb_enc_get_index(VALUE string);
+rb_encoding *rb_enc_get(VALUE string);
+char *rb_enc_left_char_head(const char *start, const char *position, const char *end, rb_encoding *encoding);
+VALUE rb_enc_associate_index(VALUE string, int index);
+VALUE rb_str_export_to_enc(VALUE string, rb_encoding *encoding);
 VALUE rb_enc_str_new(const char *bytes, long length, rb_encoding *encoding);
 VALUE rb_enc_str_new_cstr(const char *text, rb_encoding *encoding);
 VALUE rb_external_str_new_with_enc(const char *bytes, long length, rb_encoding *encoding);
@@ -286,6 +301,7 @@ VALUE rb_ary_new_capa(long capacity);
 VALUE rb_ary_new_from_values(long count, const VALUE *values);
 VALUE rb_ary_new_from_args(long count, ...);
 #define rb_ary_new3 rb_ary_new_from_args
+#define rb_ary_new4 rb_ary_new_from_values
 VALUE rb_assoc_new(VALUE first, VALUE second);
 VALUE rb_ary_delete_at(VALUE array, long index);
 VALUE rb_range_beg_len(VALUE range, long *begin, long *length, long size, int raise);

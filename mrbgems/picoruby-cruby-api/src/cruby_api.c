@@ -6,6 +6,7 @@
 #include <mruby/data.h>
 #include <mruby/error.h>
 #include <mruby/hash.h>
+#include <mruby/internal.h>
 #include <mruby/proc.h>
 #include <mruby/range.h>
 #include <mruby/string.h>
@@ -463,6 +464,7 @@ call_body(mrb_state *mrb, void *data)
     case 3: return from_value(((VALUE (*)(VALUE, VALUE, VALUE, VALUE))function)(call->self, argv[0], argv[1], argv[2]));
     case 4: return from_value(((VALUE (*)(VALUE, VALUE, VALUE, VALUE, VALUE))function)(call->self, argv[0], argv[1], argv[2], argv[3]));
     case 5: return from_value(((VALUE (*)(VALUE, VALUE, VALUE, VALUE, VALUE, VALUE))function)(call->self, argv[0], argv[1], argv[2], argv[3], argv[4]));
+    case 6: return from_value(((VALUE (*)(VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE))function)(call->self, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5]));
     default: mrb_raise(mrb, ERROR_CLASS("ArgumentError"), "C function of too many arguments");
   }
 }
@@ -750,6 +752,11 @@ rb_respond_to(VALUE object, ID name)
 VALUE
 rb_iv_set(VALUE object, const char *name, VALUE value)
 {
+  mrb_value target = from_value(object);
+  if (mrb_exception_p(target) && strcmp(name, "mesg") == 0) {
+    mrb_exc_mesg_set(state, mrb_exc_ptr(target), mrb_obj_as_string(state, from_value(value)));
+    return value;
+  }
   return rb_ivar_set(object, rb_intern(name), value);
 }
 
@@ -792,6 +799,18 @@ rb_funcallv(VALUE receiver, ID name, int argc, const VALUE *argv)
   mrb_value arguments = mrb_ary_new_from_values(state, argc, values);
   mrb_free(state, values);
   return to_value(mrb_funcall_argv(state, from_value(receiver), name, argc, RARRAY_PTR(arguments)));
+}
+
+VALUE
+rb_require(const char *feature)
+{
+  return rb_funcall(cruby_api_class("Kernel"), rb_intern("require"), 1, rb_str_new_cstr(feature));
+}
+
+VALUE
+rb_path_to_class(VALUE path)
+{
+  return rb_funcall(cruby_api_class("CRubyApi"), rb_intern("path_to_class"), 1, path);
 }
 
 VALUE
@@ -1038,6 +1057,73 @@ rb_to_encoding(VALUE encoding)
   found->next = known;
   known = found;
   return found;
+}
+
+enum { ASCII8BIT_INDEX, UTF8_INDEX, USASCII_INDEX };
+
+int
+rb_ascii8bit_encindex(void)
+{
+  return ASCII8BIT_INDEX;
+}
+
+int
+rb_utf8_encindex(void)
+{
+  return UTF8_INDEX;
+}
+
+int
+rb_usascii_encindex(void)
+{
+  return USASCII_INDEX;
+}
+
+int
+rb_enc_find_index(const char *name)
+{
+  if (strcasecmp(name, "UTF-8") == 0) return UTF8_INDEX;
+  if (strcasecmp(name, "ASCII-8BIT") == 0 || strcasecmp(name, "BINARY") == 0) return ASCII8BIT_INDEX;
+  return strcasecmp(name, "US-ASCII") == 0 ? USASCII_INDEX : -1;
+}
+
+int
+rb_to_encoding_index(VALUE encoding)
+{
+  return rb_enc_find_index(rb_to_encoding(encoding)->name);
+}
+
+int
+rb_enc_get_index(VALUE string)
+{
+  return rb_to_encoding_index(rb_funcall(string, rb_intern("encoding"), 0));
+}
+
+rb_encoding *
+rb_enc_get(VALUE string)
+{
+  return rb_to_encoding(rb_funcall(string, rb_intern("encoding"), 0));
+}
+
+char *
+rb_enc_left_char_head(const char *start, const char *position, const char *end, rb_encoding *encoding)
+{
+  if (encoding == rb_utf8_encoding()) {
+    while (position > start && position < end && ((unsigned char)*position & 0xc0) == 0x80) position--;
+  }
+  return (char *)position;
+}
+
+VALUE
+rb_enc_associate_index(VALUE string, int index)
+{
+  return rb_enc_associate(string, index == UTF8_INDEX ? rb_utf8_encoding() : rb_ascii8bit_encoding());
+}
+
+VALUE
+rb_str_export_to_enc(VALUE string, rb_encoding *encoding)
+{
+  return string;
 }
 
 VALUE

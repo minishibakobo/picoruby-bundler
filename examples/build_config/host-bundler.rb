@@ -22,6 +22,9 @@ MRuby.targets["host"].instance_eval do
     picoruby-rbconfig
     picoruby-date
     picoruby-strscan
+    picoruby-yaml
+    picoruby-dfu
+    picoruby-rapicco
     picoruby-shell
     picoruby-bin-r2p2
     mruby-io-stat
