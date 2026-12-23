@@ -4,6 +4,7 @@ MRuby.targets["host"].instance_eval do
   cc.defines << "MRB_USE_ALL_SYMBOLS"
   cc.defines << "MRB_CALL_LEVEL_MAX=10000"
   cc.defines << "MRB_USE_C_STACK_CHECK"
+  cc.defines << %(MBEDTLS_USER_CONFIG_FILE='"#{File.expand_path("../../mrbgems/picoruby-openssl-ssl/include/tls_user_config.h", __dir__)}"')
   gems.delete "picoruby-logger"
   gems.delete "picoruby-net-http"
   gems.delete "picoruby-drb"
@@ -31,6 +32,7 @@ MRuby.targets["host"].instance_eval do
   gem gemdir: File.expand_path("../../mrbgems/picoruby-posix-native", __dir__)
   gem gemdir: File.expand_path("../../mrbgems/picoruby-scale", __dir__)
   gem gemdir: File.expand_path("../../mrbgems/picoruby-core-gaps", __dir__)
+  gem gemdir: File.expand_path("../../mrbgems/picoruby-openssl-ssl", __dir__)
   gem gemdir: File.expand_path("../../mrbgems/picoruby-frame-native", __dir__)
   gem gemdir: File.expand_path("../../mrbgems/picoruby-herb-native", __dir__)
   gem gemdir: File.expand_path("../../mrbgems/picoruby-nokogiri-native", __dir__)
