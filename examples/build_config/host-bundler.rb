@@ -30,8 +30,6 @@ MRuby.targets["host"].instance_eval do
     picoruby-etc
     picoruby-digest
     mruby-stringio
-    mruby-task-monitor
-    mruby-task-thread
     picoruby-shell
     picoruby-bin-r2p2
     mruby-io-stat

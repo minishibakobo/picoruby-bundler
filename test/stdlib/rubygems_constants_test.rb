@@ -45,7 +45,6 @@ end
   "Gem::InstallError" => Class,
   "Gem::Installer" => Class,
   "Gem::InvalidSpecificationException" => Class,
-  "Gem::LOADED_SPECS_MUTEX" => Thread::Mutex,
   "Gem::List" => Class,
   "Gem::LoadError" => Class,
   "Gem::Licenses" => Class,
@@ -110,6 +109,7 @@ check("Gem::LoadError superclass", LoadError) { Gem::LoadError.superclass }
 check("Gem::MissingSpecError superclass", Gem::LoadError) { Gem::MissingSpecError.superclass }
 check("Gem::InstallError superclass", Gem::Exception) { Gem::InstallError.superclass }
 check("Gem::Exception superclass", RuntimeError) { Gem::Exception.superclass }
+check("Gem::LOADED_SPECS_MUTEX synchronizes", 1) { Gem::LOADED_SPECS_MUTEX.synchronize { 1 } }
 check("Gem::Platform::RUBY", "ruby") { Gem::Platform::RUBY }
 
 def capture_stderr
