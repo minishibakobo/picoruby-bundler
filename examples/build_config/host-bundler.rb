@@ -35,4 +35,5 @@ MRuby.targets["host"].instance_eval do
   gem gemdir: File.expand_path("../../mrbgems/picoruby-nokogiri-native", __dir__)
   gem gemdir: File.expand_path("../../mrbgems/picoruby-fiddle-native", __dir__)
   gem gemdir: File.expand_path("../../mrbgems/picoruby-racc-native", __dir__)
+  gem gemdir: File.expand_path("../../mrbgems/picoruby-bcrypt-native", __dir__)
 end

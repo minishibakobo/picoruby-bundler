@@ -23,6 +23,7 @@ This repository is the Bundler plugin gem `bundler-picoruby`. The gem ships `plu
 | `mrbgems/picoruby-nokogiri-native` | PicoRuby build | Yes | The mrbgem that defines `NokogiriNative`, the C extension of the nokogiri gem on mruby, with its libxml2, libxslt and gumbo |
 | `mrbgems/picoruby-fiddle-native` | PicoRuby build | Yes | The mrbgem that defines `FiddleNative`, the C extension of the fiddle gem on mruby, with the libffi of the machine |
 | `mrbgems/picoruby-racc-native` | PicoRuby build | Yes | The mrbgem that defines `RaccNative`, the C extension of the racc gem on mruby |
+| `mrbgems/picoruby-bcrypt-native` | PicoRuby build | Yes | The mrbgem that defines `BcryptNative`, the C extension of the bcrypt gem on mruby |
 | `examples/rails` | CRuby | No | An example Rails app template |
 | `examples/rubicure` | CRuby and PicoRuby | No | An example script app that uses the rubicure gem |
 | `test` | CRuby and PicoRuby | No | Runs the same code on CRuby and PicoRuby and compares the results |
@@ -136,7 +137,7 @@ mruby's GC has no mark function for a data object, so the `dmark` of an extensio
 
 `picoruby-nokogiri-native` does the same for nokogiri, with `ext/nokogiri` and `gumbo-parser/src`. The gem of the `ruby` platform also has the sources of libxml2 and libxslt and nokogiri's patches for them. `mrbgem.rake` builds both as static libraries with the options of nokogiri's own `extconf.rb`, except that zlib and lzma are left out, so a compressed XML file cannot be read. Their output goes to `libraries.log` in the build directory of the mrbgem.
 
-`picoruby-fiddle-native` compiles `ext/fiddle` with the libffi that `pkg-config` finds, or the one in the SDK of macOS. Without libffi the build prints a warning and `FiddleNative` is not defined. `picoruby-racc-native` compiles `ext/racc/cparse`.
+`picoruby-fiddle-native` compiles `ext/fiddle` with the libffi that `pkg-config` finds, or the one in the SDK of macOS. Without libffi the build prints a warning and `FiddleNative` is not defined. `picoruby-racc-native` compiles `ext/racc/cparse`. `picoruby-bcrypt-native` compiles the C files of `ext/mri` that the `extconf.rb` of bcrypt names, without its assembler for 32-bit x86.
 
 `HerbNative.load`, `NokogiriNative.load`, `FiddleNative.load` and `RaccNative.load` define what the extensions define, and `VERSION` in each is the version of the gem. picoruby-polyfill calls `load` where the gem requires its extension, and raises `LoadError` when the versions differ. To follow a new version, change `version` and the SHA256 in `mrbgem.rake` (and the versions of libxml2 and libxslt, as in the gem's `dependencies.yml`), and add to `picoruby-cruby-api` what the compiler reports as missing.
 
