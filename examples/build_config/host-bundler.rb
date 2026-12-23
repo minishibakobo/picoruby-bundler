@@ -22,6 +22,7 @@ MRuby.targets["host"].instance_eval do
     picoruby-rbconfig
     picoruby-date
     picoruby-strscan
+    picoruby-sqlite3
     picoruby-yaml
     picoruby-dfu
     picoruby-rapicco
@@ -32,4 +33,5 @@ MRuby.targets["host"].instance_eval do
   %w[cruby-core cruby-posix rails].each { |name| gembox "#{mrbgems}/#{name}" }
   gem gemdir: "#{mrbgems}/picoruby-ruby-ll-native"
   gem gemdir: "#{mrbgems}/picoruby-oga-native"
+  gem gemdir: "#{mrbgems}/picoruby-syslog-native"
 end

@@ -1,4 +1,5 @@
 #include <fcntl.h>
+#include <math.h>
 #include <stdarg.h>
 #include <mruby.h>
 #include <mruby/array.h>
@@ -15,6 +16,7 @@
 #include "cruby_api.h"
 #include "ruby.h"
 #include "ruby/io.h"
+#undef rb_funcall
 
 #define ARGUMENTS_MAX 16
 
@@ -175,9 +177,12 @@ keep_marked_objects(mrb_value object)
     while (same < marked_length && (VALUE)mrb_ptr(RARRAY_PTR(kept)[same]) == marked[same]) same++;
     if (same == marked_length) return;
   }
+  mrb_bool disabled = state->gc.disabled;
+  state->gc.disabled = TRUE;
   kept = mrb_ary_new_capa(state, (mrb_int)marked_length);
   for (size_t i = 0; i < marked_length; i++) mrb_ary_push(state, kept, mrb_obj_value((void *)marked[i]));
   mrb_iv_set(state, object, name, kept);
+  state->gc.disabled = disabled;
 }
 
 void
@@ -227,7 +232,12 @@ cruby_api_long(VALUE value)
 {
   mrb_value number = from_value(value);
   if (mrb_integer_p(number)) return (long long)mrb_integer(number);
-  if (mrb_float_p(number)) return (long long)mrb_as_int(state, number);
+  if (mrb_bigint_p(number)) mrb_raise(state, ERROR_CLASS("RangeError"), "bignum too big to convert into 'long'");
+  if (mrb_float_p(number)) {
+    double real = mrb_float(number);
+    if (real > -9223372036854777856.0 && real < 9223372036854775808.0) return (long long)real;
+    rb_raise(rb_eRangeError, "float %-.10g out of range of integer", real);
+  }
   if (mrb_nil_p(number)) mrb_raise(state, ERROR_CLASS("TypeError"), "no implicit conversion from nil to integer");
   if (!mrb_respond_to(state, number, rb_intern("to_int"))) {
     mrb_raisef(state, ERROR_CLASS("TypeError"), "no implicit conversion of %s into Integer", conversion_name(number));
@@ -279,7 +289,11 @@ DBL2NUM(double number)
 double
 NUM2DBL(VALUE value)
 {
-  if ((value & 3) != 2) return mrb_as_float(state, from_value(value));
+  if ((value & 3) != 2) {
+    mrb_value number = from_value(value);
+    if (mrb_string_p(number)) mrb_raise(state, ERROR_CLASS("TypeError"), "no implicit conversion to float from string");
+    return mrb_as_float(state, number);
+  }
   if (value == (VALUE)0x8000000000000002) return 0.0;
   uint64_t bits = value;
   bits = (2 - (bits >> 63)) | (bits & ~(uint64_t)3);
@@ -351,6 +365,7 @@ cruby_api_type(VALUE value)
     case MRB_TT_SCLASS: return T_CLASS;
     case MRB_TT_MODULE: return T_MODULE;
     case MRB_TT_CDATA: return T_DATA;
+    case MRB_TT_RATIONAL: return T_RATIONAL;
     default: return T_OBJECT;
   }
 }
@@ -1424,6 +1439,7 @@ format_text(const char *format, va_list list)
     char small[64];
     char *buffer = small;
     int size = 0;
+    double real;
     for (int pass = 0; pass < 2; pass++) {
       size_t capacity = pass == 0 ? sizeof(small) : (size_t)size + 1;
       va_list copy;
@@ -1433,7 +1449,8 @@ format_text(const char *format, va_list list)
           size = longs ? snprintf(buffer, capacity, specification, va_arg(copy, long)) : snprintf(buffer, capacity, specification, va_arg(copy, int));
           break;
         case 'f': case 'g': case 'e':
-          size = snprintf(buffer, capacity, specification, va_arg(copy, double));
+          real = va_arg(copy, double);
+          size = isfinite(real) ? snprintf(buffer, capacity, specification, real) : snprintf(buffer, capacity, "%s", isnan(real) ? "NaN" : real > 0 ? "Inf" : "-Inf");
           break;
         case 's':
           size = snprintf(buffer, capacity, specification, va_arg(copy, const char *));
@@ -1789,6 +1806,364 @@ int
 ruby_thread_has_gvl_p(void)
 {
   return 1;
+}
+
+static VALUE
+call_values(VALUE receiver, const char *name, int argc, const VALUE *argv)
+{
+  return rb_funcallv(receiver, rb_intern(name), argc, argv);
+}
+
+VALUE
+cruby_api_enumerator(VALUE object, int argc, const VALUE *argv)
+{
+  VALUE arguments[ARGUMENTS_MAX + 1] = { ID2SYM(current_call->name) };
+  memcpy(arguments + 1, argv, sizeof(VALUE) * (size_t)argc);
+  return call_values(object, "to_enum", argc + 1, arguments);
+}
+
+ID
+cruby_api_operator(int character)
+{
+  char name = (char)character;
+  return mrb_intern(state, &name, 1);
+}
+
+VALUE
+rb_apply(VALUE receiver, ID name, VALUE arguments)
+{
+  mrb_value values = mrb_ary_dup(state, from_value(arguments));
+  return to_value(mrb_funcall_argv(state, from_value(receiver), name, RARRAY_LEN(values), RARRAY_PTR(values)));
+}
+
+VALUE
+rb_singleton_class(VALUE object)
+{
+  return (VALUE)mrb_singleton_class_ptr(state, from_value(object));
+}
+
+VALUE
+cruby_api_class_of(VALUE object)
+{
+  mrb_value value = from_value(object);
+  return mrb_class_p(value) || mrb_module_p(value) ? rb_singleton_class(object) : rb_obj_class(object);
+}
+
+VALUE
+rb_class_new(VALUE super)
+{
+  return call_values(cruby_api_class("Class"), "new", 1, &super);
+}
+
+const char *
+rb_class2name(VALUE klass)
+{
+  return mrb_class_name(state, class_ptr(klass));
+}
+
+VALUE
+rb_path2class(const char *path)
+{
+  return rb_path_to_class(rb_str_new_cstr(path));
+}
+
+VALUE
+rb_rational_new(VALUE numerator, VALUE denominator)
+{
+  VALUE parts[2] = { numerator, denominator };
+  return call_values(rb_mKernel, "Rational", 2, parts);
+}
+
+VALUE
+rb_rational_num(VALUE rational)
+{
+  return call_values(rational, "numerator", 0, NULL);
+}
+
+VALUE
+rb_rational_den(VALUE rational)
+{
+  return call_values(rational, "denominator", 0, NULL);
+}
+
+VALUE
+rb_int_positive_pow(long base, unsigned long exponent)
+{
+  VALUE power = ULONG2NUM(exponent);
+  return call_values(LONG2NUM(base), "**", 1, &power);
+}
+
+unsigned long
+ruby_scan_digits(const char *text, ssize_t length, int base, size_t *read, int *overflow)
+{
+  unsigned long number = 0;
+  size_t index = 0;
+  *overflow = 0;
+  while (length < 0 || index < (size_t)length) {
+    int character = (unsigned char)text[index];
+    int digit = isdigit(character) ? character - '0' : isalpha(character) ? tolower(character) - 'a' + 10 : base;
+    if (digit >= base) break;
+    if (__builtin_mul_overflow(number, (unsigned long)base, &number) || __builtin_add_overflow(number, (unsigned long)digit, &number)) *overflow = 1;
+    index++;
+  }
+  *read = index;
+  return number;
+}
+
+VALUE
+rb_str_to_inum(VALUE string, int base, int strict)
+{
+  VALUE arguments[2] = { string, INT2FIX(base) };
+  return strict ? call_values(rb_mKernel, "Integer", 2, arguments) : call_values(string, "to_i", 1, arguments + 1);
+}
+
+VALUE
+rb_cstr_to_inum(const char *text, int base, int strict)
+{
+  return rb_str_to_inum(rb_str_new_cstr(text), base, strict);
+}
+
+VALUE
+rb_num_coerce_cmp(VALUE left, VALUE right, ID name)
+{
+  VALUE arguments[3] = { left, right, ID2SYM(name) };
+  return call_values(cruby_api_class("CRubyApi"), "coerce_compare", 3, arguments);
+}
+
+int
+rb_cmpint(VALUE order, VALUE left, VALUE right)
+{
+  if (NIL_P(order)) {
+    mrb_value other = from_value(right);
+    mrb_value shown = mrb_immediate_p(other) || mrb_float_p(other) ? mrb_inspect(state, other) : mrb_str_new_cstr(state, mrb_obj_classname(state, other));
+    mrb_raisef(state, ERROR_CLASS("ArgumentError"), "comparison of %s with %v failed", rb_obj_classname(left), shown);
+  }
+  long long number = cruby_api_long(order);
+  return number > 0 ? 1 : number < 0 ? -1 : 0;
+}
+
+VALUE
+rb_hash(VALUE object)
+{
+  return call_values(object, "hash", 0, NULL);
+}
+
+st_index_t
+rb_memhash(const void *bytes, long length)
+{
+  st_index_t hash = (st_index_t)14695981039346656037ull;
+  for (long i = 0; i < length; i++) hash = (hash ^ ((const unsigned char *)bytes)[i]) * (st_index_t)1099511628211ull;
+  return hash;
+}
+
+int
+rb_integer_pack(VALUE integer, void *words, size_t count, size_t size, size_t nails, int flags)
+{
+  if (count != 1 || size != sizeof(long long)) mrb_raise(state, ERROR_CLASS("NotImplementedError"), "rb_integer_pack packs one word of 64 bits");
+  int sign = cruby_api_long(call_values(integer, "<=>", 1, &(VALUE){ INT2FIX(0) })) < 0 ? -1 : cruby_api_long(call_values(integer, "<=>", 1, &(VALUE){ INT2FIX(0) })) > 0 ? 1 : 0;
+  int bits = cruby_api_int(call_values(integer, "bit_length", 0, NULL));
+  if (bits > 64) {
+    memset(words, 0, size);
+    return sign * 2;
+  }
+  VALUE mask = cruby_api_unsigned_integer(UINT64_MAX);
+  unsigned long long number = cruby_api_unsigned_long(call_values(integer, "&", 1, &mask));
+  memcpy(words, &number, size);
+  return bits == 64 && sign < 0 && number != 0 ? -2 : sign;
+}
+
+void
+rb_include_module(VALUE module, VALUE included)
+{
+  mrb_include_module(state, class_ptr(module), class_ptr(included));
+}
+
+void
+rb_extend_object(VALUE object, VALUE module)
+{
+  call_values(object, "extend", 1, &module);
+}
+
+void
+rb_define_alias(VALUE klass, const char *name, const char *original)
+{
+  mrb_define_alias(state, class_ptr(klass), name, original);
+}
+
+int
+rb_typeddata_is_kind_of(VALUE object, const rb_data_type_t *type)
+{
+  typed_data_t *typed = typed_data(from_value(object));
+  for (const rb_data_type_t *own = typed ? typed->type : NULL; own; own = own->parent) {
+    if (own == type) return 1;
+  }
+  return 0;
+}
+
+int
+rb_ivar_defined(VALUE object, ID name)
+{
+  return mrb_iv_defined(state, from_value(object), name);
+}
+
+void
+rb_check_frozen(VALUE object)
+{
+  mrb_check_frozen_value(state, from_value(object));
+}
+
+VALUE
+rb_str_dup(VALUE string)
+{
+  return to_value(mrb_str_dup(state, from_value(string)));
+}
+
+VALUE
+rb_str_plus(VALUE left, VALUE right)
+{
+  return to_value(mrb_str_plus(state, from_value(left), from_value(right)));
+}
+
+VALUE
+rb_str_subseq(VALUE string, long begin, long length)
+{
+  VALUE arguments[2] = { LONG2NUM(begin), LONG2NUM(length) };
+  return call_values(string, "byteslice", 2, arguments);
+}
+
+VALUE
+rb_f_sprintf(int argc, const VALUE *argv)
+{
+  return call_values(rb_mKernel, "format", argc, argv);
+}
+
+VALUE
+rb_str_format(int argc, const VALUE *argv, VALUE format)
+{
+  VALUE arguments[ARGUMENTS_MAX] = { format };
+  if (argc >= ARGUMENTS_MAX) mrb_raise(state, ERROR_CLASS("ArgumentError"), "too many arguments");
+  memcpy(arguments + 1, argv, sizeof(VALUE) * (size_t)argc);
+  return rb_f_sprintf(argc + 1, arguments);
+}
+
+VALUE
+rb_str_encode(VALUE string, VALUE encoding, int flags, VALUE options)
+{
+  return call_values(string, "encode", 1, &encoding);
+}
+
+VALUE
+rb_sym2str(VALUE symbol)
+{
+  return to_value(mrb_sym_str(state, mrb_symbol(from_value(symbol))));
+}
+
+VALUE
+rb_enc_from_encoding(rb_encoding *encoding)
+{
+  return encoding ? call_values(cruby_api_class("Encoding"), "find", 1, &(VALUE){ rb_str_new_cstr(encoding->name) }) : Qnil;
+}
+
+int
+rb_enc_str_asciionly_p(VALUE string)
+{
+  return RTEST(call_values(string, "ascii_only?", 0, NULL));
+}
+
+VALUE
+rb_hash_delete(VALUE hash, VALUE key)
+{
+  return to_value(mrb_hash_delete_key(state, from_value(hash), from_value(key)));
+}
+
+void
+cruby_api_hash_foreach(VALUE hash, int (*function)(VALUE, VALUE, VALUE), VALUE argument)
+{
+  mrb_value table = from_value(hash);
+  mrb_value keys = mrb_hash_keys(state, table);
+  int arena = mrb_gc_arena_save(state);
+  for (mrb_int i = 0; i < RARRAY_LEN(keys); i++) {
+    mrb_value key = RARRAY_PTR(keys)[i];
+    int next = function(to_value(key), to_value(mrb_hash_get(state, table, key)), argument);
+    if (next == ST_DELETE) mrb_hash_delete_key(state, table, key);
+    mrb_gc_arena_restore(state, arena);
+    if (next == ST_STOP) break;
+  }
+}
+
+void
+rb_sys_fail(const char *message)
+{
+  mrb_sys_fail(state, message);
+  abort();
+}
+
+static void
+warn_always(const char *format, va_list list, VALUE category)
+{
+  VALUE arguments[2] = { rb_vsprintf(format, list), category };
+  call_values(cruby_api_class("CRubyApi"), "warn_always", 2, arguments);
+}
+
+void
+rb_warn(const char *format, ...)
+{
+  va_list list;
+  va_start(list, format);
+  warn_always(format, list, Qnil);
+  va_end(list);
+}
+
+void
+rb_category_warn(rb_warning_category_t category, const char *format, ...)
+{
+  va_list list;
+  va_start(list, format);
+  warn_always(format, list, category == RB_WARN_CATEGORY_DEPRECATED ? ID2SYM(rb_intern("deprecated")) : category == RB_WARN_CATEGORY_EXPERIMENTAL ? ID2SYM(rb_intern("experimental")) : Qnil);
+  va_end(list);
+}
+
+VALUE
+rb_marshal_load(VALUE source)
+{
+  return call_values(cruby_api_class("Marshal"), "load", 1, &source);
+}
+
+VALUE
+rb_gv_get(const char *name)
+{
+  return to_value(mrb_gv_get(state, *name == '$' ? rb_intern(name) : mrb_intern_str(state, mrb_format(state, "$%s", name))));
+}
+
+int
+rb_proc_arity(VALUE proc)
+{
+  return cruby_api_int(call_values(proc, "arity", 0, NULL));
+}
+
+VALUE
+rb_reg_new(const char *source, long length, int options)
+{
+  VALUE arguments[2] = { rb_str_new(source, length), INT2FIX(options) };
+  return call_values(cruby_api_class("Regexp"), "new", 2, arguments);
+}
+
+VALUE
+rb_reg_nth_match(int number, VALUE match)
+{
+  return NIL_P(match) ? Qnil : call_values(match, "[]", 1, &(VALUE){ INT2FIX(number) });
+}
+
+VALUE
+rb_backref_get(void)
+{
+  return to_value(mrb_gv_get(state, rb_intern("$~")));
+}
+
+void
+rb_backref_set(VALUE match)
+{
+  mrb_gv_set(state, rb_intern("$~"), from_value(match));
 }
 
 FILE *
