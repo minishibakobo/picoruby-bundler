@@ -188,6 +188,12 @@ rb_gc_mark(VALUE object)
   marked[marked_length++] = object;
 }
 
+void
+rb_gc_mark_locations(const VALUE *start, const VALUE *end)
+{
+  while (start < end) rb_gc_mark(*start++);
+}
+
 static struct RClass *
 class_ptr(VALUE klass)
 {
@@ -890,14 +896,17 @@ call_block(mrb_state *mrb, mrb_value self)
   for (mrb_int i = 0; i < argc; i++) values[i] = to_value(argv[i]);
   rb_block_call_func *function = (rb_block_call_func *)mrb_cptr(mrb_proc_cfunc_env_get(mrb, 0));
   VALUE data = to_value(mrb_proc_cfunc_env_get(mrb, 1));
-  return from_value(function(argc > 0 ? values[0] : Qnil, data, (int)argc, values, to_value(block)));
+  mrb_value result = from_value(function(argc > 0 ? values[0] : Qnil, data, (int)argc, values, to_value(block)));
+  mrb_gc_protect(mrb, result);
+  keep_marked_objects(mrb_proc_cfunc_env_get(mrb, 2));
+  return result;
 }
 
 static mrb_value
 block_of(rb_block_call_func *function, VALUE data)
 {
-  mrb_value environment[2] = { mrb_cptr_value(state, (void *)function), from_value(data) };
-  return mrb_obj_value(mrb_proc_new_cfunc_with_env(state, call_block, 2, environment));
+  mrb_value environment[3] = { mrb_cptr_value(state, (void *)function), from_value(data), from_value(current_call->self) };
+  return mrb_obj_value(mrb_proc_new_cfunc_with_env(state, call_block, 3, environment));
 }
 
 typedef struct {
@@ -1096,13 +1105,13 @@ rb_to_encoding_index(VALUE encoding)
 int
 rb_enc_get_index(VALUE string)
 {
-  return rb_to_encoding_index(rb_funcall(string, rb_intern("encoding"), 0));
+  return RB_TYPE_P(string, T_STRING) ? rb_to_encoding_index(rb_funcall(string, rb_intern("encoding"), 0)) : -1;
 }
 
 rb_encoding *
 rb_enc_get(VALUE string)
 {
-  return rb_to_encoding(rb_funcall(string, rb_intern("encoding"), 0));
+  return RB_TYPE_P(string, T_STRING) ? rb_to_encoding(rb_funcall(string, rb_intern("encoding"), 0)) : NULL;
 }
 
 char *

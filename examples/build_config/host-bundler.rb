@@ -30,4 +30,6 @@ MRuby.targets["host"].instance_eval do
     mruby-io-stat
   ].each { |name| gems.delete name }
   %w[cruby-core cruby-posix rails].each { |name| gembox "#{mrbgems}/#{name}" }
+  gem gemdir: "#{mrbgems}/picoruby-ruby-ll-native"
+  gem gemdir: "#{mrbgems}/picoruby-oga-native"
 end

@@ -171,6 +171,7 @@ VALUE rb_const_get_at(VALUE module, ID name);
 VALUE rb_const_get(VALUE module, ID name);
 void rb_gc_register_mark_object(VALUE object);
 void rb_gc_mark(VALUE object);
+void rb_gc_mark_locations(const VALUE *start, const VALUE *end);
 #define rb_gc_location(object) (object)
 #define RB_GC_GUARD(object) (object)
 #define RB_OBJ_WRITE(owner, slot, value) (*(slot) = (value))
