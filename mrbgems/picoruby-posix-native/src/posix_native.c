@@ -218,6 +218,57 @@ posix_native_getgroups(mrb_state *mrb, mrb_value self)
   return result;
 }
 
+static mrb_value
+posix_native_link(mrb_state *mrb, mrb_value self)
+{
+  const char *old, *new;
+  mrb_get_args(mrb, "zz", &old, &new);
+  if (link(old, new) == -1) mrb_sys_fail(mrb, new);
+  return mrb_fixnum_value(0);
+}
+
+static mrb_value
+posix_native_mkfifo(mrb_state *mrb, mrb_value self)
+{
+  const char *path;
+  mrb_int mode;
+  mrb_get_args(mrb, "zi", &path, &mode);
+  if (mkfifo(path, (mode_t)mode) == -1) mrb_sys_fail(mrb, path);
+  return mrb_fixnum_value(0);
+}
+
+static mrb_value
+posix_native_chown(mrb_state *mrb, mrb_value self)
+{
+  const char *path;
+  mrb_int owner, group;
+  mrb_bool follow;
+  mrb_get_args(mrb, "ziib", &path, &owner, &group, &follow);
+  int result = follow ? chown(path, (uid_t)owner, (gid_t)group) : lchown(path, (uid_t)owner, (gid_t)group);
+  if (result == -1) mrb_sys_fail(mrb, path);
+  return mrb_fixnum_value(0);
+}
+
+static mrb_value
+posix_native_lchmod(mrb_state *mrb, mrb_value self)
+{
+  const char *path;
+  mrb_int mode;
+  mrb_get_args(mrb, "zi", &path, &mode);
+  if (fchmodat(AT_FDCWD, path, (mode_t)mode, AT_SYMLINK_NOFOLLOW) == -1) mrb_sys_fail(mrb, path);
+  return mrb_fixnum_value(0);
+}
+
+static mrb_value
+posix_native_truncate(mrb_state *mrb, mrb_value self)
+{
+  const char *path;
+  mrb_int length;
+  mrb_get_args(mrb, "zi", &path, &length);
+  if (truncate(path, (off_t)length) == -1) mrb_sys_fail(mrb, path);
+  return mrb_fixnum_value(0);
+}
+
 static void
 close_from(int lowfd)
 {
@@ -413,6 +464,11 @@ mrb_picoruby_posix_native_gem_init(mrb_state *mrb)
   mrb_define_module_function(mrb, module, "getpgid", posix_native_getpgid, MRB_ARGS_REQ(1));
   mrb_define_module_function(mrb, module, "getpgrp", posix_native_getpgrp, MRB_ARGS_NONE());
   mrb_define_module_function(mrb, module, "getgroups", posix_native_getgroups, MRB_ARGS_NONE());
+  mrb_define_module_function(mrb, module, "link", posix_native_link, MRB_ARGS_REQ(2));
+  mrb_define_module_function(mrb, module, "mkfifo", posix_native_mkfifo, MRB_ARGS_REQ(2));
+  mrb_define_module_function(mrb, module, "chown", posix_native_chown, MRB_ARGS_REQ(4));
+  mrb_define_module_function(mrb, module, "lchmod", posix_native_lchmod, MRB_ARGS_REQ(2));
+  mrb_define_module_function(mrb, module, "truncate", posix_native_truncate, MRB_ARGS_REQ(2));
   mrb_define_module_function(mrb, module, "spawn", posix_native_spawn, MRB_ARGS_REQ(5));
   mrb_define_module_function(mrb, module, "stop_tick", posix_native_stop_tick, MRB_ARGS_NONE());
   mrb_define_module_function(mrb, module, "resume_tick", posix_native_resume_tick, MRB_ARGS_NONE());

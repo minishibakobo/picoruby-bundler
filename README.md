@@ -16,7 +16,7 @@ plugin "bundler-picoruby", git: "https://github.com/bash0C7/picoruby-bundler"
 gem "picoruby-polyfill", git: "https://github.com/bash0C7/picoruby-polyfill"
 ```
 
-[picoruby-polyfill](https://github.com/bash0C7/picoruby-polyfill) provides replacements for parts of CRuby's standard library and C extensions, and CRuby's core class behavior, on PicoRuby.
+[picoruby-polyfill](https://github.com/bash0C7/picoruby-polyfill) provides replacements for parts of CRuby's standard library and C extensions on PicoRuby. It needs a PicoRuby built with the build config of the same revision of this repository.
 
 ## Building PicoRuby
 

@@ -1,7 +1,11 @@
 MRuby::Gem::Specification.new('picoruby-posix-native') do |spec|
   spec.license = 'MIT'
   spec.author  = 'bash0C7'
-  spec.summary = 'PosixNative, the POSIX functions that the built-in gems do not give to Ruby'
+  spec.summary = 'PosixNative, the POSIX functions that the built-in gems do not give to Ruby, and the methods of File, IO and Process on them'
 
-  spec.add_dependency 'mruby-io'
+  %w[mruby-dir mruby-io mruby-process mruby-signal mruby-task-thread].each { |name| spec.add_dependency name }
+  %w[picoruby-pathname picoruby-require].each { |name| spec.add_dependency name }
+  spec.add_dependency 'picoruby-cruby-core', gemdir: File.expand_path('../picoruby-cruby-core', __dir__)
+
+  spec.rbfiles = %w[glob io file_stat file_ops io_constants io_wait cooperative_io process_system kernel].map { |name| "#{dir}/mrblib/#{name}.rb" }
 end
