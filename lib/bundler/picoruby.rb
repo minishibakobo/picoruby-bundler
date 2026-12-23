@@ -13,7 +13,7 @@ module Bundler
     BUILD_CONFIG = File.expand_path("../../examples/build_config/host-bundler.rb", __dir__)
     GEMBOXES = Dir[File.expand_path("../../mrbgems/*.gembox", __dir__)].sort.freeze
     PICORUBY_REPOSITORY = "https://github.com/picoruby/picoruby.git".freeze
-    PICORUBY_REVISION = "d18f2934113066079acbceb96c80f48201bf6c01".freeze
+    PICORUBY_REVISION = "9ac66c5331ae190e65ebe9051c4c80fd7b3fc84a".freeze
     PICORUBY_SUBMODULES = %w[mrbgems/picoruby-mruby/lib/mruby mrbgems/mruby-compiler mrbgems/mruby-bin-mrbc mrbgems/picoruby-machine/lib/estalloc].freeze
     STDLIB_KEYS = %w[sitelibdir sitearchdir sitedir vendorlibdir vendorarchdir vendordir rubylibdir rubyarchdir].freeze
     PREFIX_KEYS = { "PATH" => File::PATH_SEPARATOR, "RUBYLIB" => File::PATH_SEPARATOR, "RUBYOPT" => " " }.freeze
