@@ -1,0 +1,6 @@
+MRuby::GemBox.new do |conf|
+  conf.gem gemdir: "picoruby-herb-native"
+  conf.gem gemdir: "picoruby-nokogiri-native"
+  conf.gem gemdir: "picoruby-racc-native"
+  conf.gem gemdir: "picoruby-bcrypt-native"
+end

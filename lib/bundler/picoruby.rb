@@ -11,6 +11,7 @@ module Bundler
     BIN = File.expand_path("../../picoruby/bin", __dir__)
     COMMANDS = File.expand_path("picoruby", __dir__)
     BUILD_CONFIG = File.expand_path("../../examples/build_config/host-bundler.rb", __dir__)
+    GEMBOXES = Dir[File.expand_path("../../mrbgems/*.gembox", __dir__)].sort.freeze
     PICORUBY_REPOSITORY = "https://github.com/picoruby/picoruby.git".freeze
     PICORUBY_REVISION = "d18f2934113066079acbceb96c80f48201bf6c01".freeze
     PICORUBY_SUBMODULES = %w[mrbgems/picoruby-mruby/lib/mruby mrbgems/mruby-compiler mrbgems/mruby-bin-mrbc mrbgems/picoruby-machine/lib/estalloc].freeze
@@ -67,7 +68,7 @@ module Bundler
 
     def self.discard_objects_of_another_config(source)
       record = File.join(source, "build", "build_config.sha256")
-      digest = ::Digest::SHA256.file(BUILD_CONFIG).hexdigest
+      digest = ::Digest::SHA256.hexdigest([BUILD_CONFIG, *GEMBOXES].map { |file| File.binread(file) }.join)
       return if File.file?(record) && File.read(record) == digest
       FileUtils.rm_rf(File.dirname(record))
       write_file(record, digest)

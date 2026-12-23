@@ -1,21 +1,19 @@
 load File.join(MRUBY_ROOT, "build_config", "default.rb")
 
 MRuby.targets["host"].instance_eval do
+  mrbgems = File.expand_path("../../mrbgems", __dir__)
   cc.defines << "MRB_USE_ALL_SYMBOLS"
   cc.defines << "MRB_CALL_LEVEL_MAX=10000"
   cc.defines << "MRB_USE_C_STACK_CHECK"
-  cc.defines << %(MBEDTLS_USER_CONFIG_FILE='"#{File.expand_path("../../mrbgems/picoruby-openssl-ssl/include/tls_user_config.h", __dir__)}"')
-  gems.delete "picoruby-logger"
-  gems.delete "picoruby-net-http"
-  gems.delete "picoruby-drb"
-  gems.delete "picoruby-regexp"
-  gem gemdir: "#{MRUBY_ROOT}/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-regexp"
-  gems.delete "picoruby-net-ntp"
-  gems.delete "picoruby-net-websocket"
-  gems.delete "picoruby-net-mqtt"
-  gem core: "picoruby-mbedtls"
-  gem gemdir: "#{MRUBY_ROOT}/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-socket"
+  cc.defines << %(MBEDTLS_USER_CONFIG_FILE='"#{mrbgems}/picoruby-openssl-ssl/include/tls_user_config.h"')
   %w[
+    picoruby-logger
+    picoruby-net-http
+    picoruby-drb
+    picoruby-regexp
+    picoruby-net-ntp
+    picoruby-net-websocket
+    picoruby-net-mqtt
     picoruby-bin-picoirb
     picoruby-prism
     picoruby-regexp-ext
@@ -28,15 +26,5 @@ MRuby.targets["host"].instance_eval do
     picoruby-bin-r2p2
     mruby-io-stat
   ].each { |name| gems.delete name }
-  gem gemdir: File.expand_path("../../mrbgems/picoruby-prism-native", __dir__)
-  gem gemdir: File.expand_path("../../mrbgems/picoruby-posix-native", __dir__)
-  gem gemdir: File.expand_path("../../mrbgems/picoruby-scale", __dir__)
-  gem gemdir: File.expand_path("../../mrbgems/picoruby-core-gaps", __dir__)
-  gem gemdir: File.expand_path("../../mrbgems/picoruby-openssl-ssl", __dir__)
-  gem gemdir: File.expand_path("../../mrbgems/picoruby-frame-native", __dir__)
-  gem gemdir: File.expand_path("../../mrbgems/picoruby-herb-native", __dir__)
-  gem gemdir: File.expand_path("../../mrbgems/picoruby-nokogiri-native", __dir__)
-  gem gemdir: File.expand_path("../../mrbgems/picoruby-fiddle-native", __dir__)
-  gem gemdir: File.expand_path("../../mrbgems/picoruby-racc-native", __dir__)
-  gem gemdir: File.expand_path("../../mrbgems/picoruby-bcrypt-native", __dir__)
+  %w[cruby-core cruby-posix rails].each { |name| gembox "#{mrbgems}/#{name}" }
 end
