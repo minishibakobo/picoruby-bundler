@@ -1,9 +1,11 @@
 class String
   WIDE_ENCODINGS = {
     "UTF-16LE" => [2, "v*"], "UTF-16BE" => [2, "n*"],
-    "UTF-32LE" => [4, "V*"], "UTF-32BE" => [4, "N*"]
+    "UTF-32LE" => [4, "V*"], "UTF-32BE" => [4, "N*"],
+    "UTF-16" => [2, "n*"], "UTF-32" => [4, "N*"]
   }.freeze
-  private_constant :WIDE_ENCODINGS
+  BOM_ENCODINGS = %w[UTF-16 UTF-32].freeze
+  private_constant :WIDE_ENCODINGS, :BOM_ENCODINGS
 
   alias __encode_without_wide encode
 
@@ -11,9 +13,10 @@ class String
     __encode_without_wide(*encodings, **options)
   rescue Encoding::ConverterNotFoundError
     target = WIDE_ENCODINGS[encodings[0].to_s.upcase]
-    source = WIDE_ENCODINGS[encodings[1].to_s.upcase]
+    source = WIDE_ENCODINGS[encodings[1].to_s.upcase] unless BOM_ENCODINGS.include?(encodings[1].to_s.upcase)
     raise unless target || source
     text = source ? __decode_wide(*source, encodings[1].to_s, options) : __encode_without_wide("UTF-8", *encodings[1..], **options)
+    return "\uFEFF#{text}".__encode_wide(*target) if BOM_ENCODINGS.include?(encodings[0].to_s.upcase)
     target ? text.__encode_wide(*target) : text.__encode_without_wide(encodings[0], **options)
   end
 

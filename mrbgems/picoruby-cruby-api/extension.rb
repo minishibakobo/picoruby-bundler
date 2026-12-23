@@ -28,12 +28,12 @@ module CRubyExtension
     sources
   end
 
-  def self.compile(spec, sources, pattern)
+  def self.compile(spec, sources, pattern, flags: [], directory: sources[/\A.+(?=-)/])
     spec.cc.include_paths << API
     headers = Dir.glob("#{API}/**/*.h")
     Dir.glob("#{sources}/#{pattern}").sort.each do |source|
-      object = spec.objfile(source.sub(sources, sources[/\A.+(?=-)/]).sub(/\.c\z/, ''))
-      Rake::FileTask.define_task(object => [source, *headers]) { spec.cc.run(object, source) }
+      object = spec.objfile(source.sub(sources, directory).sub(/\.c\z/, ''))
+      Rake::FileTask.define_task(object => [source, *headers]) { spec.cc.run(object, source, [], [], flags) }
       spec.objs << object
     end
   end

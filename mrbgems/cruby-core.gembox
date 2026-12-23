@@ -5,5 +5,6 @@ MRuby::GemBox.new do |conf|
   conf.gem gemdir: "picoruby-core-gaps"
   conf.gem gemdir: "picoruby-frame-native"
   conf.gem gemdir: "picoruby-date-native"
+  conf.gem gemdir: "picoruby-json-native"
   conf.gem gemdir: "picoruby-psych-native"
 end

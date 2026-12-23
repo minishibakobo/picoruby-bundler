@@ -24,6 +24,7 @@ MRuby.targets["host"].instance_eval do
     picoruby-strscan
     picoruby-sqlite3
     picoruby-yaml
+    picoruby-json
     picoruby-dfu
     picoruby-rapicco
     picoruby-shell
