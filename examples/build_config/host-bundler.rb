@@ -30,6 +30,7 @@ MRuby.targets["host"].instance_eval do
   gem gemdir: File.expand_path("../../mrbgems/picoruby-prism-native", __dir__)
   gem gemdir: File.expand_path("../../mrbgems/picoruby-posix-native", __dir__)
   gem gemdir: File.expand_path("../../mrbgems/picoruby-scale", __dir__)
+  gem gemdir: File.expand_path("../../mrbgems/picoruby-core-gaps", __dir__)
   gem gemdir: File.expand_path("../../mrbgems/picoruby-frame-native", __dir__)
   gem gemdir: File.expand_path("../../mrbgems/picoruby-herb-native", __dir__)
   gem gemdir: File.expand_path("../../mrbgems/picoruby-nokogiri-native", __dir__)

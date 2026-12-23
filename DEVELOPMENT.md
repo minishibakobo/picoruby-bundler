@@ -13,10 +13,11 @@ This repository is the Bundler plugin gem `bundler-picoruby`. The gem ships `plu
 | `picoruby/lib` | PicoRuby | Yes | `bundler/setup`, `rubygems` and `rbconfig` for PicoRuby, and the Rack handler `rackup/handler/picoruby`. File names match CRuby's feature names |
 | `picoruby/bin/ruby.rb` | PicoRuby | Yes | The main program of `bin/ruby`. Applies the options that `bin/ruby` read (`-w`, `-W`, `-W0`, `-W1`, `-W2`, `-I`, `-r`, `-e`) and `RUBYOPT`, then runs the script |
 | `picoruby/bin/bundle.rb` | PicoRuby | Yes | The script `Gem.bin_path("bundler", "bundle")` returns. Execs `.bundle/picoruby/bin/bundle` with its arguments |
-| `examples/build_config/host-bundler.rb` | PicoRuby build | Yes | The build config of `bundle picoruby build`. Loads PicoRuby's `build_config/default.rb`, defines `MRB_USE_ALL_SYMBOLS`, removes the gems named below under the regular expression engine, the socket library and the built-in libraries, adds `mruby-regexp`, `mruby-socket` and `picoruby-mbedtls`, raises the limit of the call depth, and adds `picoruby-prism-native`, `picoruby-posix-native`, `picoruby-scale`, `picoruby-frame-native`, `picoruby-herb-native`, `picoruby-nokogiri-native`, `picoruby-fiddle-native` and `picoruby-racc-native` |
+| `examples/build_config/host-bundler.rb` | PicoRuby build | Yes | The build config of `bundle picoruby build`. Loads PicoRuby's `build_config/default.rb`, defines `MRB_USE_ALL_SYMBOLS`, removes the gems named below under the regular expression engine, the socket library and the built-in libraries, adds `mruby-regexp`, `mruby-socket` and `picoruby-mbedtls`, raises the limit of the call depth, and adds `picoruby-prism-native`, `picoruby-posix-native`, `picoruby-scale`, `picoruby-frame-native`, `picoruby-herb-native`, `picoruby-nokogiri-native`, `picoruby-fiddle-native`, `picoruby-racc-native`, `picoruby-bcrypt-native` and `picoruby-core-gaps` |
 | `mrbgems/picoruby-prism-native` | PicoRuby build | Yes | The mrbgem that defines `PrismNative` |
 | `mrbgems/picoruby-posix-native` | PicoRuby build | Yes | The mrbgem that defines `PosixNative` |
 | `mrbgems/picoruby-scale` | PicoRuby build | Yes | The mrbgem that keeps the symbol lookup, `Class#subclasses`, the search of `require` and the GC fast in a program of the size of a Rails app |
+| `mrbgems/picoruby-core-gaps` | PicoRuby build | Yes | The mrbgem that brings `**nil`, `Array#+`, `Array#-` and `Array#grep` to CRuby's behavior |
 | `mrbgems/picoruby-frame-native` | PicoRuby build | Yes | The mrbgem that defines `FrameNative`, the bindings of the frames on the call stack, and gives the frames of a backtrace CRuby's labels |
 | `mrbgems/picoruby-cruby-api` | PicoRuby build | Yes | The part of CRuby's C API that the C extensions below use, implemented on mruby |
 | `mrbgems/picoruby-herb-native` | PicoRuby build | Yes | The mrbgem that defines `HerbNative`, the C extension of the herb gem on mruby |
@@ -119,6 +120,12 @@ The interval timer of `ITIMER_REAL` stays through `execve` and is cleared in the
 Its constants are `OPEN_FLAGS`, a Hash from each name of `MRB_O_*` whose `O_*` the platform defines, and `BINARY` and `SHARE_DELETE`, to the pair of the platform's value (0 for `BINARY` and `SHARE_DELETE` where the platform lacks them) and the `MRB_O_*` value; `F_GETFL` and `F_SETFL`; `SEEK_DATA`, `SEEK_HOLE` and `EHWPOISON` where the platform defines them; and `STATX`, `true`, where `statx` gives the birth time.
 
 `host-bundler.rb` sets `MRB_CALL_LEVEL_MAX` to 10000. mruby's default of 512 calls is less than the depth of a Rails request that renders nested HTML with herb, and CRuby allows about 10000. 512 also keeps calls that nest through C from running off the machine stack, so the build defines `MRB_USE_C_STACK_CHECK`, and `picoruby-posix-native` sets the limit at boot to the stack size `getrlimit` gives (at most 256 MB) less 1 MB. A call that passes either limit raises `SystemStackError`.
+
+`picoruby-core-gaps` closes differences of mruby's core that Ruby code cannot reach:
+
+- `**nil` passes no keywords, and `**` calls `to_hash`. The VM merges through `mrb_hash_merge`, so the mrbgem compiles `hash.c` of mruby with that function wrapped and takes the original object file out of the build.
+- `Array#+` and `Array#-` call `to_ary`.
+- `Array#grep` is in C, so that the `$~` of its match is the one of the method that calls it, and the block reads `$1`. In the Ruby version of mruby the match belongs to `grep`.
 
 `picoruby-scale` replaces what takes time in proportion to the size of the program. A Rails app has tens of thousands of symbols, hundreds of thousands of objects and more than a hundred load paths:
 
