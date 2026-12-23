@@ -27,7 +27,7 @@ Take the first of these that works.
 
 ## Where changes go
 
-Edit only this repository and picoruby-polyfill (https://github.com/bash0C7/picoruby-polyfill). Do not patch the checkout of PicoRuby or mruby, or an installed gem. A fix that belongs there is proposed to its repository as a pull request, which is opened only when the owner of this repository asks for it.
+Edit only this repository and picoruby-polyfill (https://github.com/bash0C7/picoruby-polyfill). Do not patch the checkout of PicoRuby or mruby, or an installed gem. A fix that belongs there is proposed to its repository as a pull request, which is opened only when the owner of this repository asks for it. Such a proposal never blocks work here: take the next step of the order meanwhile, and remove it when the fix has arrived.
 
 | Kind of difference | Place |
 | --- | --- |

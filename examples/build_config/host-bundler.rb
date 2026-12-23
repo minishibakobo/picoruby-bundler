@@ -21,15 +21,8 @@ MRuby.targets["host"].instance_eval do
     picoruby-string-grapheme
     picoruby-rubygems
     picoruby-rbconfig
-    picoruby-pathname
     picoruby-date
     picoruby-strscan
-    picoruby-bigdecimal
-    picoruby-openssl
-    picoruby-zlib
-    picoruby-etc
-    picoruby-digest
-    mruby-stringio
     picoruby-shell
     picoruby-bin-r2p2
     mruby-io-stat
