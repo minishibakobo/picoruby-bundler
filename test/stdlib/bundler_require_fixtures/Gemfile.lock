@@ -1,6 +1,6 @@
 GIT
   remote: https://github.com/bash0C7/picoruby-polyfill
-  revision: 9355e71041a01ad0ccc958356f57051facf1bb6d
+  revision: bf813b82a7105dab1597ae420aae5a7db24e19b5
   branch: main
   specs:
     picoruby-polyfill (0.1.0)
