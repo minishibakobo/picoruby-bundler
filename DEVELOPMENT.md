@@ -178,12 +178,12 @@ An argument that CRuby converts with `to_str`, `to_int` or `to_hash` goes throug
 
 - `[1, a: 2]` and `return 1, a: 2` keep the hash. The compiler of PicoRuby drops it without an error.
 - `a, b = object`, `|a, b|` and `rescue Matcher` call `to_ary` and a `===` that a module defines.
-- A call to a private or protected method from outside goes to `method_missing` when the class defines it. A method defined at the top level of a file is private.
+- A call to a private or protected method from outside goes to `method_missing` when the class defines it. A method defined at the top level of a file is private. `script_visibility.c` does this without a change of mruby: it gives the frame that runs a file, and that of the main script, the visibility that mruby gives the frame of its own programs.
 - `Hash.ruby2_keywords_hash` and `ruby2_keywords` mark a hash that a later splat passes as keywords, as Active Job does with the arguments of a job. The mark is a flag of the hash, read where a method takes its arguments.
 - Comparing a number with an object in `max`, `min` and `sort` calls `<=>`, which asks `coerce`, and a `String` compared with an object that has `to_str` asks that object.
 - `dup` of a class with a prepended module does not share the methods of the original. `Module#initialize_copy` copies the chain that mruby left shared.
 - A pending switch of threads that has to wait for a C function to return is checked at one remembered frame, not by a walk over all frames at each instruction. It was 19% of a Rails request.
-- The GC looks up the instance variables of every `Proc` only while a `Proc` has one, not from the first one on.
+- The GC looks up the instance variables of every `Proc` only while a `Proc` has one, not from the first one on. The ffi gem gives one to the `Proc` of a callback, to keep the callback for as long as the `Proc` lives.
 - When no thread can run, the scheduler waits in `poll` for the sockets that `IO.select` watches and wakes the thread at once. mruby sleeps for a tick of 4 milliseconds. `hal-task-poll` does it: mruby takes a gem of the name `hal-task-*` in place of the port of `mruby-task`, and this one is the POSIX port with another wait.
 
 - `**nil` passes no keywords, and `**` calls `to_hash`.
@@ -208,6 +208,8 @@ An argument that CRuby converts with `to_str`, `to_int` or `to_hash` goes throug
 `rake picoruby` at a revision of PicoRuby whose `symbol.c` does not call `mrb_byte_hash(name, len)` in a function with the parameter `mrb` fails to compile, and one where `symbol.c` has another object path aborts with the path.
 
 `picoruby-cruby-api` lets the C extension of a gem compile unchanged into PicoRuby. `include/ruby.h` and the headers in `include/ruby` declare the part of CRuby's C API that the extensions use, and `src/cruby_api.c` implements it on mruby. A `VALUE` there is an integer tagged as CRuby tags it, since the `mrb_value` of this build (`MRB_NO_BOXING`) is a struct of two words, which C code written for CRuby cannot compare with `==`. The mrbgem of an extension calls `cruby_api_load(mrb, Init_name)`, which runs the `Init` function of the extension. Its `mrbgem.rake` uses `extension.rb`: `CRubyExtension.unpack` fetches the gem at the version it names from rubygems.org with `gem fetch` and checks its SHA256, and `CRubyExtension.compile` compiles the C files of the gem unchanged.
+
+CRuby's GC finds what an extension keeps in a C variable, since it scans the C stack. mruby's does not, so an object made in a C function is kept until that function returns to Ruby, also when a callback of `rb_hash_foreach` made it. An extension that calls `rb_hash_foreach` on data of any size names the callback that keeps no object in the define `CRUBY_API_CALLBACK_KEEPS_NOTHING`, and what that one made may go after each element. json does so for the elements of the objects it writes.
 
 mruby's GC has no mark function for a data object, so the `dmark` of an extension cannot run while it marks. At the end of each call from Ruby into an extension, `cruby_api.c` runs the `dmark` of the receiver, the arguments and the objects wrapped during the call, and keeps the objects they mark in a hidden instance variable, where the GC finds them. An extension that changes what an object marks in a call that touches the object in none of these ways would need more.
 

@@ -78,7 +78,6 @@ CORE_GAPS_CORRECTIONS = {
     C
     "      ci->cci = CINFO_NONE;\n\n      if (MRB_METHOD_PROC_P(m)) {\n        const struct RProc *p = MRB_METHOD_PROC(m);\n        /* handle alias */" => "    visible:\n      ci->cci = CINFO_NONE;\n\n      if (MRB_METHOD_PROC_P(m)) {\n        const struct RProc *p = MRB_METHOD_PROC(m);\n        /* handle alias */",
     "  if (MRB_METHOD_UNDEF_P(m)) {\n    /* call `method_missing` in this frame" => "  if (MRB_METHOD_UNDEF_P(m)) {\n  missing:\n    /* call `method_missing` in this frame",
-    "    vis_err:;\n      if (n == 15) {" => "    vis_err:;\n      if (core_gaps_missing_p(mrb, self)) goto missing;\n      if (n == 15) {",
-    "  p->flags |= MRB_PROC_STRICT;\n  MRB_METHOD_FROM_PROC(m, p);\n  MRB_METHOD_SET_VISIBILITY(m, vis);" => "  if (vis == MRB_METHOD_VDEFAULT_FL && tc == mrb->object_class && core_gaps_script_top_p(mrb)) vis = MRB_METHOD_PRIVATE_FL;\n  p->flags |= MRB_PROC_STRICT;\n  MRB_METHOD_FROM_PROC(m, p);\n  MRB_METHOD_SET_VISIBILITY(m, vis);"
+    "    vis_err:;\n      if (n == 15) {" => "    vis_err:;\n      if (core_gaps_missing_p(mrb, self)) goto missing;\n      if (n == 15) {"
   }
 }

@@ -64,13 +64,6 @@ core_gaps_missing_p(mrb_state *mrb, mrb_value object)
   return owner != mrb_class_get(mrb, "BasicObject");
 }
 
-mrb_bool
-core_gaps_script_top_p(mrb_state *mrb)
-{
-  const mrb_callinfo *ci = mrb->c->ci;
-  return !(ci->proc->body.irep->flags & MRB_IREP_NO_FREE) && mrb_obj_eq(mrb, ci->stack[0], mrb_top_self(mrb));
-}
-
 static mrb_value
 array_with_to_ary(mrb_state *mrb, mrb_value self, mrb_sym method)
 {
@@ -196,8 +189,8 @@ string_upcase(mrb_state *mrb, mrb_value self)
   return string_ascii_case(mrb, self, upcase_string, 'a', 'z');
 }
 
-static mrb_func_t
-replace_function(mrb_state *mrb, struct RClass *owner, mrb_sym name, mrb_func_t function, mrb_aspec aspec)
+mrb_func_t
+core_gaps_replace_function(mrb_state *mrb, struct RClass *owner, mrb_sym name, mrb_func_t function, mrb_aspec aspec)
 {
   mrb_method_t method = mrb_method_search_vm(mrb, &owner, name);
   mrb_func_t original = MRB_METHOD_CFUNC(method);
@@ -278,8 +271,9 @@ mrb_picoruby_core_gaps_gem_init(mrb_state *mrb)
   mrb_define_alias_id(mrb, array, MRB_SYM_B(__flatten_array), MRB_SYM_B(flatten));
   mrb_define_method_id(mrb, array, MRB_SYM_B(flatten), array_flatten_bang, MRB_ARGS_OPT(1));
   mrb_define_method_id(mrb, array, MRB_SYM(grep), array_grep, MRB_ARGS_REQ(1) | MRB_ARGS_BLOCK());
-  downcase_string = replace_function(mrb, mrb->string_class, MRB_SYM(downcase), string_downcase, MRB_ARGS_OPT(1));
-  upcase_string = replace_function(mrb, mrb->string_class, MRB_SYM(upcase), string_upcase, MRB_ARGS_OPT(1));
+  downcase_string = core_gaps_replace_function(mrb, mrb->string_class, MRB_SYM(downcase), string_downcase, MRB_ARGS_OPT(1));
+  upcase_string = core_gaps_replace_function(mrb, mrb->string_class, MRB_SYM(upcase), string_upcase, MRB_ARGS_OPT(1));
+  core_gaps_script_visibility_init(mrb);
   mrb_define_private_method_id(mrb, mrb->module_class, MRB_SYM(initialize_copy), module_initialize_copy, MRB_ARGS_REQ(1));
   mrb_define_private_method_id(mrb, mrb->module_class, MRB_SYM(ruby2_keywords), module_ruby2_keywords, MRB_ARGS_ANY());
   mrb_define_class_method_id(mrb, mrb->hash_class, MRB_SYM(ruby2_keywords_hash), hash_ruby2_keywords_hash, MRB_ARGS_REQ(1));

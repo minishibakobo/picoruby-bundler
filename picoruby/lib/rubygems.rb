@@ -242,23 +242,15 @@ end
 
 FrameNative.core_paths << __FILE__ if defined?(FrameNative.core_paths)
 
-module PicorubyBundler
-  module InstalledGems
-    private
-
-    def __require_file(name)
-      Gem.try_activate(name) unless PicorubyBundler.bundle || __require_find(name)
-      super
-    end
-  end
-end
-
-Object.prepend(PicorubyBundler::InstalledGems)
-
 module Kernel
   private
 
+  alias __require_uninstalled_file __require_file
+
+  def __require_file(name)
+    Gem.try_activate(name) unless PicorubyBundler.bundle || __require_find(name)
+    __require_uninstalled_file(name)
+  end
+
   def gem(name, *requirements) = true
 end
-
-require "rubygems/version"

@@ -500,8 +500,15 @@ VALUE rb_hash_new(void);
 VALUE rb_hash_aset(VALUE hash, VALUE key, VALUE value);
 VALUE rb_hash_aref(VALUE hash, VALUE key);
 VALUE rb_hash_delete(VALUE hash, VALUE key);
-void cruby_api_hash_foreach(VALUE hash, int (*function)(VALUE, VALUE, VALUE), VALUE argument);
-#define rb_hash_foreach(hash, function, argument) cruby_api_hash_foreach(hash, (int (*)(VALUE, VALUE, VALUE))(function), (VALUE)(argument))
+void cruby_api_hash_foreach(VALUE hash, int (*function)(VALUE, VALUE, VALUE), VALUE argument, bool keeps_nothing);
+#ifdef CRUBY_API_CALLBACK_KEEPS_NOTHING
+#define CRUBY_API_NAME(function) #function
+#define CRUBY_API_EXPANDED_NAME(function) CRUBY_API_NAME(function)
+#define CRUBY_API_KEEPS_NOTHING(name) (strcmp(name, CRUBY_API_EXPANDED_NAME(CRUBY_API_CALLBACK_KEEPS_NOTHING)) == 0)
+#else
+#define CRUBY_API_KEEPS_NOTHING(name) false
+#endif
+#define rb_hash_foreach(hash, function, argument) cruby_api_hash_foreach(hash, (int (*)(VALUE, VALUE, VALUE))(function), (VALUE)(argument), CRUBY_API_KEEPS_NOTHING(#function))
 VALUE rb_hash_lookup(VALUE hash, VALUE key);
 VALUE rb_hash_lookup2(VALUE hash, VALUE key, VALUE fallback);
 

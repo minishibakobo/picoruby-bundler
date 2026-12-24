@@ -2203,7 +2203,7 @@ rb_hash_delete(VALUE hash, VALUE key)
 }
 
 void
-cruby_api_hash_foreach(VALUE hash, int (*function)(VALUE, VALUE, VALUE), VALUE argument)
+cruby_api_hash_foreach(VALUE hash, int (*function)(VALUE, VALUE, VALUE), VALUE argument, bool keeps_nothing)
 {
   mrb_value table = from_value(hash);
   mrb_value keys = mrb_hash_keys(state, table);
@@ -2212,7 +2212,7 @@ cruby_api_hash_foreach(VALUE hash, int (*function)(VALUE, VALUE, VALUE), VALUE a
     mrb_value key = RARRAY_PTR(keys)[i];
     int next = function(to_value(key), to_value(mrb_hash_get(state, table, key)), argument);
     if (next == ST_DELETE) mrb_hash_delete_key(state, table, key);
-    mrb_gc_arena_restore(state, arena);
+    if (keeps_nothing) mrb_gc_arena_restore(state, arena);
     if (next == ST_STOP) break;
   }
 }

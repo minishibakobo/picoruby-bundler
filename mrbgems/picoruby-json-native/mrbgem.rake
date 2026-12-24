@@ -8,7 +8,7 @@ MRuby::Gem::Specification.new('picoruby-json-native') do |spec|
   spec.add_dependency 'picoruby-cruby-api', gemdir: File.expand_path('../picoruby-cruby-api', __dir__)
   spec.add_conflict 'picoruby-json'
 
-  cc.defines << 'HAVE_RB_ENC_INTERNED_STR' << 'HAVE_RB_STR_TO_INTERNED_STR' << 'HAVE_RB_HASH_NEW_CAPA'
+  cc.defines << 'HAVE_RB_ENC_INTERNED_STR' << 'HAVE_RB_STR_TO_INTERNED_STR' << 'HAVE_RB_HASH_NEW_CAPA' << 'CRUBY_API_CALLBACK_KEEPS_NOTHING=json_object_i'
 
   {
     '2.18.0' => 'b10506aee4183f5cf49e0efc48073d7b75843ce3782c68dbeb763351c08fd505',

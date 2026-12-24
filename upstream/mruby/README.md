@@ -119,6 +119,7 @@ Likely objection: mruby follows ISO/IEC 30170:2012, which does not have it.
 
 - Differences that rest on `to_ary`, `to_str`, `to_hash` or `coerce`. mruby's CONTRIBUTING.md and `doc/limitations.md` say that it makes no implicit conversion.
 - `nil?` in a condition. mruby has had the define `MRC_CALL_NIL_P` for it since [mruby/mruby#8115](https://github.com/mruby/mruby/pull/8115). Once PicoRuby has that mruby, the define takes the place of the entry in `corrections.rb`.
-- The marking of `ruby2_keywords`, and `def` at the top level of a loaded file. They have not been shown to differ on mruby alone.
+- The marking of `ruby2_keywords`. It has not been shown to differ on mruby alone.
+- `def` at the top level of a loaded file. mruby has no loader of its own, and `script_visibility.c` of `picoruby-core-gaps` sets the visibility from outside.
 - Waking an idle scheduler for IO. mruby lets a `hal-task-*` gem replace the port of `mruby-task`, and `hal-task-poll` does it that way.
 - `[object].map(&:name)` calling a private method. `public_send` belongs to `mruby-metaprog`, so the core cannot use it, and there is no patch.
