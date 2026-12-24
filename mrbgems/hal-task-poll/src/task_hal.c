@@ -3,16 +3,16 @@
 #include <mruby/array.h>
 #include <mruby/class.h>
 #include <mruby/presym.h>
-#include "../../picoruby-core-gaps/include/core_gaps.h"
+#include <unistd.h>
 
 static struct pollfd *watched;
 static int watched_count, watched_capacity;
 static mrb_value watchers;
 
 static void
-wait_for_watched(mrb_state *mrb, int milliseconds)
+wait_for_watched(mrb_state *mrb, useconds_t microseconds)
 {
-  if (poll(watched, (nfds_t)watched_count, milliseconds) <= 0) return;
+  if (poll(watched, (nfds_t)watched_count, (int)(microseconds / 1000)) <= 0) return;
   int arena = mrb_gc_arena_save(mrb);
   mrb_value ready = mrb_ary_new(mrb);
   for (int i = 0; i < watched_count; i++) {
@@ -63,7 +63,7 @@ io_watch_stop(mrb_state *mrb, mrb_value self)
 }
 
 void
-posix_native_io_watch_init(mrb_state *mrb)
+mrb_hal_task_poll_gem_init(mrb_state *mrb)
 {
   watchers = mrb_ary_new(mrb);
   mrb_gc_register(mrb, watchers);
@@ -71,5 +71,12 @@ posix_native_io_watch_init(mrb_state *mrb)
   struct RClass *module = mrb_define_module(mrb, "IOWatch");
   mrb_define_module_function(mrb, module, "start", io_watch_start, MRB_ARGS_REQ(3));
   mrb_define_module_function(mrb, module, "stop", io_watch_stop, MRB_ARGS_REQ(1));
-  core_gaps_idle_wait = wait_for_watched;
 }
+
+void
+mrb_hal_task_poll_gem_final(mrb_state *mrb)
+{
+}
+
+#define usleep(microseconds) wait_for_watched(mrb, microseconds)
+#include <task_hal.c>

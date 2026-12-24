@@ -7,7 +7,7 @@ Each patch is one commit with its tests, made on mruby `3998a144` (2026-12-24). 
 | Patch | What it fixes | What does it here | Verdict |
 | --- | --- | --- | --- |
 | `array-literal-hash` | `[1, a: 2]` gives `[1]`: the hash is dropped without an error | `codegen` in `corrections.rb` | Propose first |
-| `dup-prepended` | A change of the `dup` of a class with a prepended module changes the original | `class` in `corrections.rb` | Propose |
+| `dup-prepended` | A change of the `dup` of a class with a prepended module changes the original | `Module#initialize_copy` in `core_gaps.c` of `picoruby-core-gaps` | Propose |
 | `khash-deleted` | A `Set` that elements enter and leave becomes slow, and so does the GC | `Set` on a `Hash` in `picoruby-cruby-core`, `variable` in `corrections.rb` for the GC | Propose |
 | `task-c-boundary` | Code in a block that a C function calls is slow below a deep stack | `vm` in `corrections.rb` | Propose, with the numbers |
 | `server-backlog` | A server listens with a backlog of 5 | `server_backlog.rb` of `picoruby-posix-native` | Propose |
@@ -120,5 +120,5 @@ Likely objection: mruby follows ISO/IEC 30170:2012, which does not have it.
 - Differences that rest on `to_ary`, `to_str`, `to_hash` or `coerce`. mruby's CONTRIBUTING.md and `doc/limitations.md` say that it makes no implicit conversion.
 - `nil?` in a condition. mruby has had the define `MRC_CALL_NIL_P` for it since [mruby/mruby#8115](https://github.com/mruby/mruby/pull/8115). Once PicoRuby has that mruby, the define takes the place of the entry in `corrections.rb`.
 - The marking of `ruby2_keywords`, and `def` at the top level of a loaded file. They have not been shown to differ on mruby alone.
-- Waking an idle scheduler for IO (`task_hal` in `corrections.rb`). It needs a design to be agreed on, and there is no patch.
+- Waking an idle scheduler for IO. mruby lets a `hal-task-*` gem replace the port of `mruby-task`, and `hal-task-poll` does it that way.
 - `[object].map(&:name)` calling a private method. `public_send` belongs to `mruby-metaprog`, so the core cannot use it, and there is no patch.

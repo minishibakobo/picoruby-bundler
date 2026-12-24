@@ -8,8 +8,6 @@
 #include <mruby/string.h>
 #include "../include/core_gaps.h"
 
-void (*core_gaps_idle_wait)(mrb_state *mrb, int milliseconds);
-
 mrb_value
 core_gaps_to_ary(mrb_state *mrb, mrb_value object)
 {
@@ -224,6 +222,29 @@ module_ruby2_keywords(mrb_state *mrb, mrb_value self)
   return mrb_nil_value();
 }
 
+static struct RClass*
+copy_link(mrb_state *mrb, struct RClass *copy, struct RClass *link)
+{
+  copy->super = mrb_class_ptr(mrb_obj_dup(mrb, mrb_obj_value(link)));
+  mrb_field_write_barrier(mrb, (struct RBasic*)copy, (struct RBasic*)copy->super);
+  return copy->super;
+}
+
+static mrb_value
+module_initialize_copy(mrb_state *mrb, mrb_value self)
+{
+  struct RClass *copy = mrb_class_ptr(self);
+  struct RClass *original = mrb_class_ptr(mrb_get_arg1(mrb));
+  if (!(original->flags & MRB_FL_CLASS_IS_PREPENDED) || copy->super != original->super) return self;
+  struct RClass *link = original->super;
+  while (!(link->flags & MRB_FL_CLASS_IS_ORIGIN)) {
+    copy = copy_link(mrb, copy, link);
+    link = link->super;
+  }
+  copy_link(mrb, copy, link);
+  return self;
+}
+
 static mrb_value
 hash_ruby2_keywords_hash(mrb_state *mrb, mrb_value self)
 {
@@ -259,6 +280,7 @@ mrb_picoruby_core_gaps_gem_init(mrb_state *mrb)
   mrb_define_method_id(mrb, array, MRB_SYM(grep), array_grep, MRB_ARGS_REQ(1) | MRB_ARGS_BLOCK());
   downcase_string = replace_function(mrb, mrb->string_class, MRB_SYM(downcase), string_downcase, MRB_ARGS_OPT(1));
   upcase_string = replace_function(mrb, mrb->string_class, MRB_SYM(upcase), string_upcase, MRB_ARGS_OPT(1));
+  mrb_define_private_method_id(mrb, mrb->module_class, MRB_SYM(initialize_copy), module_initialize_copy, MRB_ARGS_REQ(1));
   mrb_define_private_method_id(mrb, mrb->module_class, MRB_SYM(ruby2_keywords), module_ruby2_keywords, MRB_ARGS_ANY());
   mrb_define_class_method_id(mrb, mrb->hash_class, MRB_SYM(ruby2_keywords_hash), hash_ruby2_keywords_hash, MRB_ARGS_REQ(1));
   mrb_define_class_method_id(mrb, mrb->hash_class, MRB_SYM_Q(ruby2_keywords_hash), hash_ruby2_keywords_hash_p, MRB_ARGS_REQ(1));

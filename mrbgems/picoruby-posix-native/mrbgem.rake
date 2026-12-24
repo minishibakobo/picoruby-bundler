@@ -6,7 +6,7 @@ MRuby::Gem::Specification.new('picoruby-posix-native') do |spec|
   %w[mruby-dir mruby-io mruby-process mruby-signal mruby-socket mruby-task-thread].each { |name| spec.add_dependency name }
   %w[picoruby-pathname picoruby-require].each { |name| spec.add_dependency name }
   spec.add_dependency 'mruby-task'
-  spec.add_dependency 'picoruby-core-gaps', gemdir: File.expand_path('../picoruby-core-gaps', __dir__)
+  spec.add_dependency 'hal-task-poll', gemdir: File.expand_path('../hal-task-poll', __dir__)
   spec.add_dependency 'picoruby-machine'
   spec.add_dependency 'picoruby-cruby-core', gemdir: File.expand_path('../picoruby-cruby-core', __dir__)
 

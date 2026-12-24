@@ -2,9 +2,6 @@ CORE_GAPS_CORRECTIONS = {
   hash: {
     "  hash_modify(mrb, hash1);\n  mrb_ensure_hash_type(mrb, hash2);\n  h1 = mrb_hash_ptr(hash1);" => "  if (mrb_nil_p(hash2)) return;\n  hash2 = core_gaps_to_hash(mrb, hash2);\n  hash_modify(mrb, hash1);\n  mrb_ensure_hash_type(mrb, hash2);\n  h1 = mrb_hash_ptr(hash1);"
   },
-  class: {
-    '  dc->super = sc->super;' => '  if (!(sc->flags & MRB_FL_CLASS_IS_PREPENDED)) dc->super = sc->super;'
-  },
   variable: {
     "static iv_tbl*\ngiv_store(" => "static int procs_with_ivars;\n\nstatic iv_tbl*\ngiv_store(",
     '  if (key->tt == MRB_TT_PROC) mrb->gc.giv_proc = TRUE;' => <<~C.chomp,
@@ -23,9 +20,6 @@ CORE_GAPS_CORRECTIONS = {
   },
   string: {
     'return mrb_bool_value(mrb_str_equal(mrb, str1, str2));' => 'return mrb_bool_value(core_gaps_str_equal_p(mrb, str1, str2));'
-  },
-  task_hal: {
-    '  usleep(MRB_TICK_UNIT * 1000);' => "  if (core_gaps_idle_wait) core_gaps_idle_wait(mrb, MRB_TICK_UNIT);\n  else usleep(MRB_TICK_UNIT * 1000);"
   },
   codegen: {
     'if (limit == 0) limit = GEN_LIT_ARY_MAX;' => "int literal = limit == 0;\n  if (literal) limit = GEN_LIT_ARY_MAX;",

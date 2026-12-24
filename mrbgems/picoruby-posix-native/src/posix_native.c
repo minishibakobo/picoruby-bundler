@@ -528,12 +528,9 @@ limit_c_stack(mrb_state *mrb)
 #define limit_c_stack(mrb) ((void)0)
 #endif
 
-void posix_native_io_watch_init(mrb_state *mrb);
-
 void
 mrb_picoruby_posix_native_gem_init(mrb_state *mrb)
 {
-  posix_native_io_watch_init(mrb);
   limit_c_stack(mrb);
   static int atfork_registered = 0;
   if (!atfork_registered) {

@@ -15,12 +15,13 @@ This repository is the Bundler plugin gem `bundler-picoruby`. The gem ships `plu
 | `picoruby/bin/bundle.rb` | PicoRuby | Yes | The script `Gem.bin_path("bundler", "bundle")` returns. Execs `.bundle/picoruby/bin/bundle` with its arguments |
 | `examples/build_config/host-bundler.rb` | PicoRuby build | Yes | The build config of `bundle picoruby build`. Loads PicoRuby's `build_config/default.rb`, defines `MRB_USE_ALL_SYMBOLS`, removes the gems named below under the regular expression engine, the socket library and the built-in libraries, raises the limit of the call depth, and adds the three gemboxes below, `picoruby-ruby-ll-native`, `picoruby-oga-native` and `picoruby-syslog-native` |
 | `mrbgems/cruby-core.gembox` | PicoRuby build | Yes | The mrbgems for the language and core classes of CRuby, which need no operating system: `mruby-regexp`, `picoruby-cruby-core`, `picoruby-strscan-mruby-regexp`, `picoruby-prism-native`, `picoruby-scale`, `picoruby-core-gaps`, `picoruby-frame-native`, `picoruby-date-native`, `picoruby-json-native` and `picoruby-psych-native` |
-| `mrbgems/cruby-posix.gembox` | PicoRuby build | Yes | The mrbgems for CRuby's libraries on a POSIX system: `picoruby-mbedtls`, `mruby-socket`, `picoruby-posix-native`, `picoruby-openssl-ssl` and `picoruby-fiddle-native` |
+| `mrbgems/cruby-posix.gembox` | PicoRuby build | Yes | The mrbgems for CRuby's libraries on a POSIX system: `picoruby-mbedtls`, `mruby-socket`, `hal-task-poll`, `picoruby-posix-native`, `picoruby-openssl-ssl` and `picoruby-fiddle-native` |
 | `mrbgems/rails.gembox` | PicoRuby build | Yes | The C extensions of the gems that Rails apps use: `picoruby-herb-native`, `picoruby-nokogiri-native`, `picoruby-racc-native`, `picoruby-bcrypt-native` and `picoruby-sqlite3-native` |
 | `mrbgems/picoruby-prism-native` | PicoRuby build | Yes | The mrbgem that defines `PrismNative`, `SyntaxError` with CRuby's message and `Ripper` |
 | `mrbgems/picoruby-strscan-mruby-regexp` | PicoRuby build | Yes | The mrbgem that runs PicoRuby's `StringScanner` on `mruby-regexp` |
 | `mrbgems/picoruby-ffi-native` | PicoRuby build | Yes | The mrbgem that builds the C extension of the ffi gem |
 | `mrbgems/picoruby-gem-engines` | PicoRuby build | Yes | The mrbgem that has concurrent-ruby and nio4r, which ask for `RUBY_ENGINE`, take the Ruby code they have |
+| `mrbgems/hal-task-poll` | PicoRuby build | Yes | The port of `mruby-task` whose scheduler waits for file descriptors, and `IOWatch`, by which `IO.select` names them |
 | `mrbgems/picoruby-posix-native` | PicoRuby build | Yes | The mrbgem that defines `PosixNative` |
 | `mrbgems/picoruby-scale` | PicoRuby build | Yes | The mrbgem that keeps the symbol lookup, `Class#subclasses`, the search of `require` and the GC fast in a program of the size of a Rails app |
 | `mrbgems/picoruby-cruby-core` | PicoRuby build | Yes | The mrbgem that has, in Ruby, what the core classes of mruby and the built-in gems lack of CRuby's |
@@ -173,17 +174,17 @@ An argument that CRuby converts with `to_str`, `to_int` or `to_hash` goes throug
 
 `zlib_inflate.rb` makes the built-in `Zlib::Inflate#inflate` yield its output to a block, which Net::HTTP reads compressed responses with.
 
-`picoruby-core-gaps` closes differences of mruby's core that Ruby code cannot reach. `corrections.rb` lists, for each C file of mruby and `mruby-compiler`, the lines that decide the behavior and what takes their place. `mrbgem.rake` writes the corrected copy into the build directory, compiles it in place of the original and leaves the checkout as it is. It aborts when a line is not in the file exactly once, so an update of PicoRuby that changes the line is seen. Each entry can be proposed to mruby or `mruby-compiler` as it stands, and goes when it is there.
+`picoruby-core-gaps` closes differences of mruby's core that Ruby code cannot reach. `corrections.rb` lists, for each C file of mruby and `mruby-compiler`, the lines that decide the behavior and what takes their place. `mrbgem.rake` writes the corrected copy into the build directory, compiles it in place of the original and leaves the checkout as it is. It aborts when a line is not in the file exactly once, so an update of PicoRuby that changes the line is seen. An entry is for what mruby gives no way to change from an mrbgem, neither a method to define, a `hal-*` gem nor a define. It goes when mruby has the fix or such a way.
 
 - `[1, a: 2]` and `return 1, a: 2` keep the hash. The compiler of PicoRuby drops it without an error.
 - `a, b = object`, `|a, b|` and `rescue Matcher` call `to_ary` and a `===` that a module defines.
 - A call to a private or protected method from outside goes to `method_missing` when the class defines it. A method defined at the top level of a file is private.
 - `Hash.ruby2_keywords_hash` and `ruby2_keywords` mark a hash that a later splat passes as keywords, as Active Job does with the arguments of a job. The mark is a flag of the hash, read where a method takes its arguments.
 - Comparing a number with an object in `max`, `min` and `sort` calls `<=>`, which asks `coerce`, and a `String` compared with an object that has `to_str` asks that object.
-- `dup` of a class with a prepended module does not share the methods of the original.
+- `dup` of a class with a prepended module does not share the methods of the original. `Module#initialize_copy` copies the chain that mruby left shared.
 - A pending switch of threads that has to wait for a C function to return is checked at one remembered frame, not by a walk over all frames at each instruction. It was 19% of a Rails request.
 - The GC looks up the instance variables of every `Proc` only while a `Proc` has one, not from the first one on.
-- When no thread can run, the scheduler waits in `poll` for the sockets that `IO.select` watches (`io_watch.c` of `picoruby-posix-native`) and wakes the thread at once. It slept for a tick of 4 milliseconds.
+- When no thread can run, the scheduler waits in `poll` for the sockets that `IO.select` watches and wakes the thread at once. mruby sleeps for a tick of 4 milliseconds. `hal-task-poll` does it: mruby takes a gem of the name `hal-task-*` in place of the port of `mruby-task`, and this one is the POSIX port with another wait.
 
 - `**nil` passes no keywords, and `**` calls `to_hash`.
 - `Array#+`, `-`, `|`, `&`, `union`, `difference`, `intersection`, `concat`, `replace` and `flatten` call `to_ary`, which the relations of Active Record have.
