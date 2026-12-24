@@ -462,6 +462,12 @@ on_signal(int number)
 }
 
 static void
+on_signal_do_nothing(int number)
+{
+  (void)number;
+}
+
+static void
 signal_service(mrb_state *mrb, void *data)
 {
   (void)data;
@@ -497,6 +503,9 @@ posix_native_trap(mrb_state *mrb, mrb_value self)
   action.sa_flags = SA_RESTART;
   if (mrb_symbol_p(mode)) {
     action.sa_handler = SIG_IGN;
+  }
+  else if (mrb_nil_p(mode)) {
+    action.sa_handler = on_signal_do_nothing;
   }
   else {
     action.sa_handler = mrb_test(mode) ? on_signal : SIG_DFL;

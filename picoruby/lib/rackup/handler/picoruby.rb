@@ -85,8 +85,6 @@ module Rackup
 
       STOP_TIMEOUT = 5
 
-      STOP_TIMEOUT = 5
-
       def self.serve(server, app, host, port)
         requests = Queue.new
         connections = {}

@@ -138,7 +138,9 @@ The socket library of the build is `mruby-socket`, from the same directory, in p
 | `spawn(command, in, out, err, pgroup)` | `fork`, then in the child `setpgid(0, pgroup)` when `pgroup` is not `nil`, `dup2` of the three descriptors, closing the rest from 3, and `execl("/bin/sh", "sh", "-c", command)`, as `mrb_hal_io_spawn_process` of `mruby-io` does | Integer pid. A failed `setpgid` in the child reaches the parent through a close-on-exec pipe and is raised there |
 | `stop_tick` | `getitimer` and `setitimer` of `ITIMER_REAL`: keeps the interval timer that drives the scheduler tick and stops it | `nil` |
 | `resume_tick` | `setitimer` of `ITIMER_REAL` with the timer `stop_tick` kept, or the one the process had when it last forked | `nil` |
-| `trap` | `sigaction`: has a signal caught for `Signal.trap` (`true`), ignored (a Symbol) or left to the system (`false`). With a third argument `true` it leaves a signal that is not at the default of the system | whether it was set |
+| `trap` | `sigaction`: has a signal caught for `Signal.trap` (`true`), ignored (a Symbol), dropped (`nil`) or left to the system (`false`). With a third argument `true` it leaves a signal that is not at the default of the system | whether it was set |
+
+`PIPE` is dropped from the start, as CRuby does, so a write to a connection that the other side has closed raises `Errno::EPIPE`. The default of the system ends the process, and a program started from this one has that again.
 
 `picoruby-machine` catches `SIGINT` only. `signal.rb` traps the others: the handler of a signal runs in a task of its own while the main task is suspended, as that of `SIGINT` does, so a wait for an IO or a `sleep` goes on after it. `HUP`, `QUIT`, `USR1`, `USR2` and `TERM` without a handler raise `SignalException` in the main task, so `ensure` and `at_exit` run, and `bin/ruby` then ends the process with the signal, as CRuby does.
 
@@ -206,6 +208,8 @@ An argument that CRuby converts with `to_str`, `to_int` or `to_hash` goes throug
 - `GC.interval_ratio` starts at 108. mruby starts at 200, where the heap fills before a generational collection is due, and each time it fills mruby runs a full GC once a tenth of the heap may be garbage.
 
 `rake picoruby` at a revision of PicoRuby whose `symbol.c` does not call `mrb_byte_hash(name, len)` in a function with the parameter `mrb` fails to compile, and one where `symbol.c` has another object path aborts with the path.
+
+`nio4r.rb` of `picoruby-gem-engines` empties the pipe that wakes `NIO::Selector#select`. The Ruby code of nio4r reads as many bytes as `stat.size` says, which is 0 for a pipe on Linux, so `select` returned at once from the first wakeup on and the event loop of Action Cable took a whole CPU.
 
 `picoruby-cruby-api` lets the C extension of a gem compile unchanged into PicoRuby. `include/ruby.h` and the headers in `include/ruby` declare the part of CRuby's C API that the extensions use, and `src/cruby_api.c` implements it on mruby. A `VALUE` there is an integer tagged as CRuby tags it, since the `mrb_value` of this build (`MRB_NO_BOXING`) is a struct of two words, which C code written for CRuby cannot compare with `==`. The mrbgem of an extension calls `cruby_api_load(mrb, Init_name)`, which runs the `Init` function of the extension. Its `mrbgem.rake` uses `extension.rb`: `CRubyExtension.unpack` fetches the gem at the version it names from rubygems.org with `gem fetch` and checks its SHA256, and `CRubyExtension.compile` compiles the C files of the gem unchanged.
 

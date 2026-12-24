@@ -18,6 +18,7 @@ module Signal
   RAISING = %w[HUP QUIT USR1 USR2 TERM].filter_map { list[it] }.freeze
   RESERVED = %w[SEGV BUS ILL FPE VTALRM].freeze
   UNCATCHABLE = %w[KILL STOP].freeze
+  BROKEN_PIPE = list["PIPE"]
 
   class << self
     alias __trap_interrupt trap
@@ -32,9 +33,10 @@ module Signal
       handler = command || block
       mode = __sigint_mode(handler)
       Kernel.raise ArgumentError, "wrong trap - #{handler}" if mode.nil?
-      mode = RAISING.include?(number) if %w[DEFAULT SIG_DFL].include?(handler)
-      previous = HANDLERS.fetch(number, "DEFAULT")
-      HANDLERS[number] = handler
+      default = %w[DEFAULT SIG_DFL].include?(handler)
+      mode = number == BROKEN_PIPE ? nil : RAISING.include?(number) if default
+      previous = HANDLERS.fetch(number) { "DEFAULT" unless number == BROKEN_PIPE }
+      HANDLERS[number] = default && number == BROKEN_PIPE ? nil : handler
       PosixNative.trap(number, mode)
       previous
     end
@@ -73,4 +75,5 @@ end
 
 PosixNative.instance_variable_set(:@__signals_caught, [])
 PosixNative.instance_variable_set(:@__signal_runner, Proc.new { Signal.__run })
+PosixNative.trap(Signal::BROKEN_PIPE, nil)
 Signal::RAISING.each { PosixNative.trap(it, true, true) }

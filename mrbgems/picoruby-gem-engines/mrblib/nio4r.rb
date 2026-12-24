@@ -1,5 +1,14 @@
 module NIO4REngine
+  module Wakeup
+    def read(_size) = read_nonblock(4096, exception: false)
+  end
+
   module Selector
+    def initialize(...)
+      super
+      @wakeup.extend(Wakeup)
+    end
+
     def select(timeout = nil, &block)
       result = super
       result == 0 || result == [] ? nil : result

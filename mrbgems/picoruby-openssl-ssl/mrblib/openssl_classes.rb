@@ -1,4 +1,6 @@
 module OpenSSL
+  VERSION = "4.1.0"
+
   def self.define_errors(owner, *names) = names.each { owner.const_set(it, Class.new(OpenSSLError)) }
 
   def self.define_classes(owner, *names, superclass: Object)
