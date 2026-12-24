@@ -1,10 +1,3 @@
-GIT
-  remote: https://github.com/bash0C7/picoruby-polyfill
-  revision: 96575466bfcb70c7edacc9cd2754a2a2481ad189
-  branch: main
-  specs:
-    picoruby-polyfill (0.1.0)
-
 GEM
   remote: https://rubygems.org/
   specs:
@@ -35,7 +28,6 @@ PLATFORMS
   ruby
 
 DEPENDENCIES
-  picoruby-polyfill!
   rackup
   sinatra
 
@@ -44,7 +36,6 @@ CHECKSUMS
   bundler (4.0.12) sha256=7f8b757d28dfb636e7b24fba2344ac6dd13b5b24f4b46d62573d483f211825ac
   logger (1.7.0) sha256=196edec7cc44b66cfb40f9755ce11b392f21f7967696af15d274dde7edff0203
   mustermann (3.1.1) sha256=4c6170c7234d5499c345562ba7c7dfe73e1754286dcc1abb053064d66a127198
-  picoruby-polyfill (0.1.0)
   rack (3.2.9) sha256=8235c1d08f0c461bedcff4413bbeba888173e5b09e1332ae951c98f0ee460dcc
   rack-protection (4.2.2) sha256=0e75764dae462c4041544452ce568bb1f1ced556b791cd32ac479d0781065a99
   rack-session (2.1.2) sha256=595434f8c0c3473ae7d7ac56ecda6cc6dfd9d37c0b2b5255330aa1576967ffe8
