@@ -1,0 +1,60 @@
+From ad8f99c0b46d8b6048df0e98e10cb3e37f068a54 Mon Sep 17 00:00:00 2001
+From: draft <draft@example.invalid>
+Date: Thu, 24 Dec 2026 14:28:13 +0900
+Subject: [PATCH] vm.c: do not walk all frames for a deferred task switch at
+ each check
+
+A task switch that is due while a C function is on the stack waits until
+the function returns. Until then `task.switching` stays set, and each
+check, which a jump, a call and a return make, walked the frames down to
+the nearest C function. Below a deep stack this took most of the time.
+
+Remember the frame. While it is there and still a C function's, the answer
+is the same; the index is compared with the frames of the moment, so an
+old one is never believed. The walk starts at the bottom, since the
+outermost such frame stays the longest.
+---
+ include/mruby.h |  1 +
+ src/vm.c        | 14 ++++++++++++--
+ 2 files changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/include/mruby.h b/include/mruby.h
+index 91f1b88c..ffba8993 100644
+--- a/include/mruby.h
++++ b/include/mruby.h
+@@ -373,6 +373,7 @@ typedef struct mrb_task_state {
+   volatile uint32_t tick;           /* Current tick count */
+   volatile uint32_t wakeup_tick;    /* Next wakeup tick */
+   volatile mrb_bool switching;      /* Context switch pending flag */
++  ptrdiff_t c_boundary;             /* Frame last found to be a C function's (mrb_task_across_c_boundary) */
+   struct mrb_task *main_task;       /* Main task wrapper for root context */
+   uint8_t scheduler_lock;           /* Lock counter for synchronous execution */
+   uint8_t irq_nesting;              /* Depth counter for scheduler-IRQ exclusion */
+diff --git a/src/vm.c b/src/vm.c
+index f8359860..4da185de 100644
+--- a/src/vm.c
++++ b/src/vm.c
+@@ -2697,8 +2697,18 @@ mrb_bool
+ mrb_task_across_c_boundary(mrb_state *mrb)
+ {
+   for (const struct mrb_context *c = mrb->c;; c = c->prev) {
+-    for (const mrb_callinfo *ci = c->ci; ci > c->cibase; ci--) {
+-      if (ci->cci > 0) return TRUE;
++    /* A switch stays pending while the C function runs, and this is asked at
++       each check until then. The frame found last answers at once as long as
++       it is there and still a C function's. The outermost one is looked for,
++       since it stays the longest. */
++    const ptrdiff_t top = c->ci - c->cibase;
++    const ptrdiff_t last = mrb->task.c_boundary;
++    if (last > 0 && last <= top && c->cibase[last].cci > 0) return TRUE;
++    for (ptrdiff_t i = 1; i <= top; i++) {
++      if (c->cibase[i].cci > 0) {
++        mrb->task.c_boundary = i;
++        return TRUE;
++      }
+     }
+     /* A borrowed context is the root's or a task's own (Fiber.current) */
+     if (!c->fib || MRB_FLAG_TEST(c->fib, MRB_FL_FIBER_BORROWED)) {
+-- 
+2.43.0
+

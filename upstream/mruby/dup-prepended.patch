@@ -1,0 +1,68 @@
+From 3627743366207e3eefdd3f170faab4aaa2a7a9af Mon Sep 17 00:00:00 2001
+From: draft <draft@example.invalid>
+Date: Thu, 24 Dec 2026 14:28:13 +0900
+Subject: [PATCH] class.c: keep the prepended modules of a copy its own
+
+Module#dup and #clone copied the chain of a class with a prepended module
+and then put the chain of the original back in its place, so the two
+shared the origin that holds their methods. A method defined, redefined or
+undefined in the copy changed the original as well.
+---
+ src/class.c      |  4 +++-
+ test/t/module.rb | 21 +++++++++++++++++++++
+ 2 files changed, 24 insertions(+), 1 deletion(-)
+
+diff --git a/src/class.c b/src/class.c
+index 76c71279..a19a0eb5 100644
+--- a/src/class.c
++++ b/src/class.c
+@@ -5262,6 +5262,9 @@ copy_class(mrb_state *mrb, mrb_value dst, mrb_value src)
+     c1->super = mrb_class_ptr(mrb_obj_dup(mrb, mrb_obj_value(c0)));
+     c1->super->flags |= MRB_FL_CLASS_IS_ORIGIN;
+   }
++  else {
++    dc->super = sc->super;
++  }
+   if (sc->mt) {
+     if (sc->tt == MRB_TT_ICLASS && !(sc->flags & MRB_FL_CLASS_IS_ORIGIN)) {
+       dc->mt = sc->mt;
+@@ -5270,7 +5273,6 @@ copy_class(mrb_state *mrb, mrb_value dst, mrb_value src)
+       dc->mt = mt_copy(mrb, sc->mt);
+     }
+   }
+-  dc->super = sc->super;
+   dc->flags = sc->flags;
+   dc->frozen = 0;
+ }
+diff --git a/test/t/module.rb b/test/t/module.rb
+index 9510135e..f342d5e8 100644
+--- a/test/t/module.rb
++++ b/test/t/module.rb
+@@ -2185,3 +2185,24 @@ assert('a module whose initialize does not call super') do
+   m.define_method(:a) { :ok }
+   assert_equal :ok, included.new.a
+ end
++
++assert('Module#dup of a class with a prepended module') do
++  loud = Module.new { def name = super.upcase }
++  original = Class.new do
++    prepend loud
++    def name = "original"
++    def gone = 1
++  end
++  [original.dup, original.clone].each do |copy|
++    copy.class_eval do
++      undef_method :gone
++      def name = "copy"
++      def added = 2
++    end
++    assert_equal "COPY", copy.new.name
++    assert_equal "ORIGINAL", original.new.name
++    assert_equal 1, original.new.gone
++    assert_raise(NoMethodError) { copy.new.gone }
++    assert_false original.method_defined?(:added)
++  end
++end
+-- 
+2.43.0
+

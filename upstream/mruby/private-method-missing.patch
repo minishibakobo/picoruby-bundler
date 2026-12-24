@@ -1,0 +1,87 @@
+From 52e76c27ae48dc755731252e0c5914c16d1d30f0 Mon Sep 17 00:00:00 2001
+From: draft <draft@example.invalid>
+Date: Thu, 24 Dec 2026 14:36:53 +0900
+Subject: [PATCH] vm.c: call method_missing for a private or protected method
+ called from outside
+
+A call that visibility refuses raised NoMethodError at once. CRuby calls
+method_missing there, whose default raises the error. A proxy or a builder
+that answers by method_missing got the error for each name that Kernel has
+as a private method, such as `x.p`, `x.format` and `x.open`.
+
+Where method_missing is the default the error is as before, and so it is
+for a call of a private method_missing by its name.
+---
+ src/vm.c          |  7 +++++++
+ test/t/methods.rb | 19 +++++++++++++++++++
+ 2 files changed, 26 insertions(+)
+
+diff --git a/src/vm.c b/src/vm.c
+index f8359860..2a68edd8 100644
+--- a/src/vm.c
++++ b/src/vm.c
+@@ -1934,6 +1934,7 @@ send_method(mrb_state *mrb, mrb_value self, mrb_bool pub)
+   m = mrb_vm_find_method(mrb, c, &c, name);
+ #endif
+   if (MRB_METHOD_UNDEF_P(m)) {
++  missing:
+     /* call `method_missing` in this frame: the arguments are laid out as
+        it takes them, the name first, and keep their keyword hash, which a
+        funcall would pass as a positional hash.  It is looked up in the
+@@ -1966,6 +1967,7 @@ send_method(mrb_state *mrb, mrb_value self, mrb_bool pub)
+     mrb_bool priv = TRUE;
+     if (m.flags & MRB_METHOD_PRIVATE_FL) {
+     vis_err:;
++      if (name != MRB_SYM(method_missing) && !mrb_func_basic_p(mrb, self, MRB_SYM(method_missing), mrb_obj_missing)) goto missing;
+       if (n == 15) {
+         n = (int)(RARRAY_LEN(regs[0]) - 1);
+         regs = RARRAY_PTR(regs[0]);
+@@ -4225,6 +4227,10 @@ RETRY_TRY_BLOCK:
+             mrb_bool priv = TRUE;
+             if (m.flags & MRB_METHOD_PRIVATE_FL) {
+             vis_err:;
++              if (mid != MRB_SYM(method_missing) && !mrb_func_basic_p(mrb, recv, MRB_SYM(method_missing), mrb_obj_missing)) {
++                m = prepare_missing(mrb, ci, recv, mid, FALSE);
++                goto found;
++              }
+               mrb_value args = (ci->n == 15) ? regs[1] : mrb_ary_new_from_values(mrb, ci->n, regs+1);
+               vis_error(mrb, mid, args, recv, priv);
+             }
+@@ -4244,6 +4250,7 @@ RETRY_TRY_BLOCK:
+           }
+         }
+       }
++    found:
+       ci->cci = CINFO_NONE;
+ 
+       if (MRB_METHOD_PROC_P(m)) {
+diff --git a/test/t/methods.rb b/test/t/methods.rb
+index 75339641..24a68f44 100644
+--- a/test/t/methods.rb
++++ b/test/t/methods.rb
+@@ -260,3 +260,22 @@ assert('super in a method with a receiver') do
+   assert_equal(:base, SuperInSdefSub.go)
+   assert_equal([:base_block], SuperInSdefSub.in_block)
+ end
++
++assert('a private or protected method called from outside goes to method_missing') do
++  c = Class.new do
++    def method_missing(name, *args, **opts) = [name, args, opts]
++    def respond_to_missing?(*) = true
++    def own = hidden
++    private def hidden = 1
++    protected def guarded = 2
++  end
++  o = c.new
++  assert_equal [:hidden, [], {}], o.hidden
++  assert_equal [:guarded, [1], {a: 2}], o.guarded(1, a: 2)
++  assert_equal [:hidden, [*1..20], {}], o.hidden(*1..20)
++  assert_equal 1, o.own
++  assert_equal 1, o.__send__(:hidden)
++  plain = Class.new { private def hidden = 1 }.new
++  e = assert_raise(NoMethodError) { plain.hidden }
++  assert_include e.message, "private method 'hidden' called"
++end
+-- 
+2.43.0
+

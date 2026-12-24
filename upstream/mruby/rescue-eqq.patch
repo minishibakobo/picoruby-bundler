@@ -1,0 +1,98 @@
+From 180ec6c04c85f09c444061ba481082c2f4007b7b Mon Sep 17 00:00:00 2001
+From: draft <draft@example.invalid>
+Date: Thu, 24 Dec 2026 14:32:51 +0900
+Subject: [PATCH] vm.c: let a class or module in a rescue clause answer with
+ its own ===
+
+`rescue M` took the exception by its class alone, so a `===` that M
+defines was not asked, while `rescue *[M]` did ask it. RSpec and others
+name a set of exceptions by a module with a `===`.
+
+The clause is a dispatch of `===` by definition. It is made only where M
+has one of its own; the builtin is answered in C as before.
+---
+ src/class.c         |  2 +-
+ src/vm.c            | 14 +++++++++++++-
+ test/t/exception.rb | 24 ++++++++++++++++++++++++
+ 3 files changed, 38 insertions(+), 2 deletions(-)
+
+diff --git a/src/class.c b/src/class.c
+index 76c71279..710345e9 100644
+--- a/src/class.c
++++ b/src/class.c
+@@ -5150,7 +5150,7 @@ top_define_method(mrb_state *mrb, mrb_value self)
+   return mrb_symbol_value(mid);
+ }
+ 
+-static mrb_value
++mrb_value
+ mrb_mod_eqq(mrb_state *mrb, mrb_value mod)
+ {
+   mrb_value obj = mrb_get_arg1(mrb);
+diff --git a/src/vm.c b/src/vm.c
+index f8359860..a7b47912 100644
+--- a/src/vm.c
++++ b/src/vm.c
+@@ -1530,6 +1530,7 @@ mrb_ci_nregs(mrb_callinfo *ci)
+ }
+ 
+ mrb_value mrb_obj_missing(mrb_state *mrb, mrb_value mod);
++mrb_value mrb_mod_eqq(mrb_state *mrb, mrb_value mod);
+ 
+ static mrb_method_t
+ prepare_missing(mrb_state *mrb, mrb_callinfo *ci, mrb_value recv, mrb_sym mid, mrb_bool super)
+@@ -4019,7 +4020,18 @@ RETRY_TRY_BLOCK:
+       }
+       ec = mrb_class_ptr(e);
+       /* A break unwinding through an ensure has no class to ask. */
+-      regs[b] = mrb_bool_value(!mrb_break_p(exc) && mrb_obj_is_kind_of(mrb, exc, ec));
++      if (mrb_break_p(exc)) {
++        regs[b] = mrb_false_value();
++      }
++      else if (mrb_likely(mrb_func_basic_p(mrb, e, MRB_OPSYM(eqq), mrb_mod_eqq))) {
++        regs[b] = mrb_bool_value(mrb_obj_is_kind_of(mrb, exc, ec));
++      }
++      else {
++        /* a `===` of its own answers, as it does for `rescue *[M]` */
++        mrb_value matched = mrb_funcall_argv(mrb, e, MRB_OPSYM(eqq), 1, &exc);
++        ci = mrb->c->ci;
++        regs[b] = mrb_bool_value(mrb_test(matched));
++      }
+       NEXT;
+     }
+ 
+diff --git a/test/t/exception.rb b/test/t/exception.rb
+index 00140700..67229c45 100644
+--- a/test/t/exception.rb
++++ b/test/t/exception.rb
+@@ -987,3 +987,27 @@ assert('Exception#dup and #clone keep the message and the backtrace') do
+   assert_equal "set", e2.dup.message
+   assert_equal ["a:1"], e2.dup.backtrace
+ end
++
++assert('rescue asks a class or module for its own ===') do
++  short = Module.new { def self.===(e) = e.message.size < 4 }
++  picky = Class.new(StandardError) { def self.===(e) = false }
++  how = ->(message) do
++    begin
++      raise message
++    rescue picky
++      :picky
++    rescue short => e
++      e.message
++    rescue
++      :other
++    end
++  end
++  assert_equal "abc", how["abc"]
++  assert_equal :other, how["abcdef"]
++  assert_raise(NoMethodError) do
++    begin
++      raise "x"
++    rescue Module.new { def self.===(e) = e.no_such_method }
++    end
++  end
++end
+-- 
+2.43.0
+

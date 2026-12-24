@@ -44,6 +44,7 @@ This repository is the Bundler plugin gem `bundler-picoruby`. The gem ships `plu
 | `examples/rubicure` | CRuby and PicoRuby | No | An example script app that uses the rubicure gem |
 | `test` | CRuby and PicoRuby | No | Runs the same code on CRuby and PicoRuby and compares the results |
 | `tools` | CRuby | No | Development scripts |
+| `upstream` | mruby | No | Fixes for mruby that are kept as patches and have not been proposed to it. [upstream/mruby/README.md](upstream/mruby/README.md) lists them |
 
 ### Files under `.bundle/picoruby`
 

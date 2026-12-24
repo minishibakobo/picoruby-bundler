@@ -1,0 +1,99 @@
+From 7da97fb43ba94fe0172905b25e3a7958efaec7e1 Mon Sep 17 00:00:00 2001
+From: draft <draft@example.invalid>
+Date: Thu, 24 Dec 2026 14:28:14 +0900
+Subject: [PATCH] khash.h: rebuild a table whose probes meet many deleted
+ buckets
+
+A search for a key that is not there ends at an empty bucket. A deleted
+bucket does not end it, and kh_put() takes a deleted bucket before an
+empty one but never makes one empty again. A table that takes and drops
+keys at a steady size comes to have no empty bucket, and each such search
+then goes round the whole table.
+
+The table of instance variables of objects without a slot is one: once a
+Proc has had an instance variable the GC looks up every Proc in it. After
+many Strings with an instance variable had come and gone, a GC with
+200,000 Procs took 7 times as long.
+
+Rebuild at the same size when kh_put() has passed 8 deleted buckets. The
+rebuilt table has none, so it takes many deletions to get there again.
+---
+ include/mruby/khash.h         | 18 +++++++++++++++---
+ mrbgems/mruby-set/test/set.rb | 12 ++++++++++++
+ 2 files changed, 27 insertions(+), 3 deletions(-)
+
+diff --git a/include/mruby/khash.h b/include/mruby/khash.h
+index 612642b6..96363a14 100644
+--- a/include/mruby/khash.h
++++ b/include/mruby/khash.h
+@@ -61,6 +61,10 @@ static const uint8_t __m_either[] = {0x03, 0x0c, 0x30, 0xc0};
+   v++;\
+ } while (0)
+ #define khash_mask(h) ((h)->n_buckets-1)
++/* Deleted buckets kh_put() passes before it rebuilds the table */
++#ifndef KHASH_DELETED_MAX
++# define KHASH_DELETED_MAX 8
++#endif
+ #define khash_upper_bound(h) (KH_UPPER_BOUND((h)->n_buckets))
+ 
+ /*
+@@ -313,13 +317,14 @@ static const uint8_t __m_either[] = {0x03, 0x0c, 0x30, 0xc0};
+     if (kh__is_small_##name(h)) {                                       \
+       return kh__put_small_##name(mrb, h, key, ret);                    \
+     }                                                                   \
+-    khint_t k, del_k, step = 0, probes;                                 \
++    khint_t k, del_k, step = 0, probes, passed;                         \
+     if (h->size >= khash_upper_bound(h)) {                              \
+       kh_resize_##name(mrb, h, h->n_buckets*2);                         \
+     }                                                                   \
+    kh__put_retry:                                                       \
+     step = 0;                                                           \
+     probes = h->n_buckets;                                              \
++    passed = 0;                                                         \
+     /* Cache calculated pointers for performance */                     \
+     khkey_t *keys = kh_keys_##name(h);                                  \
+     uint8_t *ed_flags = kh_flags_##name(h);                             \
+@@ -337,11 +342,18 @@ static const uint8_t __m_either[] = {0x03, 0x0c, 0x30, 0xc0};
+           return k;                                                     \
+         }                                                               \
+       }                                                                 \
+-      else if (del_k == kh_end(h)) {                                    \
+-        del_k = k;                                                      \
++      else {                                                            \
++        if (del_k == kh_end(h)) del_k = k;                              \
++        passed++;                                                       \
+       }                                                                 \
+       k = kh__next_probe_##name(k, &step, h);                           \
+     }                                                                   \
++    if (passed >= KHASH_DELETED_MAX) {                                  \
++      /* Deleted buckets do not end the search for a key that is not    \
++         there, and only a rebuild makes them empty again. */           \
++      kh_resize_##name(mrb, h, h->n_buckets);                           \
++      goto kh__put_retry;                                               \
++    }                                                                   \
+     if (del_k != kh_end(h)) {                                           \
+       /* put at del */                                                  \
+       kh__insert_key_##name(h, del_k, key);                             \
+diff --git a/mrbgems/mruby-set/test/set.rb b/mrbgems/mruby-set/test/set.rb
+index ad2003e1..20e95330 100644
+--- a/mrbgems/mruby-set/test/set.rb
++++ b/mrbgems/mruby-set/test/set.rb
+@@ -970,3 +970,15 @@ assert("Set#flatten keeps a nested set alive while an element's #hash runs") do
+   e.outer = outer
+   assert_equal 21, outer.flatten.size
+ end
++
++assert("Set that elements enter and leave at a steady size") do
++  s = Set.new
++  2000.times do |i|
++    s << i
++    s.delete(i - 20)
++    assert_equal [i + 1, 20].min, s.size if i % 100 == 0
++  end
++  assert_equal (1980..1999).to_a, s.to_a.sort
++  assert_false s.include?(1979)
++  assert_true s.include?(1980)
++end
+-- 
+2.43.0
+

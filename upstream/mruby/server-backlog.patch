@@ -1,0 +1,62 @@
+From 5232dfecc8ed8780312430e9276154328a86919b Mon Sep 17 00:00:00 2001
+From: draft <draft@example.invalid>
+Date: Thu, 24 Dec 2026 14:36:53 +0900
+Subject: [PATCH] mruby-socket: let the system decide how many connections wait
+ for a server
+
+TCPServer.new and UNIXServer.new listened with a backlog of 5. When more
+clients connect at once the queue overflows, and those over it wait for
+TCP to try again, a second or more later. CRuby listens with SOMAXCONN;
+do so where the system defines it, and add the constant.
+---
+ mrbgems/mruby-socket/mrblib/socket.rb | 4 ++--
+ mrbgems/mruby-socket/src/const.cstub  | 3 +++
+ mrbgems/mruby-socket/src/const.def    | 2 ++
+ 3 files changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/mrbgems/mruby-socket/mrblib/socket.rb b/mrbgems/mruby-socket/mrblib/socket.rb
+index ba6ff4e4..e8cd2f98 100644
+--- a/mrbgems/mruby-socket/mrblib/socket.rb
++++ b/mrbgems/mruby-socket/mrblib/socket.rb
+@@ -574,7 +574,7 @@ class TCPServer < TCPSocket
+       self.setsockopt(Socket::SOL_SOCKET, Socket::SO_REUSEADDR, true)
+     end
+     Socket._bind(self.fileno, ai.to_sockaddr)
+-    listen(5)
++    listen(Socket.const_defined?(:SOMAXCONN) ? Socket::SOMAXCONN : 5)
+     self
+   end
+ 
+@@ -1046,7 +1046,7 @@ class UNIXServer < UNIXSocket
+     begin
+       super(fd)
+       Socket._bind(fd, Socket.pack_sockaddr_un(path))
+-      self.listen(5)
++      self.listen(Socket.const_defined?(:SOMAXCONN) ? Socket::SOMAXCONN : 5)
+     rescue => e
+       IO._sysclose(fd) rescue nil
+       raise e
+diff --git a/mrbgems/mruby-socket/src/const.cstub b/mrbgems/mruby-socket/src/const.cstub
+index 1ea52250..6b95af56 100644
+--- a/mrbgems/mruby-socket/src/const.cstub
++++ b/mrbgems/mruby-socket/src/const.cstub
+@@ -478,3 +478,6 @@
+ #if defined(TCP_CONNECTION_INFO)
+   define_const(TCP_CONNECTION_INFO, MRB_SYM(TCP_CONNECTION_INFO))
+ #endif
++#if defined(SOMAXCONN)
++  define_const(SOMAXCONN, MRB_SYM(SOMAXCONN))
++#endif
+diff --git a/mrbgems/mruby-socket/src/const.def b/mrbgems/mruby-socket/src/const.def
+index 4275ed99..9e6b1146 100644
+--- a/mrbgems/mruby-socket/src/const.def
++++ b/mrbgems/mruby-socket/src/const.def
+@@ -170,3 +170,5 @@ TCP_SYNCNT
+ TCP_WINDOW_CLAMP
+ TCP_KEEPALIVE
+ TCP_CONNECTION_INFO
++
++SOMAXCONN
+-- 
+2.43.0
+

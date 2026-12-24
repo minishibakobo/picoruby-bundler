@@ -1,0 +1,67 @@
+From b2d00ffa397eba21258573f36c46961a7925d9ef Mon Sep 17 00:00:00 2001
+From: draft <draft@example.invalid>
+Date: Thu, 24 Dec 2026 14:28:12 +0900
+Subject: [PATCH] mruby-compiler: keep a brace-less hash at the end of an array
+ literal
+
+`[1, a: 2]` gave `[1]`, `[a: 1]` gave `[]` and `return 1, a: 2` gave
+`[1]`: the pairs were dropped, without an error. gen_values() stops at a
+keyword hash, since the arguments of a call pass it apart from the others.
+An array literal and the values of `return` have no keywords, and there
+the hash is the last element.
+---
+ mrbgems/mruby-compiler/src/codegen.c |  7 +++++--
+ test/t/codegen.rb                    | 15 +++++++++++++++
+ 2 files changed, 20 insertions(+), 2 deletions(-)
+
+diff --git a/mrbgems/mruby-compiler/src/codegen.c b/mrbgems/mruby-compiler/src/codegen.c
+index 6a18017f..a5f5868b 100644
+--- a/mrbgems/mruby-compiler/src/codegen.c
++++ b/mrbgems/mruby-compiler/src/codegen.c
+@@ -2214,7 +2214,10 @@ gen_values_upto(mrc_codegen_scope *s, mrc_node *tree, int val, int limit, size_t
+   int first = 1;
+   int slimit = GEN_VAL_STACK_MAX;
+ 
+-  if (limit == 0) limit = GEN_LIT_ARY_MAX;
++  /* An array literal and the values of `return` ask with no limit. They
++     have no keywords, so a hash without braces is their last element. */
++  const int literal = limit == 0;
++  if (literal) limit = GEN_LIT_ARY_MAX;
+   if (cursp() >= slimit) slimit = INT16_MAX;
+ 
+   if (!val) {
+@@ -2228,7 +2231,7 @@ gen_values_upto(mrc_codegen_scope *s, mrc_node *tree, int val, int limit, size_t
+ 
+   for (size_t i = 0; i < upto; i++) {
+     t = (mrc_node *)cast->arguments.nodes[i];
+-    if (nint(t) == PM_KEYWORD_HASH_NODE) break;
++    if (nint(t) == PM_KEYWORD_HASH_NODE && !literal) break;
+     int is_splat = nint(t) == PM_SPLAT_NODE;
+     int is_forwarding = nint(t) == PM_FORWARDING_ARGUMENTS_NODE;
+ 
+diff --git a/test/t/codegen.rb b/test/t/codegen.rb
+index e4bd8ab1..78ec2a76 100644
+--- a/test/t/codegen.rb
++++ b/test/t/codegen.rb
+@@ -689,3 +689,18 @@ assert('nil&.x = v and nil&.x op= v leave nil where the result goes') do
+   assert_equal [5], codegen_safe_args(*[5], &(o&.a ||= 1))
+   assert_equal [5], codegen_safe_args(*[5], &(o&.a &&= 1))
+ end
++
++assert('a hash without braces at the end of an array literal') do
++  h = {b: 1}
++  assert_equal [1, {a: 2}], [1, a: 2]
++  assert_equal [{a: 1}], [a: 1]
++  assert_equal [1, {b: 1}], [1, **h]
++  assert_equal [1, 2, {c: 3}], [*[1, 2], c: 3]
++  assert_equal [1, {a: [2, {c: 3}]}], [1, a: [2, c: 3]]
++  assert_equal [{"k" => 1, a: 2}], ["k" => 1, a: 2]
++end
++
++assert('a hash without braces at the end of the values of return') do
++  def self.codegen_return_hash = (return 1, a: 2)
++  assert_equal [1, {a: 2}], codegen_return_hash
++end
+-- 
+2.43.0
+
