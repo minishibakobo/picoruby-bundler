@@ -1,5 +1,0 @@
----
-mruby:
-  version: 4.1.0
-  release_no: 40100
-  git_commit: 3998a144c72042d901d41c490b89648dc8a290f3

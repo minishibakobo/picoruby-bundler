@@ -6,3 +6,4 @@
 /test/generated/
 /examples/rubicure/.bundle/
 /examples/rubicure/Gemfile.lock
+/upstream/mruby/build_config.rb.lock
