@@ -17,8 +17,11 @@
 #include <unistd.h>
 
 #define RUBY_INTEGER_UNIFICATION 1
+#define HAVE_RUBY_ENCODING_H 1
+#define HAVE_RUBY_ST_H 1
 #define RUBY_EXTERN extern
 #define RUBY_FUNC_EXPORTED
+#define NORETURN(declaration) __attribute__((noreturn)) declaration
 #define STRTOUL strtoul
 #define STRNCASECMP strncasecmp
 #define ISDIGIT(character) isdigit((unsigned char)(character))
@@ -71,11 +74,13 @@ typedef struct cruby_api_encoding rb_encoding;
 #define T_MODULE 0x03
 #define T_FLOAT 0x04
 #define T_STRING 0x05
+#define T_REGEXP 0x06
 #define T_ARRAY 0x07
 #define T_HASH 0x08
 #define T_STRUCT 0x09
 #define T_BIGNUM 0x0a
 #define T_DATA 0x0c
+#define T_COMPLEX 0x0e
 #define T_RATIONAL 0x0f
 #define T_NIL 0x11
 #define T_TRUE 0x12
@@ -83,6 +88,10 @@ typedef struct cruby_api_encoding rb_encoding;
 #define T_SYMBOL 0x14
 #define T_FIXNUM 0x15
 #define RUBY_T_STRING T_STRING
+#define RUBY_T_OBJECT T_OBJECT
+#define RUBY_T_ARRAY T_ARRAY
+#define RUBY_T_HASH T_HASH
+#define RUBY_T_FIXNUM T_FIXNUM
 #define TYPE(value) (cruby_api_type(value))
 #define rb_type(value) TYPE(value)
 #define RB_BUILTIN_TYPE(value) TYPE(value)
@@ -92,6 +101,8 @@ typedef struct cruby_api_encoding rb_encoding;
 #define RB_FLONUM_P(value) (((value) & 3) == 2)
 #define RB_STATIC_SYM_P(value) SYMBOL_P(value)
 #define RUBY_ASSERT(condition) ((void)0)
+#define RB_LIKELY(condition) __builtin_expect(!!(condition), 1)
+#define RB_UNLIKELY(condition) __builtin_expect(!!(condition), 0)
 #define UNREACHABLE_RETURN(value) __builtin_unreachable(); return value
 #define HAVE_STDBOOL_H 1
 #define SIZEOF_UINT64_T 8
@@ -112,6 +123,15 @@ typedef struct cruby_api_encoding rb_encoding;
 #define rb_cRational (cruby_api_class("Rational"))
 #define rb_cTime (cruby_api_class("Time"))
 #define rb_cClass (cruby_api_class("Class"))
+#define rb_cBasicObject (cruby_api_class("BasicObject"))
+#define rb_cSymbol (cruby_api_class("Symbol"))
+#define rb_cRange (cruby_api_class("Range"))
+#define rb_cRandom (cruby_api_class("Random"))
+#define rb_cFile (cruby_api_class("File"))
+#define rb_cTrueClass (cruby_api_class("TrueClass"))
+#define rb_cFalseClass (cruby_api_class("FalseClass"))
+#define rb_eIOError (cruby_api_class("IOError"))
+#define rb_eEOFError (cruby_api_class("EOFError"))
 #define rb_cProc (cruby_api_class("Proc"))
 #define rb_mComparable (cruby_api_class("Comparable"))
 #define rb_mEnumerable (cruby_api_class("Enumerable"))
@@ -153,6 +173,10 @@ ID rb_intern(const char *name);
 #define RUBY_CONST_ID(variable, name) CONST_ID(variable, name)
 ID rb_to_id(VALUE name);
 VALUE ID2SYM(ID id);
+ID rb_intern3(const char *name, long length, rb_encoding *encoding);
+#define rb_intern_str(name) rb_to_id(name)
+#define rb_id2sym(id) ID2SYM(id)
+#define rb_id2str(id) rb_sym2str(ID2SYM(id))
 #define rb_sym2id(symbol) rb_to_id(symbol)
 #define rb_to_symbol(name) ID2SYM(rb_to_id(name))
 #define SYM2ID(symbol) ((ID)((symbol) >> 8))
@@ -214,9 +238,19 @@ st_index_t rb_memhash(const void *bytes, long length);
 #define INTEGER_PACK_LITTLE_ENDIAN 0x22
 int rb_integer_pack(VALUE integer, void *words, size_t count, size_t size, size_t nails, int flags);
 VALUE rb_to_int(VALUE value);
+#define rb_ll2inum(number) LL2NUM(number)
+#define rb_ull2inum(number) ULL2NUM(number)
+#define rb_big2ll(value) NUM2LL(value)
+#define rb_big2ull(value) NUM2ULL(value)
+int cruby_api_positive(VALUE integer);
+#define RBIGNUM_POSITIVE_P(value) cruby_api_positive(value)
+size_t rb_absint_size(VALUE integer, int *leading_zero_bits);
+VALUE rb_big2str(VALUE integer, int base);
+VALUE rb_complex_new(VALUE real, VALUE imaginary);
 
 bool RB_TYPE_P(VALUE value, int type);
 void Check_Type(VALUE value, int type);
+#define rb_check_type(value, type) Check_Type(value, type)
 char *cruby_api_string_pointer(VALUE string);
 long cruby_api_string_length(VALUE string);
 long cruby_api_array_length(VALUE array);
@@ -224,6 +258,7 @@ long cruby_api_array_length(VALUE array);
 #define RSTRING_PTR(string) cruby_api_string_pointer(string)
 #define RSTRING_LEN(string) cruby_api_string_length(string)
 #define RARRAY_LEN(array) cruby_api_array_length(array)
+#define RARRAY_PTR(array) cruby_api_array_values(array)
 #define RSTRING_END(string) (RSTRING_PTR(string) + RSTRING_LEN(string))
 #define RSTRING_LENINT(string) ((int)RSTRING_LEN(string))
 #endif
@@ -266,6 +301,7 @@ void rb_undef_method(VALUE klass, const char *name);
 void rb_const_set(VALUE module, ID name, VALUE value);
 void rb_define_const(VALUE module, const char *name, VALUE value);
 int rb_const_defined(VALUE module, ID name);
+int rb_const_defined_at(VALUE module, ID name);
 VALUE rb_const_remove(VALUE module, ID name);
 VALUE rb_const_get_at(VALUE module, ID name);
 VALUE rb_const_get(VALUE module, ID name);
@@ -274,6 +310,9 @@ void rb_gc_mark(VALUE object);
 #define rb_gc_mark_movable(object) rb_gc_mark(object)
 void rb_global_variable(VALUE *variable);
 #define rb_gc_register_address(variable) rb_global_variable(variable)
+void rb_gc_unregister_address(VALUE *variable);
+VALUE rb_gc_disable(void);
+VALUE rb_gc_enable(void);
 void rb_gc_mark_locations(const VALUE *start, const VALUE *end);
 #define rb_gc_location(object) (object)
 #define RB_GC_GUARD(object) (object)
@@ -338,6 +377,8 @@ VALUE rb_obj_alloc(VALUE klass);
 VALUE rb_obj_class(VALUE object);
 VALUE cruby_api_class_of(VALUE object);
 #define CLASS_OF(object) cruby_api_class_of(object)
+#define rb_class_of(object) cruby_api_class_of(object)
+VALUE rb_class_inherited_p(VALUE klass, VALUE other);
 VALUE rb_singleton_class(VALUE object);
 VALUE rb_class_new(VALUE super);
 const char *rb_class2name(VALUE klass);
@@ -349,6 +390,8 @@ void rb_obj_call_init(VALUE object, int argc, const VALUE *argv);
 VALUE rb_obj_is_kind_of(VALUE object, VALUE klass);
 VALUE rb_obj_is_instance_of(VALUE object, VALUE klass);
 VALUE rb_obj_dup(VALUE object);
+VALUE rb_obj_clone(VALUE object);
+VALUE rb_String(VALUE object);
 void rb_define_attr(VALUE klass, const char *name, int read, int write);
 VALUE rb_obj_as_string(VALUE object);
 int rb_respond_to(VALUE object, ID name);
@@ -356,6 +399,9 @@ VALUE rb_iv_set(VALUE object, const char *name, VALUE value);
 VALUE rb_iv_get(VALUE object, const char *name);
 #define rb_attr_get rb_ivar_get
 int rb_ivar_defined(VALUE object, ID name);
+st_index_t rb_ivar_count(VALUE object);
+void cruby_api_ivar_foreach(VALUE object, int (*function)(ID, VALUE, VALUE), VALUE argument);
+#define rb_ivar_foreach(object, function, argument) cruby_api_ivar_foreach(object, (int (*)(ID, VALUE, VALUE))(function), (VALUE)(argument))
 VALUE rb_ivar_get(VALUE object, ID name);
 VALUE rb_ivar_set(VALUE object, ID name, VALUE value);
 VALUE rb_funcall(VALUE receiver, ID name, int argc, ...);
@@ -388,7 +434,7 @@ VALUE rb_utf8_str_new(const char *bytes, long length);
 VALUE rb_utf8_str_new_cstr(const char *text);
 VALUE rb_str_new_cstr(const char *text);
 #define rb_str_new2 rb_str_new_cstr
-#define rb_usascii_str_new2 rb_str_new_cstr
+#define rb_usascii_str_new2 rb_utf8_str_new_cstr
 #define rb_utf8_str_new_static(bytes, length) rb_utf8_str_new(bytes, length)
 VALUE rb_str_new_frozen(VALUE string);
 VALUE rb_str_buf_new(long capacity);
@@ -402,6 +448,8 @@ VALUE rb_str_freeze(VALUE string);
 int cruby_api_frozen(VALUE object);
 #define RB_OBJ_FROZEN_RAW(object) cruby_api_frozen(object)
 #define RB_OBJ_FROZEN(object) cruby_api_frozen(object)
+#define OBJ_FROZEN(object) cruby_api_frozen(object)
+#define rb_obj_frozen_p(object) (cruby_api_frozen(object) ? Qtrue : Qfalse)
 #define rb_obj_hide(object) (object)
 VALUE rb_inspect(VALUE object);
 VALUE rb_str_tmp_new(long length);
@@ -409,6 +457,7 @@ VALUE rb_str_new_shared(VALUE string);
 VALUE rb_str_replace(VALUE string, VALUE other);
 void rb_str_modify(VALUE string);
 void rb_str_set_len(VALUE string, long length);
+VALUE rb_str_resize(VALUE string, long length);
 VALUE rb_str_substr(VALUE string, long begin, long length);
 VALUE rb_str_intern(VALUE string);
 #define rb_str_to_interned_str(string) rb_str_freeze(string)
@@ -434,7 +483,7 @@ VALUE rb_str_encode(VALUE string, VALUE encoding, int flags, VALUE options);
 VALUE rb_sym2str(VALUE symbol);
 #define rb_str_buf_cat rb_str_cat
 #define rb_str_append rb_str_concat
-#define rb_usascii_str_new(bytes, length) rb_str_new(bytes, length)
+#define rb_usascii_str_new(bytes, length) rb_utf8_str_new(bytes, length)
 #define rb_strlen_lit(text) (sizeof(text "") - 1)
 #define OBJ_FREEZE(object) rb_str_freeze(object)
 #define OBJ_FREEZE_RAW(object) rb_str_freeze(object)
@@ -456,14 +505,21 @@ int rb_ascii8bit_encindex(void);
 int rb_utf8_encindex(void);
 int rb_usascii_encindex(void);
 int rb_enc_find_index(const char *name);
+rb_encoding *rb_enc_find(const char *name);
+rb_encoding *rb_enc_from_index(int index);
+VALUE rb_obj_encoding(VALUE string);
 int rb_to_encoding_index(VALUE encoding);
 int rb_enc_get_index(VALUE string);
 rb_encoding *rb_enc_get(VALUE string);
 #define RB_ENCODING_GET(string) rb_enc_get_index(string)
 #define RB_ENCODING_GET_INLINED(string) rb_enc_get_index(string)
+#define ENCODING_GET_INLINED(string) rb_enc_get_index(string)
+#define ENCODING_GET(string) rb_enc_get_index(string)
+#define ENCODING_SET(string, index) rb_enc_associate_index(string, index)
 enum { RUBY_ENC_CODERANGE_UNKNOWN, ENC_CODERANGE_7BIT, ENC_CODERANGE_VALID, ENC_CODERANGE_BROKEN };
 #define RB_ENC_CODERANGE(string) RUBY_ENC_CODERANGE_UNKNOWN
 int rb_enc_str_coderange(VALUE string);
+#define ENC_CODERANGE_ASCIIONLY(string) (rb_enc_str_coderange(string) == ENC_CODERANGE_7BIT)
 long rb_enc_strlen(const char *start, const char *end, rb_encoding *encoding);
 char *rb_enc_left_char_head(const char *start, const char *position, const char *end, rb_encoding *encoding);
 VALUE rb_enc_associate_index(VALUE string, int index);
@@ -490,6 +546,7 @@ VALUE rb_ary_delete_at(VALUE array, long index);
 VALUE rb_range_beg_len(VALUE range, long *begin, long *length, long size, int raise);
 VALUE rb_ary_push(VALUE array, VALUE value);
 VALUE rb_ary_pop(VALUE array);
+VALUE rb_ary_includes(VALUE array, VALUE value);
 VALUE rb_ary_join(VALUE array, VALUE separator);
 void rb_ary_store(VALUE array, long index, VALUE value);
 VALUE rb_ary_subseq(VALUE array, long begin, long length);
@@ -500,6 +557,9 @@ VALUE rb_hash_new(void);
 VALUE rb_hash_aset(VALUE hash, VALUE key, VALUE value);
 VALUE rb_hash_aref(VALUE hash, VALUE key);
 VALUE rb_hash_delete(VALUE hash, VALUE key);
+VALUE rb_hash_clear(VALUE hash);
+VALUE rb_hash_dup(VALUE hash);
+#define rb_hash_freeze(hash) rb_str_freeze(hash)
 void cruby_api_hash_foreach(VALUE hash, int (*function)(VALUE, VALUE, VALUE), VALUE argument, bool keeps_nothing);
 #ifdef CRUBY_API_CALLBACK_KEEPS_NOTHING
 #define CRUBY_API_NAME(function) #function
@@ -541,6 +601,19 @@ typedef void rb_unblock_function_t(void *);
 void *rb_thread_call_without_gvl(void *(*function)(void *), void *argument, void (*unblock)(void *), void *unblock_argument);
 void *rb_thread_call_with_gvl(void *(*function)(void *), void *argument);
 
+VALUE rb_struct_define(const char *name, ...);
+VALUE rb_struct_new(VALUE klass, ...);
+VALUE rb_struct_alloc_noinit(VALUE klass);
+VALUE rb_struct_aset(VALUE structure, VALUE member, VALUE value);
+VALUE rb_struct_size(VALUE structure);
+VALUE rb_range_new(VALUE first, VALUE last, int excludes_last);
+int rb_range_values(VALUE range, VALUE *first, VALUE *last, int *excludes_last);
+VALUE rb_time_nano_new(time_t seconds, long nanoseconds);
+struct timespec rb_time_timespec(VALUE time);
+#define rb_mutex_new() Qnil
+#define rb_mutex_lock(mutex) ((void)(mutex))
+#define rb_mutex_unlock(mutex) ((void)(mutex))
+
 VALUE rb_marshal_load(VALUE source);
 VALUE rb_gv_get(const char *name);
 int rb_proc_arity(VALUE proc);
@@ -553,7 +626,10 @@ VALUE rb_reg_nth_match(int number, VALUE match);
 VALUE rb_backref_get(void);
 void rb_backref_set(VALUE match);
 #define rb_match_busy(match) ((void)(match))
+VALUE rb_reg_new_str(VALUE source, int options);
 #define ONIG_OPTION_IGNORECASE 1
+#define ONIG_OPTION_EXTEND 2
+#define ONIG_OPTION_MULTILINE 4
 
 VALUE rb_thread_current(void);
 VALUE rb_thread_local_aref(VALUE thread, ID name);
@@ -573,6 +649,7 @@ st_table *st_init_numtable(void);
 st_table *st_init_numtable_with_size(size_t size);
 int st_insert(st_table *table, st_data_t key, st_data_t value);
 int st_lookup(st_table *table, st_data_t key, st_data_t *value);
+int st_delete(st_table *table, st_data_t *key, st_data_t *value);
 int st_foreach(st_table *table, int (*function)(st_data_t, st_data_t, st_data_t), st_data_t argument);
 void st_free_table(st_table *table);
 #define st_strcasecmp strcasecmp

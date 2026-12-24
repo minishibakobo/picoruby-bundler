@@ -27,6 +27,13 @@ class Hash
   alias __merge_without_to_hash merge
   alias __replace_without_to_hash replace
 
+  alias __to_h_of_this_class to_h
+
+  def to_h(&block)
+    return __to_h_of_this_class(&block) if block || instance_of?(Hash)
+    Hash.new.replace(self)
+  end
+
   def each
     return to_enum(:each) { size } unless block_given?
     names = keys

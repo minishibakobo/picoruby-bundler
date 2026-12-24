@@ -103,6 +103,14 @@ CORE_GAPS_CORRECTIONS = {
       (uint32_t)1 << 28, (uint32_t)1 << 29, /* C, Cc..Cn */
         0x0000021Fu, 0x0000021Fu, 0x00000B7Fu, 0x00000B7Fu,
     C
+    "  norm[n] = '\\0';\n  int posix_idx = posix_class_find(norm, n);" => <<~'C'.chomp,
+        norm[n] = '\0';
+        static const char *const unicode_names[][2] = { { "alphabetic", "alpha" }, { "uppercase", "upper" }, { "lowercase", "lower" }, { "whitespace", "space" } };
+        for (size_t i = 0; i < sizeof(unicode_names) / sizeof(unicode_names[0]); i++) {
+          if (strcmp(norm, unicode_names[i][0]) == 0) n = strlen(strcpy(norm, unicode_names[i][1]));
+        }
+        int posix_idx = posix_class_find(norm, n);
+    C
     'if (c.has_call) resolve_calls(&c);' => <<~C.chomp
       if (c.has_call && c.num_captures > RE_MAX_CAPTURES) compile_error(&c, "too many capture groups are specified");
         if (c.has_call) resolve_calls(&c);

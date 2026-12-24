@@ -1,3 +1,9 @@
+class << GC
+  alias __start start
+
+  def start(full_mark: true, immediate_mark: true, immediate_sweep: true) = __start
+end
+
 module ObjectSpace
   def garbage_collect(full_mark: true, immediate_sweep: true, **unknown)
     unless unknown.empty?

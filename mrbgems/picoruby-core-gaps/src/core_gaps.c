@@ -3,6 +3,7 @@
 #include <mruby/class.h>
 #include <mruby/presym.h>
 #include <mruby/hash.h>
+#include <mruby/internal.h>
 #include <mruby/irep.h>
 #include <mruby/proc.h>
 #include <mruby/string.h>
@@ -189,12 +190,30 @@ string_upcase(mrb_state *mrb, mrb_value self)
   return string_ascii_case(mrb, self, upcase_string, 'a', 'z');
 }
 
+static mrb_bool
+ascii_only(mrb_value string)
+{
+  for (mrb_int i = 0; i < RSTRING_LEN(string); i++) {
+    if (RSTRING_PTR(string)[i] & 0x80) return FALSE;
+  }
+  return TRUE;
+}
+
+static void
+take_encoding(mrb_state *mrb, mrb_value string, mrb_value added)
+{
+  if (RSTR_BINARY_P(mrb_str_ptr(string)) == RSTR_BINARY_P(mrb_str_ptr(added)) || mrb_frozen_p(mrb_str_ptr(string)) || ascii_only(added) || !ascii_only(string)) return;
+  mrb_str_modify(mrb, mrb_str_ptr(string));
+  RSTR_ENC_COPY(mrb_str_ptr(string), mrb_str_ptr(added));
+}
+
 static mrb_func_t append_string;
 
 static mrb_value
 string_append(mrb_state *mrb, mrb_value self)
 {
   mrb_value object = mrb_get_arg1(mrb);
+  if (mrb_string_p(object)) take_encoding(mrb, self, object);
   if (mrb_string_p(object) || mrb_integer_p(object)) return append_string(mrb, self);
   if (mrb_nil_p(object) || !mrb_respond_to(mrb, object, MRB_SYM(to_str))) mrb_raisef(mrb, E_TYPE_ERROR, "no implicit conversion of %s into String", mrb_nil_p(object) ? "nil" : mrb_obj_classname(mrb, object));
   return mrb_str_cat_str(mrb, self, mrb_ensure_string_type(mrb, mrb_funcall_argv(mrb, object, MRB_SYM(to_str), 0, NULL)));
@@ -286,6 +305,7 @@ mrb_picoruby_core_gaps_gem_init(mrb_state *mrb)
   upcase_string = core_gaps_replace_function(mrb, mrb->string_class, MRB_SYM(upcase), string_upcase, MRB_ARGS_OPT(1));
   append_string = core_gaps_replace_function(mrb, mrb->string_class, MRB_OPSYM(lshift), string_append, MRB_ARGS_REQ(1));
   core_gaps_script_visibility_init(mrb);
+  core_gaps_match_scope_init(mrb);
   mrb_define_private_method_id(mrb, mrb->module_class, MRB_SYM(initialize_copy), module_initialize_copy, MRB_ARGS_REQ(1));
   mrb_define_private_method_id(mrb, mrb->module_class, MRB_SYM(ruby2_keywords), module_ruby2_keywords, MRB_ARGS_ANY());
   mrb_define_class_method_id(mrb, mrb->hash_class, MRB_SYM(ruby2_keywords_hash), hash_ruby2_keywords_hash, MRB_ARGS_REQ(1));

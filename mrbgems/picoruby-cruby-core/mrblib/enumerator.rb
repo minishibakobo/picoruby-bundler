@@ -101,6 +101,17 @@ class Enumerator
     @__size.respond_to?(:call) ? @__size.call(*@args) : @__size
   end
 
+  alias __call_with_block __enumerator_block_call
+
+  def __enumerator_block_call(&block)
+    return __call_with_block(&block) unless String === @obj && Regexp === @args[0]
+    @obj.__send__(@meth, *@args, **@kwd) do |value|
+      __publish_match($~)
+      block.call(value)
+    end
+  end
+  private :__enumerator_block_call
+
   class << self
     alias __produce_without_size produce
 

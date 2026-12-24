@@ -166,6 +166,19 @@ typed_data(mrb_value object)
   return data->data;
 }
 
+static mrb_sym
+marked_objects_name(void)
+{
+  static mrb_sym name;
+  return name ? name : (name = hidden_name("__marked_objects__"));
+}
+
+static void
+protect_marked_objects(mrb_value object)
+{
+  if (mrb_data_p(object) && RDATA(object)->type == &typed_data_type) mrb_gc_protect(state, mrb_iv_get(state, object, marked_objects_name()));
+}
+
 static void
 keep_marked_objects(mrb_value object)
 {
@@ -174,7 +187,7 @@ keep_marked_objects(mrb_value object)
   if (!typed->data || !typed->type->function.dmark) return;
   marked_length = 0;
   typed->type->function.dmark(typed->data);
-  mrb_sym name = hidden_name("__marked_objects__");
+  mrb_sym name = marked_objects_name();
   mrb_value kept = mrb_iv_get(state, object, name);
   if (mrb_array_p(kept) && (size_t)RARRAY_LEN(kept) == marked_length) {
     size_t same = 0;
@@ -406,9 +419,11 @@ cruby_api_type(VALUE value)
     case MRB_TT_CLASS:
     case MRB_TT_SCLASS: return T_CLASS;
     case MRB_TT_MODULE: return T_MODULE;
-    case MRB_TT_PROC:
-    case MRB_TT_CDATA: return T_DATA;
+    case MRB_TT_PROC: return T_DATA;
+    case MRB_TT_CDATA: return mrb_obj_is_kind_of(state, object, ERROR_CLASS("Regexp")) ? T_REGEXP : T_DATA;
     case MRB_TT_RATIONAL: return T_RATIONAL;
+    case MRB_TT_COMPLEX: return T_COMPLEX;
+    case MRB_TT_RANGE:
     case MRB_TT_STRUCT: return T_STRUCT;
     default: return T_OBJECT;
   }
@@ -465,7 +480,14 @@ cruby_api_string_value_cstr(VALUE *value)
 char *
 cruby_api_string_pointer(VALUE string)
 {
-  return RSTR_PTR(mrb_str_ptr(from_value(string)));
+  struct RString *text = mrb_str_ptr(from_value(string));
+  if (RSTR_SHARED_P(text) && RSTR_PTR(text)[RSTR_LEN(text)] != '\0') {
+    mrb_bool frozen = mrb_frozen_p(text);
+    text->frozen = 0;
+    mrb_str_modify_keep_cr(state, text);
+    text->frozen = frozen;
+  }
+  return RSTR_PTR(text);
 }
 
 long
@@ -515,6 +537,8 @@ rb_define_class_under(VALUE outer, const char *name, VALUE super)
   return (VALUE)mrb_define_class_under(state, class_ptr(outer), name, class_ptr(super));
 }
 
+static VALUE call_values(VALUE receiver, const char *name, int argc, const VALUE *argv);
+
 static mrb_value
 call_body(mrb_state *mrb, void *data)
 {
@@ -556,6 +580,8 @@ call_function(mrb_state *mrb, mrb_value self)
   call.argc = (int)argc;
   call.self = to_value(self);
   for (mrb_int i = 0; i < argc; i++) call.argv[i] = to_value(argv[i]);
+  protect_marked_objects(self);
+  for (mrb_int i = 0; i < argc; i++) protect_marked_objects(argv[i]);
   mrb_int wrapped_start = RARRAY_LEN(wrapped);
   current_call = &call;
   mrb_bool failed = FALSE;
@@ -609,9 +635,17 @@ instances_hold_data(mrb_value klass)
   for (mrb_int i = 0; i < ARY_LEN(mrb_ary_ptr(subclasses)); i++) instances_hold_data(ARY_PTR(mrb_ary_ptr(subclasses))[i]);
 }
 
+static VALUE
+allocate_instance(VALUE klass)
+{
+  return alloc_function(class_ptr(klass))(klass);
+}
+
 void
 rb_define_alloc_func(VALUE klass, VALUE (*function)(VALUE))
 {
+  cruby_api_define_singleton_method(klass, "allocate", (void (*)(void))allocate_instance, 0);
+  rb_funcall(klass, rb_intern("extend"), 1, cruby_api_class("CRubyApiAllocation"));
   mrb_iv_set(state, from_value(klass), hidden_name("__alloc_function__"), mrb_cptr_value(state, (void *)function));
   instances_hold_data(from_value(klass));
 }
@@ -665,7 +699,7 @@ VALUE
 cruby_api_wrap(VALUE klass, const rb_data_type_t *type, void *data)
 {
   struct RClass *pointer = klass ? class_ptr(klass) : state->object_class;
-  if (klass && MRB_INSTANCE_TT(pointer) != MRB_TT_CDATA) MRB_SET_INSTANCE_TT(pointer, MRB_TT_CDATA);
+  if (pointer != state->object_class && MRB_INSTANCE_TT(pointer) != MRB_TT_CDATA) MRB_SET_INSTANCE_TT(pointer, MRB_TT_CDATA);
   typed_data_t *typed = mrb_malloc(state, sizeof(typed_data_t));
   typed->type = type;
   typed->data = data;
@@ -827,11 +861,6 @@ rb_respond_to(VALUE object, ID name)
 VALUE
 rb_iv_set(VALUE object, const char *name, VALUE value)
 {
-  mrb_value target = from_value(object);
-  if (mrb_exception_p(target) && strcmp(name, "mesg") == 0) {
-    mrb_exc_mesg_set(state, mrb_exc_ptr(target), mrb_obj_as_string(state, from_value(value)));
-    return value;
-  }
   return rb_ivar_set(object, rb_intern(name), value);
 }
 
@@ -850,7 +879,10 @@ rb_ivar_get(VALUE object, ID name)
 VALUE
 rb_ivar_set(VALUE object, ID name, VALUE value)
 {
-  mrb_iv_set(state, from_value(object), name, from_value(value));
+  mrb_value owner = from_value(object);
+  if (mrb_exception_p(owner) && name == rb_intern("mesg")) mrb_exc_mesg_set(state, mrb_exc_ptr(owner), mrb_obj_as_string(state, from_value(value)));
+  else if (mrb_exception_p(owner) && name == rb_intern("bt")) call_values(object, "set_backtrace", 1, &value);
+  else mrb_iv_set(state, owner, name, from_value(value));
   return value;
 }
 
@@ -879,7 +911,7 @@ rb_funcallv(VALUE receiver, ID name, int argc, const VALUE *argv)
 VALUE
 rb_require(const char *feature)
 {
-  return rb_funcall(cruby_api_class("Kernel"), rb_intern("require"), 1, rb_str_new_cstr(feature));
+  return rb_funcall(cruby_api_class("Kernel"), rb_intern("require"), 1, rb_utf8_str_new_cstr(feature));
 }
 
 VALUE
@@ -1022,22 +1054,29 @@ rb_catch(const char *tag, rb_block_call_func *function, VALUE data)
   return to_value(mrb_funcall_with_block(state, mrb_obj_value(state->kernel_module), rb_intern("catch"), 1, &name, block_of(function, data)));
 }
 
+static VALUE
+binary(mrb_value string)
+{
+  RSTR_ENCODING_SET(mrb_str_ptr(string), MRB_STR_ENCODING_BINARY);
+  return to_value(string);
+}
+
 VALUE
 rb_str_new(const char *bytes, long length)
 {
-  return to_value(mrb_str_new(state, bytes, length));
+  return binary(mrb_str_new(state, bytes, length));
 }
 
 VALUE
 rb_utf8_str_new(const char *bytes, long length)
 {
-  return rb_str_new(bytes, length);
+  return to_value(mrb_str_new(state, bytes, length));
 }
 
 VALUE
 rb_utf8_str_new_cstr(const char *text)
 {
-  return rb_str_new(text, (long)strlen(text));
+  return rb_utf8_str_new(text, (long)strlen(text));
 }
 
 VALUE
@@ -1056,12 +1095,32 @@ rb_str_new_frozen(VALUE string)
 VALUE
 rb_str_buf_new(long capacity)
 {
-  return to_value(mrb_str_new_capa(state, capacity));
+  return binary(mrb_str_new_capa(state, capacity));
+}
+
+static mrb_bool
+ascii_only(const char *bytes, mrb_int length)
+{
+  for (mrb_int i = 0; i < length; i++) {
+    if (bytes[i] & 0x80) return FALSE;
+  }
+  return TRUE;
+}
+
+static void
+take_encoding(mrb_value string, const char *bytes, mrb_int length, mrb_bool binary)
+{
+  struct RString *text = mrb_str_ptr(string);
+  if (RSTR_BINARY_P(text) == binary || mrb_frozen_p(text) || ascii_only(bytes, length) || !ascii_only(RSTR_PTR(text), RSTR_LEN(text))) return;
+  mrb_str_modify(state, text);
+  RSTR_ENCODING_SET(text, binary ? MRB_STR_ENCODING_BINARY : MRB_STR_ENCODING_UTF8);
 }
 
 VALUE
 rb_str_concat(VALUE string, VALUE other)
 {
+  mrb_value added = from_value(other);
+  if (mrb_string_p(added)) take_encoding(from_value(string), RSTRING_PTR(added), RSTRING_LEN(added), RSTR_BINARY_P(mrb_str_ptr(added)));
   mrb_str_append(state, from_value(string), from_value(other));
   return string;
 }
@@ -1082,7 +1141,7 @@ rb_str_cat_cstr(VALUE string, const char *text)
 VALUE
 rb_str_split(VALUE string, const char *separator)
 {
-  return rb_funcall(string, rb_intern("split"), 1, rb_str_new_cstr(separator));
+  return rb_funcall(string, rb_intern("split"), 1, rb_utf8_str_new_cstr(separator));
 }
 
 VALUE
@@ -1108,7 +1167,7 @@ rb_ascii8bit_encoding(void)
 VALUE
 rb_enc_associate(VALUE string, rb_encoding *encoding)
 {
-  return rb_funcall(string, rb_intern("force_encoding"), 1, rb_utf8_str_new_cstr(encoding->name));
+  return rb_funcall(string, rb_intern("force_encoding"), 1, rb_utf8_str_new_cstr((encoding ? encoding : rb_ascii8bit_encoding())->name));
 }
 
 rb_encoding *
@@ -1176,6 +1235,7 @@ rb_enc_get_index(VALUE string)
 {
   mrb_value text = from_value(string);
   if (!mrb_string_p(text)) return -1;
+  if (strcmp(mrb_obj_classname(state, text), "Encoding::Name") == 0) return rb_enc_find_index(cruby_api_string_pointer(string));
   return RSTR_BINARY_P(mrb_str_ptr(text)) ? ASCII8BIT_INDEX : UTF8_INDEX;
 }
 
@@ -1213,8 +1273,7 @@ rb_str_export_to_enc(VALUE string, rb_encoding *encoding)
 VALUE
 rb_enc_str_new(const char *bytes, long length, rb_encoding *encoding)
 {
-  VALUE string = rb_str_new(bytes, length);
-  return encoding == rb_utf8_encoding() ? string : rb_enc_associate(string, encoding);
+  return !encoding || encoding == rb_utf8_encoding() ? rb_utf8_str_new(bytes, length) : rb_enc_associate(rb_str_new(bytes, length), encoding);
 }
 
 VALUE
@@ -1232,6 +1291,7 @@ rb_external_str_new_with_enc(const char *bytes, long length, rb_encoding *encodi
 VALUE
 rb_enc_str_buf_cat(VALUE string, const char *bytes, long length, rb_encoding *encoding)
 {
+  take_encoding(from_value(string), bytes, length, encoding == rb_ascii8bit_encoding());
   return rb_str_cat(string, bytes, length);
 }
 
@@ -1245,7 +1305,7 @@ rb_str_conv_enc(VALUE string, rb_encoding *from, rb_encoding *to)
 VALUE
 rb_enc_interned_str(const char *bytes, long length, rb_encoding *encoding)
 {
-  return rb_str_freeze(rb_str_new(bytes, length));
+  return rb_str_freeze(rb_enc_str_new(bytes, length, encoding));
 }
 
 VALUE
@@ -1367,7 +1427,9 @@ rb_hash_lookup(VALUE hash, VALUE key)
 VALUE
 rb_hash_lookup2(VALUE hash, VALUE key, VALUE fallback)
 {
-  return to_value(mrb_hash_fetch(state, from_value(hash), from_value(key), from_value(fallback)));
+  mrb_value table = from_value(hash), name = from_value(key);
+  if (fallback != Qundef) return to_value(mrb_hash_fetch(state, table, name, from_value(fallback)));
+  return mrb_hash_key_p(state, table, name) ? to_value(mrb_hash_get(state, table, name)) : fallback;
 }
 
 static int
@@ -1624,7 +1686,7 @@ rb_exc_raise(VALUE exception)
 VALUE
 rb_exc_new_cstr(VALUE klass, const char *message)
 {
-  return rb_exc_new_str(klass, rb_str_new_cstr(message));
+  return rb_exc_new_str(klass, rb_utf8_str_new_cstr(message));
 }
 
 VALUE
@@ -1882,6 +1944,19 @@ st_lookup(st_table *table, st_data_t key, st_data_t *value)
 }
 
 int
+st_delete(st_table *table, st_data_t *key, st_data_t *value)
+{
+  entry_t **slot = table_slot(table, *key);
+  entry_t *entry = *slot;
+  if (!entry) return 0;
+  if (value) *value = entry->value;
+  *slot = entry->next;
+  free(entry);
+  table->count--;
+  return 1;
+}
+
+int
 st_foreach(st_table *table, int (*function)(st_data_t, st_data_t, st_data_t), st_data_t argument)
 {
   for (size_t i = 0; i < table->size; i++) {
@@ -1972,7 +2047,7 @@ VALUE
 cruby_api_class_of(VALUE object)
 {
   mrb_value value = from_value(object);
-  return mrb_class_p(value) || mrb_module_p(value) ? rb_singleton_class(object) : rb_obj_class(object);
+  return mrb_class_p(value) || mrb_module_p(value) ? rb_singleton_class(object) : (VALUE)mrb_class(state, value);
 }
 
 VALUE
@@ -1990,7 +2065,7 @@ rb_class2name(VALUE klass)
 VALUE
 rb_path2class(const char *path)
 {
-  return rb_path_to_class(rb_str_new_cstr(path));
+  return rb_path_to_class(rb_utf8_str_new_cstr(path));
 }
 
 VALUE
@@ -2046,7 +2121,7 @@ rb_str_to_inum(VALUE string, int base, int strict)
 VALUE
 rb_cstr_to_inum(const char *text, int base, int strict)
 {
-  return rb_str_to_inum(rb_str_new_cstr(text), base, strict);
+  return rb_str_to_inum(rb_utf8_str_new_cstr(text), base, strict);
 }
 
 VALUE
@@ -2187,7 +2262,10 @@ rb_sym2str(VALUE symbol)
 VALUE
 rb_enc_from_encoding(rb_encoding *encoding)
 {
-  return encoding ? call_values(cruby_api_class("Encoding"), "find", 1, &(VALUE){ rb_str_new_cstr(encoding->name) }) : Qnil;
+  if (!encoding) return Qnil;
+  if (encoding == rb_utf8_encoding()) return call_values(rb_utf8_str_new("", 0), "encoding", 0, NULL);
+  if (encoding == rb_ascii8bit_encoding()) return call_values(rb_str_new("", 0), "encoding", 0, NULL);
+  return call_values(cruby_api_class("Encoding"), "find", 1, &(VALUE){ rb_utf8_str_new_cstr(encoding->name) });
 }
 
 int
@@ -2338,7 +2416,7 @@ rb_inspect(VALUE object)
 VALUE
 rb_str_tmp_new(long length)
 {
-  return to_value(mrb_str_new(state, NULL, length));
+  return binary(mrb_str_new(state, NULL, length));
 }
 
 VALUE
@@ -2512,6 +2590,241 @@ init_body(mrb_state *mrb, void *data)
 {
   (*(void (**)(void))data)();
   return mrb_true_value();
+}
+
+ID
+rb_intern3(const char *name, long length, rb_encoding *encoding)
+{
+  (void)encoding;
+  return mrb_intern(state, name, (size_t)length);
+}
+
+int
+cruby_api_positive(VALUE integer)
+{
+  return cruby_api_long(call_values(integer, "<=>", 1, &(VALUE){ INT2FIX(0) })) >= 0;
+}
+
+size_t
+rb_absint_size(VALUE integer, int *leading_zero_bits)
+{
+  size_t bits = NUM2SIZET(call_values(call_values(integer, "abs", 0, NULL), "bit_length", 0, NULL));
+  size_t bytes = (bits + 7) / 8;
+  if (leading_zero_bits) *leading_zero_bits = (int)(bytes * 8 - bits);
+  return bytes;
+}
+
+VALUE
+rb_obj_clone(VALUE object)
+{
+  return call_values(object, "clone", 0, NULL);
+}
+
+VALUE
+rb_String(VALUE object)
+{
+  return call_values(rb_mKernel, "String", 1, &object);
+}
+
+VALUE
+rb_ary_includes(VALUE array, VALUE value)
+{
+  return call_values(array, "include?", 1, &value);
+}
+
+VALUE
+rb_big2str(VALUE integer, int base)
+{
+  return call_values(integer, "to_s", 1, &(VALUE){ INT2FIX(base) });
+}
+
+VALUE
+rb_complex_new(VALUE real, VALUE imaginary)
+{
+  VALUE parts[2] = { real, imaginary };
+  return call_values(rb_mKernel, "Complex", 2, parts);
+}
+
+int
+rb_const_defined_at(VALUE module, ID name)
+{
+  VALUE arguments[2] = { ID2SYM(name), Qfalse };
+  return RTEST(call_values(module, "const_defined?", 2, arguments));
+}
+
+void
+rb_gc_unregister_address(VALUE *variable)
+{
+  for (size_t i = globals_length; i-- > 0;) {
+    if (globals[i] != variable) continue;
+    globals[i] = globals[--globals_length];
+    if ((mrb_int)globals_length < RARRAY_LEN(kept_globals)) mrb_ary_set(state, kept_globals, (mrb_int)globals_length, mrb_nil_value());
+    return;
+  }
+}
+
+VALUE
+rb_gc_disable(void)
+{
+  mrb_bool disabled = state->gc.disabled;
+  state->gc.disabled = TRUE;
+  return disabled ? Qtrue : Qfalse;
+}
+
+VALUE
+rb_gc_enable(void)
+{
+  mrb_bool disabled = state->gc.disabled;
+  state->gc.disabled = FALSE;
+  return disabled ? Qtrue : Qfalse;
+}
+
+VALUE
+rb_class_inherited_p(VALUE klass, VALUE other)
+{
+  return call_values(klass, "<=", 1, &other);
+}
+
+st_index_t
+rb_ivar_count(VALUE object)
+{
+  return (st_index_t)cruby_api_array_length(call_values(object, "instance_variables", 0, NULL)) + (mrb_exception_p(from_value(object)) ? 2 : 0);
+}
+
+void
+cruby_api_ivar_foreach(VALUE object, int (*function)(ID, VALUE, VALUE), VALUE argument)
+{
+  if (mrb_exception_p(from_value(object))) {
+    if (function(rb_intern("mesg"), to_value(mrb_exc_mesg_get(state, mrb_exc_ptr(from_value(object)))), argument) == ST_STOP) return;
+    if (function(rb_intern("bt"), to_value(mrb_exc_backtrace(state, from_value(object))), argument) == ST_STOP) return;
+  }
+  VALUE names = call_values(object, "instance_variables", 0, NULL);
+  for (long i = 0; i < cruby_api_array_length(names); i++) {
+    ID name = SYM2ID(rb_ary_entry(names, i));
+    if (function(name, rb_ivar_get(object, name), argument) == ST_STOP) return;
+  }
+}
+
+VALUE
+rb_str_resize(VALUE string, long length)
+{
+  mrb_str_resize(state, from_value(string), (mrb_int)length);
+  return string;
+}
+
+rb_encoding *
+rb_enc_find(const char *name)
+{
+  return rb_enc_from_index(rb_enc_find_index(name));
+}
+
+rb_encoding *
+rb_enc_from_index(int index)
+{
+  if (index < 0) return NULL;
+  return index == rb_ascii8bit_encindex() ? rb_ascii8bit_encoding() : rb_utf8_encoding();
+}
+
+VALUE
+rb_obj_encoding(VALUE string)
+{
+  return rb_enc_from_encoding(rb_enc_get(string));
+}
+
+VALUE
+rb_hash_clear(VALUE hash)
+{
+  return to_value(mrb_hash_clear(state, from_value(hash)));
+}
+
+VALUE
+rb_hash_dup(VALUE hash)
+{
+  return call_values(hash, "dup", 0, NULL);
+}
+
+VALUE
+rb_struct_define(const char *name, ...)
+{
+  VALUE members[ARGUMENTS_MAX];
+  int count = 0;
+  if (name) members[count++] = rb_utf8_str_new_cstr(name);
+  va_list list;
+  va_start(list, name);
+  for (const char *member; count < ARGUMENTS_MAX && (member = va_arg(list, const char *)); count++) members[count] = ID2SYM(rb_intern(member));
+  va_end(list);
+  return call_values(cruby_api_class("Struct"), "new", count, members);
+}
+
+VALUE
+rb_struct_new(VALUE klass, ...)
+{
+  VALUE values[ARGUMENTS_MAX];
+  long count = cruby_api_array_length(call_values(klass, "members", 0, NULL));
+  if (count > ARGUMENTS_MAX) mrb_raise(state, ERROR_CLASS("ArgumentError"), "too many members for rb_struct_new");
+  va_list list;
+  va_start(list, klass);
+  for (long i = 0; i < count; i++) values[i] = va_arg(list, VALUE);
+  va_end(list);
+  return call_values(klass, "new", (int)count, values);
+}
+
+VALUE
+rb_struct_alloc_noinit(VALUE klass)
+{
+  VALUE structure = call_values(klass, "allocate", 0, NULL);
+  VALUE initialize = call_values(cruby_api_class("Struct"), "instance_method", 1, &(VALUE){ ID2SYM(rb_intern("initialize")) });
+  call_values(initialize, "bind_call", 1, &structure);
+  return structure;
+}
+
+VALUE
+rb_struct_aset(VALUE structure, VALUE member, VALUE value)
+{
+  VALUE arguments[2] = { member, value };
+  return call_values(structure, "[]=", 2, arguments);
+}
+
+VALUE
+rb_struct_size(VALUE structure)
+{
+  return call_values(structure, "size", 0, NULL);
+}
+
+VALUE
+rb_range_new(VALUE first, VALUE last, int excludes_last)
+{
+  return to_value(mrb_range_new(state, from_value(first), from_value(last), excludes_last != 0));
+}
+
+int
+rb_range_values(VALUE range, VALUE *first, VALUE *last, int *excludes_last)
+{
+  if (!mrb_range_p(from_value(range))) return FALSE;
+  *first = call_values(range, "begin", 0, NULL);
+  *last = call_values(range, "end", 0, NULL);
+  *excludes_last = RTEST(call_values(range, "exclude_end?", 0, NULL));
+  return TRUE;
+}
+
+VALUE
+rb_time_nano_new(time_t seconds, long nanoseconds)
+{
+  VALUE arguments[3] = { LL2NUM(seconds), LONG2NUM(nanoseconds), ID2SYM(rb_intern("nsec")) };
+  return call_values(rb_cTime, "at", 3, arguments);
+}
+
+struct timespec
+rb_time_timespec(VALUE time)
+{
+  return (struct timespec){ .tv_sec = (time_t)NUM2LL(call_values(time, "to_i", 0, NULL)), .tv_nsec = NUM2LONG(call_values(time, "nsec", 0, NULL)) };
+}
+
+VALUE
+rb_reg_new_str(VALUE source, int options)
+{
+  VALUE arguments[2] = { source, INT2FIX(options) };
+  return call_values(cruby_api_class("Regexp"), "new", 2, arguments);
 }
 
 void

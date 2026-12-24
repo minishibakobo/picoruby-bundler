@@ -1,0 +1,9 @@
+MRuby::GemBox.new do |conf|
+  conf.gem gemdir: "picoruby-ruby-ll-native"
+  conf.gem gemdir: "picoruby-oga-native"
+  conf.gem gemdir: "picoruby-syslog-native"
+  conf.gem gemdir: "picoruby-msgpack-native"
+  conf.gem gemdir: "picoruby-ox-native"
+  conf.gem gemdir: "picoruby-redcarpet-native"
+  conf.gem gemdir: "picoruby-redcloth-native"
+end

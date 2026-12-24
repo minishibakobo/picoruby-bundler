@@ -6,7 +6,9 @@ module CRubyFeatures
 
   def self.find(name)
     return name if LOADERS.key?(name)
-    LOADERS.keys.find { name.end_with?("/lib/#{it}") } if String === name && name.start_with?("/")
+    return unless String === name && name.start_with?("/")
+    path = name.sub(%r{/\d+\.\d+/(?=[^/]+\.so\z)}, "/")
+    LOADERS.keys.find { path.end_with?("/lib/#{it}") }
   end
 
   def self.require(name)

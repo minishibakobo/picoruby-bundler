@@ -4,6 +4,7 @@ MRuby::Gem::Specification.new('picoruby-core-gaps') do |spec|
   spec.license = 'MIT'
   spec.author  = 'bash0C7'
   spec.add_dependency 'mruby-array-ext'
+  spec.add_dependency 'mruby-enumerator'
   spec.add_dependency 'mruby-pack'
   spec.add_dependency 'mruby-task'
   spec.add_dependency 'picoruby-ruby2_keywords'
