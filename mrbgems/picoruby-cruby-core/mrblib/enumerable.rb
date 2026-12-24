@@ -129,3 +129,16 @@ end
 class IO
   remove_method :hash
 end
+
+module Enumerable
+  alias __flat_map_engine flat_map
+
+  def flat_map
+    return __flat_map_engine unless block_given?
+    __flat_map_engine do |*values|
+      result = yield(*values)
+      !(Array === result) && result.respond_to?(:to_ary) && result.to_ary || result
+    end
+  end
+  alias collect_concat flat_map
+end

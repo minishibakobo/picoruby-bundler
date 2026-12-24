@@ -4,6 +4,8 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <signal.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/resource.h>
@@ -23,7 +25,12 @@
 #include <mruby/error.h>
 #include <mruby/hash.h>
 #include <mruby/io.h>
+#include <mruby/proc.h>
 #include <mruby/string.h>
+#include <mruby/variable.h>
+
+#include "task.h"
+#include "picoruby-machine/include/hal.h"
 
 extern struct mrb_data_type mrb_io_type;
 
@@ -426,6 +433,72 @@ posix_native_resume_tick(mrb_state *mrb, mrb_value self)
   return mrb_nil_value();
 }
 
+static volatile sig_atomic_t signal_pending[NSIG];
+static volatile sig_atomic_t any_signal_pending;
+static bool signal_owned[NSIG];
+static bool signal_service_running;
+
+static void
+on_signal(int number)
+{
+  if (signal_pending[number]) {
+    signal(number, SIG_DFL);
+    raise(number);
+    return;
+  }
+  signal_pending[number] = 1;
+  any_signal_pending = 1;
+}
+
+static void
+signal_service(mrb_state *mrb, void *data)
+{
+  (void)data;
+  if (!any_signal_pending) return;
+  mrb_value module = mrb_obj_value(mrb_module_get_id(mrb, MRB_SYM(PosixNative)));
+  mrb_value runner = mrb_iv_get(mrb, module, MRB_IVSYM(__signal_runner));
+  mrb_value caught = mrb_iv_get(mrb, module, MRB_IVSYM(__signals_caught));
+  if (!mrb_proc_p(runner) || !mrb_array_p(caught)) return;
+  any_signal_pending = 0;
+  int arena = mrb_gc_arena_save(mrb);
+  for (int number = 1; number < NSIG; number++) {
+    if (!signal_pending[number]) continue;
+    signal_pending[number] = 0;
+    mrb_ary_push(mrb, caught, mrb_fixnum_value(number));
+    mrb_create_task(mrb, mrb_proc_ptr(runner), mrb_str_new_lit(mrb, "signal"), mrb_fixnum_value(0), mrb_nil_value());
+    mrb_gc_arena_restore(mrb, arena);
+  }
+}
+
+static mrb_value
+posix_native_trap(mrb_state *mrb, mrb_value self)
+{
+  mrb_int number;
+  mrb_value mode;
+  mrb_bool keep_ignored = FALSE;
+  mrb_get_args(mrb, "io|b", &number, &mode, &keep_ignored);
+  if (number < 1 || number >= NSIG) mrb_raisef(mrb, mrb->eStandardError_class, "invalid signal number (%i)", number);
+  struct sigaction action;
+  if (keep_ignored && (sigaction((int)number, NULL, &action) == -1 || action.sa_handler != SIG_DFL)) return mrb_false_value();
+  signal_owned[number] = true;
+  memset(&action, 0, sizeof(action));
+  sigemptyset(&action.sa_mask);
+  action.sa_flags = SA_RESTART;
+  if (mrb_symbol_p(mode)) {
+    action.sa_handler = SIG_IGN;
+  }
+  else {
+    action.sa_handler = mrb_test(mode) ? on_signal : SIG_DFL;
+  }
+  if (mrb_test(mode) && !signal_service_running) {
+    picorb_scheduler_service_add(mrb, signal_service, NULL);
+    signal_service_running = true;
+  }
+  signal_pending[number] = 0;
+  if (sigaction((int)number, &action, NULL) == -1) mrb_sys_fail(mrb, NULL);
+  return mrb_true_value();
+}
+
 #ifdef MRB_USE_C_STACK_CHECK
 #define C_STACK_HEADROOM (1024 * 1024)
 #define C_STACK_MAX (256 * 1024 * 1024)
@@ -470,6 +543,7 @@ mrb_picoruby_posix_native_gem_init(mrb_state *mrb)
   mrb_define_module_function(mrb, module, "lchmod", posix_native_lchmod, MRB_ARGS_REQ(2));
   mrb_define_module_function(mrb, module, "truncate", posix_native_truncate, MRB_ARGS_REQ(2));
   mrb_define_module_function(mrb, module, "spawn", posix_native_spawn, MRB_ARGS_REQ(5));
+  mrb_define_module_function(mrb, module, "trap", posix_native_trap, MRB_ARGS_ARG(2, 1));
   mrb_define_module_function(mrb, module, "stop_tick", posix_native_stop_tick, MRB_ARGS_NONE());
   mrb_define_module_function(mrb, module, "resume_tick", posix_native_resume_tick, MRB_ARGS_NONE());
   mrb_define_module_function(mrb, module, "strerror", posix_native_strerror, MRB_ARGS_REQ(1));
@@ -493,4 +567,10 @@ mrb_picoruby_posix_native_gem_init(mrb_state *mrb)
 void
 mrb_picoruby_posix_native_gem_final(mrb_state *mrb)
 {
+  for (int number = 1; number < NSIG; number++) {
+    if (signal_owned[number]) signal(number, SIG_DFL);
+    signal_owned[number] = false;
+  }
+  if (signal_service_running) picorb_scheduler_service_remove(mrb, signal_service, NULL);
+  signal_service_running = false;
 }

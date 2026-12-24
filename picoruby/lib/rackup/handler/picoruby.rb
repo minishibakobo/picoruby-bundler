@@ -83,28 +83,53 @@ module Rackup
         }
       end
 
+      STOP_TIMEOUT = 5
+
+      STOP_TIMEOUT = 5
+
       def self.serve(server, app, host, port)
-        while true
-          client = server.accept
-          begin
-            handle(app, client, host, port)
-          rescue SystemCallError, IOError => e
-            $stderr.puts "#{e.class}: #{e.message}"
-          ensure
-            client.close unless client.closed?
-          end
+        requests = Queue.new
+        connections = {}
+        acceptor = Thread.new { accept(server, requests, connections, host, port) }
+        while (env, reply = requests.pop)
+          reply << response(env, *call_app(app, env))
         end
-      rescue Interrupt, IOError
-        raise unless server.closed?
       ensure
+        acceptor&.kill
         server.close unless server.closed?
+        finish(requests, connections, app)
       end
 
-      def self.handle(app, client, host, port)
+      def self.accept(server, requests, connections, host, port)
+        while true
+          IO.select([server])
+          Thread.new(server.accept) { answer(it, requests, connections, host, port) }
+        end
+      rescue IOError
+        requests << nil
+      end
+
+      def self.answer(client, requests, connections, host, port)
         env = read_request(client, host, port)
         return unless env
-        status, headers, body = call_app(app, env)
-        write_response(client, env, status, headers, body)
+        connections[client] = true
+        reply = Queue.new
+        requests << [env, reply]
+        client.write(reply.pop)
+      rescue SystemCallError, IOError => e
+        $stderr.puts "#{e.class}: #{e.message}"
+      ensure
+        connections.delete(client)
+        client.close unless client.closed?
+      end
+
+      def self.finish(requests, connections, app)
+        limit = Process.clock_gettime(Process::CLOCK_MONOTONIC) + STOP_TIMEOUT
+        until connections.empty? || Process.clock_gettime(Process::CLOCK_MONOTONIC) > limit
+          env, reply = requests.pop unless requests.empty?
+          reply ? reply << response(env, *call_app(app, env)) : sleep(0.005)
+          reply = nil
+        end
       end
 
       def self.call_app(app, env)
@@ -163,7 +188,7 @@ module Rackup
         env
       end
 
-      def self.write_response(client, env, status, headers, body)
+      def self.response(env, status, headers, body)
         payload = String.new
         if body.respond_to?(:to_path)
           payload << File.read(body.to_path)
@@ -188,8 +213,7 @@ module Rackup
         end
         head << "connection: close\r\n\r\n"
 
-        client.write(head)
-        client.write(payload) unless env["REQUEST_METHOD"] == "HEAD"
+        env["REQUEST_METHOD"] == "HEAD" ? head : head.b << payload.b
       end
     end
 

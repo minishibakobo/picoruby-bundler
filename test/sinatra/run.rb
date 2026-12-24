@@ -1,4 +1,5 @@
 require "fileutils"
+require "net/http"
 require "open3"
 require "rbconfig"
 require "socket"
@@ -59,6 +60,19 @@ def probe(server)
   out
 end
 
+def answer_beside_idle_connection(server)
+  idle = TCPSocket.new("127.0.0.1", server[:port])
+  Timeout.timeout(PROBE_TIMEOUT) { "beside an idle connection: #{Net::HTTP.get_response(URI("http://127.0.0.1:#{server[:port]}/")).code}\n" }
+ensure
+  idle&.close
+end
+
+def end_by_term(server)
+  Process.kill("TERM", server[:pid])
+  _, status = Timeout.timeout(PROBE_TIMEOUT) { Process.wait2(server[:pid]) }
+  "ended by TERM: signal #{status.termsig.inspect}\n"
+end
+
 def normalize(out, port)
   out.gsub(/hello from (?:ruby|mruby) \d+(?:\.\d+)*/, "hello from ENGINE VERSION")
      .gsub(/\\"engine\\":\\"(?:ruby|mruby)\\"/, "\\\"engine\\\":\\\"ENGINE\\\"")
@@ -87,7 +101,7 @@ begin
   servers << start_server("picoruby", picoruby_port, "bundle", "picoruby", "exec", "rackup")
   servers << start_server("cruby", cruby_port, "bundle", "exec", "rackup", "-r", File.join(ROOT, "picoruby/lib/rackup/handler/picoruby.rb"), "-s", "picoruby")
   servers.each { |server| wait_until_ready(server) }
-  servers.each { |server| outputs[server[:name]] = normalize(probe(server), server[:port]) }
+  servers.each { |server| outputs[server[:name]] = normalize(probe(server), server[:port]) + answer_beside_idle_connection(server) + end_by_term(server) }
 rescue => e
   puts "FAIL sinatra: #{e.message}"
   servers.each { |server| puts "-- #{server[:name]} server log (#{server[:log]})", File.read(server[:log]) }

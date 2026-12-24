@@ -130,6 +130,9 @@ The socket library of the build is `mruby-socket`, from the same directory, in p
 | `spawn(command, in, out, err, pgroup)` | `fork`, then in the child `setpgid(0, pgroup)` when `pgroup` is not `nil`, `dup2` of the three descriptors, closing the rest from 3, and `execl("/bin/sh", "sh", "-c", command)`, as `mrb_hal_io_spawn_process` of `mruby-io` does | Integer pid. A failed `setpgid` in the child reaches the parent through a close-on-exec pipe and is raised there |
 | `stop_tick` | `getitimer` and `setitimer` of `ITIMER_REAL`: keeps the interval timer that drives the scheduler tick and stops it | `nil` |
 | `resume_tick` | `setitimer` of `ITIMER_REAL` with the timer `stop_tick` kept, or the one the process had when it last forked | `nil` |
+| `trap` | `sigaction`: has a signal caught for `Signal.trap` (`true`), ignored (a Symbol) or left to the system (`false`). With a third argument `true` it leaves a signal that is not at the default of the system | whether it was set |
+
+`picoruby-machine` catches `SIGINT` only. `signal.rb` traps the others: the handler of a signal runs in a task of its own while the main task is suspended, as that of `SIGINT` does, so a wait for an IO or a `sleep` goes on after it. `HUP`, `QUIT`, `USR1`, `USR2` and `TERM` without a handler raise `SignalException` in the main task, so `ensure` and `at_exit` run, and `bin/ruby` then ends the process with the signal, as CRuby does.
 
 The interval timer of `ITIMER_REAL` stays through `execve` and is cleared in the child of `fork`. `process_system.rb` calls `stop_tick` before `exec`, so that the program run does not get `SIGALRM`, and `resume_tick` in the child of `fork` and `IO.popen("-")`, so that `sleep` returns there. `picoruby-posix-native` keeps the parent's timer with `pthread_atfork`.
 
@@ -166,9 +169,10 @@ An argument that CRuby converts with `to_str`, `to_int` or `to_hash` goes throug
 `picoruby-core-gaps` closes differences of mruby's core that Ruby code cannot reach:
 
 - `**nil` passes no keywords, and `**` calls `to_hash`. The VM merges through `mrb_hash_merge`, so the mrbgem compiles `hash.c` of mruby with that function wrapped and takes the original object file out of the build.
-- `Array#+` and `Array#-` call `to_ary`.
+- `Array#+`, `-`, `|`, `&`, `union`, `difference`, `intersection`, `concat`, `replace` and `flatten` call `to_ary`, which the relations of Active Record have.
 - `Array#grep` is in C, so that the `$~` of its match is the one of the method that calls it, and the block reads `$1`. In the Ruby version of mruby the match belongs to `grep`.
 - `String#encode` converts to and from UTF-16 and UTF-32, which psych does when it is loaded and json to sort keys for RFC 8785. A String of mruby is in UTF-8 or BINARY only, so the result is in BINARY. `mruby-encoding-transcode` has no conversion for them, and they need no table.
+- `if x.nil?` calls the `nil?` of the class of `x`. The compiler makes of it a jump that asks only whether `x` is `nil`, so Active Record wrote `= NULL` for `where(x: nil)`. `compiler/codegen_nil_p.c` includes `codegen.c` of `mruby-compiler` with the name it looks for replaced by one no method has, and `mrbgem.rake` takes the original object file out of the build. The Ruby code compiled into the binary keeps the jump.
 
 `picoruby-openssl-ssl` is a TLS client over the Mbed TLS that `picoruby-mbedtls` already builds. `src/tls_native.c` defines `TLSNative` and `mrblib/ssl.rb` the classes of the openssl gem on it. The certificate chain, its dates and the host name are checked as Net::HTTP asks. The roots are `SSL_CERT_FILE` or the file of the system. The handshake is TLS 1.2, since the configuration of `picoruby-mbedtls` has no TLS 1.3. `host-bundler.rb` names `include/tls_user_config.h` as `MBEDTLS_USER_CONFIG_FILE`, which Mbed TLS reads after its configuration: servers send records of 16 KB, where the configuration for microcontrollers takes 8 KB, and without `MBEDTLS_HAVE_TIME_DATE` the dates of a certificate are not checked.
 
@@ -279,6 +283,10 @@ Before comparing, `run.rb` replaces these parts of the output, and nothing else:
 | `hello from <ruby or mruby> <version>` in the `/` response | `hello from ENGINE VERSION` |
 | `"engine":"<ruby or mruby>"` in the `/json` response | `"engine":"ENGINE"` |
 | `http://127.0.0.1:<port>/` in the `Location` of `/redirect` | `http://127.0.0.1:PORT/` |
+
+`run.rb` also asks each server for `/` while another connection sends nothing, and ends it with `TERM`.
+
+The handler answers each request in the main thread, one at a time. A thread for each connection reads the request and writes the response, so a client that is slow or sends nothing holds up no other. On `INT` and `TERM` it stops accepting, answers what it has read, for at most 5 seconds, and returns.
 
 The task prints `PASS sinatra` when the outputs match. Otherwise it prints `FAIL sinatra` with the differing lines and both outputs and exits 1.
 

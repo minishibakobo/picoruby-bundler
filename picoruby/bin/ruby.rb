@@ -47,14 +47,22 @@ end
 
 FrameNative.core_paths << __FILE__ if defined?(FrameNative.core_paths)
 uncaught = nil
+killed = nil
+at_exit do
+  if killed
+    Signal.trap(killed.signo, "SYSTEM_DEFAULT")
+    Process.kill(killed.signo, $$)
+  end
+end
 at_exit { $stderr.write(uncaught.full_message) if uncaught }
 begin
   program = Sandbox.new("main")
   program.close
   program.compile(source, filename: $0)
   program.run_inline
-rescue SignalException
-  raise
+rescue SignalException => killed
+  uncaught = killed if Interrupt === killed
+  exit 1
 rescue SystemExit => error
   exit error.status
 rescue Exception => uncaught
