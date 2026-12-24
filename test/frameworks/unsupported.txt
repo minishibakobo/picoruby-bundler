@@ -1,1 +1,0 @@
-rspec: mruby's rescue does not call === on a module matcher, so RSpec::Core::Example#run misses a failing example's error (bash0C7/picoruby-polyfill#8)

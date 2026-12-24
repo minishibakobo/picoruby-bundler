@@ -1,5 +1,6 @@
 #include <fcntl.h>
 #include <math.h>
+#include <pthread.h>
 #include <stdarg.h>
 #include <mruby.h>
 #include <mruby/array.h>
@@ -19,6 +20,7 @@
 #undef rb_funcall
 
 #define ARGUMENTS_MAX 16
+
 
 struct cruby_api_encoding {
   const char *name;
@@ -183,7 +185,11 @@ keep_marked_objects(mrb_value object)
   state->gc.disabled = TRUE;
   kept = mrb_ary_new_capa(state, (mrb_int)marked_length);
   for (size_t i = 0; i < marked_length; i++) mrb_ary_push(state, kept, mrb_obj_value((void *)marked[i]));
+  struct RBasic *owner = mrb_basic_ptr(object);
+  mrb_bool frozen = owner->frozen;
+  owner->frozen = FALSE;
   mrb_iv_set(state, object, name, kept);
+  owner->frozen = frozen;
   state->gc.disabled = disabled;
 }
 
@@ -594,11 +600,20 @@ rb_define_class(const char *name, VALUE super)
   return (VALUE)mrb_define_class(state, name, class_ptr(super));
 }
 
+static void
+instances_hold_data(mrb_value klass)
+{
+  MRB_SET_INSTANCE_TT(mrb_class_ptr(klass), MRB_TT_CDATA);
+  MRB_DEFINE_ALLOCATOR(mrb_class_ptr(klass));
+  mrb_value subclasses = mrb_funcall_argv(state, klass, mrb_intern_lit(state, "subclasses"), 0, NULL);
+  for (mrb_int i = 0; i < ARY_LEN(mrb_ary_ptr(subclasses)); i++) instances_hold_data(ARY_PTR(mrb_ary_ptr(subclasses))[i]);
+}
+
 void
 rb_define_alloc_func(VALUE klass, VALUE (*function)(VALUE))
 {
   mrb_iv_set(state, from_value(klass), hidden_name("__alloc_function__"), mrb_cptr_value(state, (void *)function));
-  MRB_SET_INSTANCE_TT(class_ptr(klass), MRB_TT_CDATA);
+  instances_hold_data(from_value(klass));
 }
 
 void
@@ -1678,6 +1693,72 @@ rb_rescue(VALUE (*body)(VALUE), VALUE body_argument, VALUE (*rescue)(VALUE, VALU
 }
 
 VALUE
+rb_rescue2(VALUE (*body)(VALUE), VALUE body_argument, VALUE (*rescue)(VALUE, VALUE), VALUE rescue_argument, ...)
+{
+  body_t data = { body, body_argument };
+  call_t *call = current_call;
+  mrb_bool failed = FALSE;
+  mrb_value result = mrb_protect_error(state, ensure_body, &data, &failed);
+  current_call = call;
+  if (!failed) return to_value(result);
+  mrb_bool rescued = FALSE;
+  va_list classes;
+  va_start(classes, rescue_argument);
+  for (VALUE klass; !mrb_break_p(result) && !rescued && (klass = va_arg(classes, VALUE)) != 0;) rescued = mrb_obj_is_kind_of(state, result, class_ptr(klass));
+  va_end(classes);
+  if (!rescued) mrb_exc_raise(state, result);
+  return rescue ? rescue(rescue_argument, to_value(result)) : Qnil;
+}
+
+VALUE
+rb_thread_create(VALUE (*function)(void *), void *argument)
+{
+  return rb_funcall((VALUE)mrb_ptr(mrb_const_get(state, mrb_obj_value(state->object_class), mrb_intern_lit(state, "CRubyApi"))), rb_intern("ended_thread"), 0);
+}
+
+static pthread_t main_thread;
+
+int
+ruby_native_thread_p(void)
+{
+  if (pthread_equal(main_thread, pthread_self())) return 1;
+  fputs("PicoRuby cannot run a callback of ffi on a thread that a C library started\n", stderr);
+  abort();
+}
+
+VALUE
+rb_obj_is_instance_of(VALUE object, VALUE klass)
+{
+  return mrb_obj_is_instance_of(state, from_value(object), class_ptr(klass)) ? Qtrue : Qfalse;
+}
+
+VALUE
+rb_obj_dup(VALUE object)
+{
+  return to_value(mrb_obj_dup(state, from_value(object)));
+}
+
+VALUE
+rb_ary_dup(VALUE array)
+{
+  return rb_obj_dup(array);
+}
+
+VALUE
+rb_str_to_str(VALUE object)
+{
+  return to_value(mrb_ensure_string_type(state, from_value(object)));
+}
+
+void
+rb_define_attr(VALUE klass, const char *name, int read, int write)
+{
+  VALUE symbol = ID2SYM(rb_intern(name));
+  if (read) rb_funcall(klass, rb_intern("attr_reader"), 1, symbol);
+  if (write) rb_funcall(klass, rb_intern("attr_writer"), 1, symbol);
+}
+
+VALUE
 rb_thread_current(void)
 {
   return rb_funcall(cruby_api_class("Thread"), rb_intern("current"), 0);
@@ -2449,6 +2530,7 @@ cruby_api_load(mrb_state *mrb, void (*init)(void))
 void
 mrb_picoruby_cruby_api_gem_init(mrb_state *mrb)
 {
+  main_thread = pthread_self();
   errinfo = mrb_nil_value();
   jump = mrb_nil_value();
   wrapped = mrb_ary_new(mrb);

@@ -307,15 +307,24 @@ posix_native_spawn(mrb_state *mrb, mrb_value self)
   if (pipe(report) == -1) mrb_sys_fail(mrb, "pipe");
   fcntl(report[0], F_SETFD, FD_CLOEXEC);
   fcntl(report[1], F_SETFD, FD_CLOEXEC);
+  sigset_t every, before;
+  sigfillset(&every);
+  sigprocmask(SIG_SETMASK, &every, &before);
   pid_t pid = fork();
   if (pid == -1) {
     int saved = errno;
+    sigprocmask(SIG_SETMASK, &before, NULL);
     close(report[0]);
     close(report[1]);
     errno = saved;
     mrb_sys_fail(mrb, "fork");
   }
   if (pid == 0) {
+    for (int number = 1; number < NSIG; number++) {
+      struct sigaction action;
+      if (sigaction(number, NULL, &action) == 0 && action.sa_handler != SIG_IGN && action.sa_handler != SIG_DFL) signal(number, SIG_DFL);
+    }
+    sigprocmask(SIG_SETMASK, &before, NULL);
     close(report[0]);
     if (set_pgroup && setpgid(0, pgid) == -1) {
       int failure = errno;
@@ -339,6 +348,7 @@ posix_native_spawn(mrb_state *mrb, mrb_value self)
     execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
     _exit(127);
   }
+  sigprocmask(SIG_SETMASK, &before, NULL);
   close(report[1]);
   int failure = 0;
   ssize_t got = read(report[0], &failure, sizeof(failure));

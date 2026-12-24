@@ -1,6 +1,5 @@
 source "https://rubygems.org"
 
 plugin "bundler-picoruby", git: "https://github.com/minishibakobo/picoruby-bundler"
-gem "picoruby-polyfill", git: "https://github.com/minishibakobo/picoruby-polyfill"
 
 gem "rubicure"

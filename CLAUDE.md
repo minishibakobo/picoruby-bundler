@@ -37,7 +37,8 @@ Edit only this repository and picoruby-polyfill (https://github.com/bash0C7/pico
 | Bundler, RubyGems, RbConfig or the Rack handler behaves differently on PicoRuby | `picoruby/lib/<feature>.rb`, named after CRuby's feature name |
 | A `ruby` command line that a program on PicoRuby starts runs differently | `picoruby/bin/ruby.rb` |
 | Any other CRuby standard library, C extension, or core class or method is missing or behaves differently | The place that "How to clear a hurdle" gives. An mrbgem goes in `mrbgems/` |
-| The VM semantics, the compiler, or a built-in gem's C code differs | An issue in picoruby-polyfill, filed with its file-gap-issue skill. A test here that it stops is skipped with the reason and `bash0C7/picoruby-polyfill#<number>` in `unsupported.txt` |
+| The VM semantics or the compiler differs, and a gem or an app fails because of it | `corrections.rb` of `picoruby-core-gaps` |
+| A built-in gem's C code differs, or nothing is known to fail | An issue in picoruby-polyfill, filed with its file-gap-issue skill. A test here that it stops is skipped with the reason and `bash0C7/picoruby-polyfill#<number>` in `unsupported.txt` |
 
 ## Tracing a difference
 

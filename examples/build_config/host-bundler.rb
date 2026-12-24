@@ -5,6 +5,7 @@ MRuby.targets["host"].instance_eval do
   cc.defines << "MRB_USE_ALL_SYMBOLS"
   cc.defines << "MRB_CALL_LEVEL_MAX=10000"
   cc.defines << "MRB_USE_C_STACK_CHECK"
+  cc.defines << "MRB_REGEXP_STACK_LIMIT=1000000"
   cc.defines << %(MBEDTLS_USER_CONFIG_FILE='"#{mrbgems}/picoruby-openssl-ssl/include/tls_user_config.h"')
   %w[
     picoruby-logger
@@ -15,7 +16,6 @@ MRuby.targets["host"].instance_eval do
     picoruby-net-websocket
     picoruby-net-mqtt
     picoruby-bin-picoirb
-    picoruby-prism
     picoruby-regexp-ext
     picoruby-string-grapheme
     picoruby-rubygems

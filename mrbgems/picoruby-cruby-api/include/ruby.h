@@ -1,6 +1,7 @@
 #ifndef PICORUBY_CRUBY_API_RUBY_H
 #define PICORUBY_CRUBY_API_RUBY_H
 
+#include <alloca.h>
 #include <ctype.h>
 #include <limits.h>
 #include <stdarg.h>
@@ -64,6 +65,7 @@ typedef struct cruby_api_encoding rb_encoding;
 #define RB_TEST(value) RTEST(value)
 #define FIXNUM_P(value) (((value) & 1) != 0)
 
+#define T_NONE 0x00
 #define T_OBJECT 0x01
 #define T_CLASS 0x02
 #define T_MODULE 0x03
@@ -125,6 +127,10 @@ typedef struct cruby_api_encoding rb_encoding;
 #define rb_eRangeError (cruby_api_class("RangeError"))
 #define rb_eIndexError (cruby_api_class("IndexError"))
 #define rb_eNotImpError (cruby_api_class("NotImplementedError"))
+#define rb_eLoadError (cruby_api_class("LoadError"))
+#define rb_eNoMethodError (cruby_api_class("NoMethodError"))
+#define rb_eFatal (cruby_api_class("Exception"))
+#define rb_cModule (cruby_api_class("Module"))
 #define rb_eNoMemError (cruby_api_class("NoMemoryError"))
 
 VALUE cruby_api_object_class(void);
@@ -173,12 +179,14 @@ const char *rb_id2name(ID id);
 #define NUM2INT(value) cruby_api_int(value)
 #define FIX2INT(value) cruby_api_int(value)
 #define NUM2LONG(value) ((long)cruby_api_long(value))
+#define FIX2ULONG(value) ((unsigned long)FIX2LONG(value))
 #define FIX2LONG(value) ((long)cruby_api_long(value))
 #define RB_NUM2LONG(value) NUM2LONG(value)
 #define RB_FIX2LONG(value) FIX2LONG(value)
 #define rb_float_new(number) DBL2NUM(number)
 VALUE DBL2NUM(double number);
 double NUM2DBL(VALUE value);
+#define rb_num2dbl(value) NUM2DBL(value)
 #define RFLOAT_VALUE(value) NUM2DBL(value)
 VALUE rb_Integer(VALUE value);
 #define FIXNUM_MAX (INTPTR_MAX >> 1)
@@ -312,6 +320,8 @@ char *ruby_strdup(const char *text);
 #define xcalloc ruby_xcalloc
 #define xrealloc ruby_xrealloc
 #define xfree ruby_xfree
+#define ALLOC(c_type) ((c_type *)ruby_xmalloc(sizeof(c_type)))
+#define ALLOCA_N(c_type, count) ((c_type *)alloca(sizeof(c_type) * (count)))
 #define ALLOC_N(c_type, count) ((c_type *)ruby_xcalloc(count, sizeof(c_type)))
 #define REALLOC_N(variable, c_type, count) ((variable) = (c_type *)ruby_xrealloc(variable, sizeof(c_type) * (size_t)(count)))
 #define MEMZERO(pointer, c_type, count) memset(pointer, 0, sizeof(c_type) * (count))
@@ -337,6 +347,9 @@ VALUE rb_class_new_instance_kw(int argc, const VALUE *argv, VALUE klass, int key
 const char *rb_obj_classname(VALUE object);
 void rb_obj_call_init(VALUE object, int argc, const VALUE *argv);
 VALUE rb_obj_is_kind_of(VALUE object, VALUE klass);
+VALUE rb_obj_is_instance_of(VALUE object, VALUE klass);
+VALUE rb_obj_dup(VALUE object);
+void rb_define_attr(VALUE klass, const char *name, int read, int write);
 VALUE rb_obj_as_string(VALUE object);
 int rb_respond_to(VALUE object, ID name);
 VALUE rb_iv_set(VALUE object, const char *name, VALUE value);
@@ -412,6 +425,7 @@ VALUE rb_proc_call_with_block(VALUE proc, int argc, const VALUE *argv, VALUE blo
 #define rb_ary_freeze(array) rb_str_freeze(array)
 void rb_check_frozen(VALUE object);
 VALUE rb_str_dup(VALUE string);
+VALUE rb_str_to_str(VALUE object);
 VALUE rb_str_plus(VALUE left, VALUE right);
 VALUE rb_str_subseq(VALUE string, long begin, long length);
 VALUE rb_str_format(int argc, const VALUE *argv, VALUE format);
@@ -463,6 +477,7 @@ VALUE rb_str_conv_enc(VALUE string, rb_encoding *from, rb_encoding *to);
 VALUE rb_enc_interned_str(const char *bytes, long length, rb_encoding *encoding);
 
 VALUE rb_ary_new(void);
+VALUE rb_ary_dup(VALUE array);
 VALUE rb_ary_new_capa(long capacity);
 #define rb_ary_new2 rb_ary_new_capa
 #define rb_ary_tmp_new rb_ary_new_capa
@@ -510,8 +525,12 @@ VALUE rb_exc_new_str(VALUE klass, VALUE message);
 VALUE rb_errinfo(void);
 void rb_set_errinfo(VALUE exception);
 VALUE rb_protect(VALUE (*body)(VALUE), VALUE argument, int *state);
+VALUE rb_rescue2(VALUE (*body)(VALUE), VALUE body_argument, VALUE (*rescue)(VALUE, VALUE), VALUE rescue_argument, ...);
+VALUE rb_thread_create(VALUE (*function)(void *), void *argument);
+int ruby_native_thread_p(void);
 VALUE rb_rescue(VALUE (*body)(VALUE), VALUE body_argument, VALUE (*rescue)(VALUE, VALUE), VALUE rescue_argument);
 VALUE rb_ensure(VALUE (*body)(VALUE), VALUE body_argument, VALUE (*cleanup)(VALUE), VALUE cleanup_argument);
+typedef void rb_unblock_function_t(void *);
 void *rb_thread_call_without_gvl(void *(*function)(void *), void *argument, void (*unblock)(void *), void *unblock_argument);
 void *rb_thread_call_with_gvl(void *(*function)(void *), void *argument);
 

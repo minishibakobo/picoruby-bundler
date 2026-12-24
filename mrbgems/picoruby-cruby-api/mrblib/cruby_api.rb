@@ -1,4 +1,6 @@
 module CRubyApi
+  def self.ended_thread = Thread.new {}
+
   def self.new_with_keywords(klass, options)
     klass.new(**options)
   end

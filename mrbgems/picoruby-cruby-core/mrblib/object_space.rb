@@ -18,3 +18,9 @@ module ObjectSpace
 
   module_function :garbage_collect, :_id2ref
 end
+
+CRubyFeatures.register("objspace.so") do
+  %i[_dump _dump_all _dump_shapes].each do |name|
+    ObjectSpace.define_singleton_method(name) { |*| raise NotImplementedError, "ObjectSpace.#{name.to_s.delete_prefix("_")} is not implemented on PicoRuby" }
+  end
+end

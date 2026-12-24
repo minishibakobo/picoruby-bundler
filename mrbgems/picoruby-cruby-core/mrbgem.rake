@@ -9,7 +9,7 @@ MRuby::Gem::Specification.new('picoruby-cruby-core') do |spec|
   %w[picoruby-encoding-ext picoruby-env picoruby-require picoruby-random picoruby-time picoruby-zlib].each { |name| spec.add_dependency name }
 
   spec.rbfiles = %w[
-    implicit_conversion ruby_constants module conversion encoding_names encoding exceptions
+    features implicit_conversion ruby_constants module conversion encoding_names encoding exceptions
     errno stringio raise backtrace exit object_space set_core
     enumerable enumerator time_aliases messages numeric random unicode_normalize
     env grapheme_break regexp copy zlib_inflate method_owner

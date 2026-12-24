@@ -2,14 +2,73 @@
 #include <mruby/array.h>
 #include <mruby/class.h>
 #include <mruby/presym.h>
+#include <mruby/hash.h>
+#include <mruby/irep.h>
 #include <mruby/proc.h>
+#include <mruby/string.h>
+#include "../include/core_gaps.h"
 
-static mrb_value
-to_array(mrb_state *mrb, mrb_value object)
+mrb_value
+core_gaps_to_ary(mrb_state *mrb, mrb_value object)
 {
-  if (mrb_array_p(object) || mrb_immediate_p(object) || mrb_string_p(object) || !mrb_respond_to(mrb, object, MRB_SYM(to_ary))) return object;
+  if (mrb_array_p(object) || mrb_immediate_p(object) || mrb_string_p(object) || mrb_hash_p(object) || !mrb_respond_to(mrb, object, MRB_SYM(to_ary))) return object;
   mrb_value array = mrb_funcall_argv(mrb, object, MRB_SYM(to_ary), 0, NULL);
   return mrb_nil_p(array) ? object : mrb_ensure_array_type(mrb, array);
+}
+
+mrb_value
+core_gaps_to_hash(mrb_state *mrb, mrb_value object)
+{
+  if (mrb_hash_p(object) || !mrb_respond_to(mrb, object, MRB_SYM(to_hash))) return object;
+  return mrb_funcall_argv(mrb, object, MRB_SYM(to_hash), 0, NULL);
+}
+
+mrb_value
+core_gaps_passed_keywords(mrb_state *mrb, mrb_value *arguments)
+{
+  mrb_int length = RARRAY_LEN(*arguments);
+  mrb_value last = length > 0 ? RARRAY_PTR(*arguments)[length - 1] : mrb_nil_value();
+  if (!mrb_hash_p(last) || !(mrb_hash_ptr(last)->flags & HASH_IS_KEYWORDS)) return mrb_nil_value();
+  *arguments = mrb_ary_new_from_values(mrb, length - 1, RARRAY_PTR(*arguments));
+  return mrb_hash_dup(mrb, last);
+}
+
+mrb_bool
+core_gaps_rescue_p(mrb_state *mrb, mrb_value exception, struct RClass *matcher)
+{
+  struct RClass *owner = mrb_class(mrb, mrb_obj_value(matcher));
+  mrb_method_search_vm(mrb, &owner, MRB_OPSYM(eqq));
+  if (owner == mrb->module_class) return mrb_obj_is_kind_of(mrb, exception, matcher);
+  return mrb_test(mrb_funcall_argv(mrb, mrb_obj_value(matcher), MRB_OPSYM(eqq), 1, &exception));
+}
+
+mrb_bool
+core_gaps_str_equal_p(mrb_state *mrb, mrb_value string, mrb_value object)
+{
+  if (mrb_string_p(object) || mrb_immediate_p(object) || !mrb_respond_to(mrb, object, MRB_SYM(to_str))) return mrb_str_equal(mrb, string, object);
+  return mrb_test(mrb_funcall_argv(mrb, object, MRB_OPSYM(eq), 1, &string));
+}
+
+mrb_int
+core_gaps_cmp(mrb_state *mrb, mrb_value number, mrb_value object)
+{
+  mrb_value result = mrb_funcall_argv(mrb, number, MRB_OPSYM(cmp), 1, &object);
+  return mrb_integer_p(result) ? mrb_integer(result) : -2;
+}
+
+mrb_bool
+core_gaps_missing_p(mrb_state *mrb, mrb_value object)
+{
+  struct RClass *owner = mrb_class(mrb, object);
+  mrb_method_search_vm(mrb, &owner, MRB_SYM(method_missing));
+  return owner != mrb_class_get(mrb, "BasicObject");
+}
+
+mrb_bool
+core_gaps_script_top_p(mrb_state *mrb)
+{
+  const mrb_callinfo *ci = mrb->c->ci;
+  return !(ci->proc->body.irep->flags & MRB_IREP_NO_FREE) && mrb_obj_eq(mrb, ci->stack[0], mrb_top_self(mrb));
 }
 
 static mrb_value
@@ -19,7 +78,7 @@ array_with_to_ary(mrb_state *mrb, mrb_value self, mrb_sym method)
   mrb_int count;
   mrb_get_args(mrb, "*", &arguments, &count);
   mrb_value converted = mrb_ary_new_from_values(mrb, count, arguments);
-  for (mrb_int i = 0; i < count; i++) mrb_ary_set(mrb, converted, i, to_array(mrb, RARRAY_PTR(converted)[i]));
+  for (mrb_int i = 0; i < count; i++) mrb_ary_set(mrb, converted, i, core_gaps_to_ary(mrb, RARRAY_PTR(converted)[i]));
   return mrb_funcall_argv(mrb, self, method, count, RARRAY_PTR(converted));
 }
 
@@ -49,7 +108,7 @@ array_concat(mrb_state *mrb, mrb_value self)
   mrb_int count;
   mrb_get_args(mrb, "*", &arguments, &count);
   mrb_value added = mrb_ary_new(mrb);
-  for (mrb_int i = 0; i < count; i++) mrb_ary_concat(mrb, added, mrb_ensure_array_type(mrb, to_array(mrb, arguments[i])));
+  for (mrb_int i = 0; i < count; i++) mrb_ary_concat(mrb, added, mrb_ensure_array_type(mrb, core_gaps_to_ary(mrb, arguments[i])));
   return mrb_funcall_argv(mrb, self, MRB_SYM(__concat_array), 1, &added);
 }
 
@@ -60,7 +119,7 @@ flatten_into(mrb_state *mrb, mrb_value result, mrb_value array, mrb_int depth)
   for (mrb_int i = 0; i < RARRAY_LEN(array); i++) {
     mrb_value element = RARRAY_PTR(array)[i];
     int arena = mrb_gc_arena_save(mrb);
-    mrb_value inner = depth == 0 ? element : to_array(mrb, element);
+    mrb_value inner = depth == 0 ? element : core_gaps_to_ary(mrb, element);
     if (depth != 0 && mrb_array_p(inner)) {
       if (!mrb_array_p(element)) converted = TRUE;
       if (flatten_into(mrb, result, inner, depth - 1)) converted = TRUE;
@@ -110,6 +169,77 @@ array_grep(mrb_state *mrb, mrb_value self)
   return found;
 }
 
+static mrb_func_t downcase_string, upcase_string;
+
+static mrb_value
+string_ascii_case(mrb_state *mrb, mrb_value self, mrb_func_t convert, char first, char last)
+{
+  mrb_sym option;
+  if (mrb_get_args(mrb, "|n", &option) == 0) return convert(mrb, self);
+  if (option != MRB_SYM(ascii)) mrb_raisef(mrb, E_ARGUMENT_ERROR, "invalid option: %n", option);
+  mrb_value converted = mrb_str_dup(mrb, self);
+  mrb_str_modify(mrb, mrb_str_ptr(converted));
+  char *bytes = RSTRING_PTR(converted);
+  for (mrb_int i = 0; i < RSTRING_LEN(converted); i++) if (bytes[i] >= first && bytes[i] <= last) bytes[i] ^= 0x20;
+  return converted;
+}
+
+static mrb_value
+string_downcase(mrb_state *mrb, mrb_value self)
+{
+  return string_ascii_case(mrb, self, downcase_string, 'A', 'Z');
+}
+
+static mrb_value
+string_upcase(mrb_state *mrb, mrb_value self)
+{
+  return string_ascii_case(mrb, self, upcase_string, 'a', 'z');
+}
+
+static mrb_func_t
+replace_function(mrb_state *mrb, struct RClass *owner, mrb_sym name, mrb_func_t function, mrb_aspec aspec)
+{
+  mrb_method_t method = mrb_method_search_vm(mrb, &owner, name);
+  mrb_func_t original = MRB_METHOD_CFUNC(method);
+  mrb_define_method_id(mrb, owner, name, function, aspec);
+  return original;
+}
+
+static mrb_value
+module_ruby2_keywords(mrb_state *mrb, mrb_value self)
+{
+  const mrb_value *names;
+  mrb_int count;
+  mrb_get_args(mrb, "*", &names, &count);
+  for (mrb_int i = 0; i < count; i++) {
+    struct RClass *owner = mrb_class_ptr(self);
+    mrb_method_t method = mrb_method_search_vm(mrb, &owner, mrb_obj_to_sym(mrb, names[i]));
+    if (MRB_METHOD_UNDEF_P(method)) mrb_raisef(mrb, E_NAME_ERROR, "undefined method '%v' for %v", names[i], self);
+    if (MRB_METHOD_CFUNC_P(method)) continue;
+    mrb_irep *irep = (mrb_irep*)MRB_METHOD_PROC(method)->body.irep;
+    if (!(irep->flags & MRB_IREP_NO_FREE)) irep->flags |= IREP_MARKS_KEYWORDS;
+  }
+  return mrb_nil_value();
+}
+
+static mrb_value
+hash_ruby2_keywords_hash(mrb_state *mrb, mrb_value self)
+{
+  mrb_value hash;
+  mrb_get_args(mrb, "H", &hash);
+  hash = mrb_hash_dup(mrb, hash);
+  mrb_hash_ptr(hash)->flags |= HASH_IS_KEYWORDS;
+  return hash;
+}
+
+static mrb_value
+hash_ruby2_keywords_hash_p(mrb_state *mrb, mrb_value self)
+{
+  mrb_value hash;
+  mrb_get_args(mrb, "H", &hash);
+  return mrb_bool_value((mrb_hash_ptr(hash)->flags & HASH_IS_KEYWORDS) != 0);
+}
+
 void
 mrb_picoruby_core_gaps_gem_init(mrb_state *mrb)
 {
@@ -125,6 +255,11 @@ mrb_picoruby_core_gaps_gem_init(mrb_state *mrb)
   mrb_define_alias_id(mrb, array, MRB_SYM_B(__flatten_array), MRB_SYM_B(flatten));
   mrb_define_method_id(mrb, array, MRB_SYM_B(flatten), array_flatten_bang, MRB_ARGS_OPT(1));
   mrb_define_method_id(mrb, array, MRB_SYM(grep), array_grep, MRB_ARGS_REQ(1) | MRB_ARGS_BLOCK());
+  downcase_string = replace_function(mrb, mrb->string_class, MRB_SYM(downcase), string_downcase, MRB_ARGS_OPT(1));
+  upcase_string = replace_function(mrb, mrb->string_class, MRB_SYM(upcase), string_upcase, MRB_ARGS_OPT(1));
+  mrb_define_private_method_id(mrb, mrb->module_class, MRB_SYM(ruby2_keywords), module_ruby2_keywords, MRB_ARGS_ANY());
+  mrb_define_class_method_id(mrb, mrb->hash_class, MRB_SYM(ruby2_keywords_hash), hash_ruby2_keywords_hash, MRB_ARGS_REQ(1));
+  mrb_define_class_method_id(mrb, mrb->hash_class, MRB_SYM_Q(ruby2_keywords_hash), hash_ruby2_keywords_hash_p, MRB_ARGS_REQ(1));
 }
 
 void

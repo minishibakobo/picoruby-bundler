@@ -113,14 +113,21 @@ module Rackup
         env = read_request(client, host, port)
         return unless env
         connections[client] = true
+        hijacked = false
+        env["rack.hijack?"] = true
+        env["rack.hijack"] = -> do
+          hijacked = true
+          env["rack.hijack_io"] = client
+        end
         reply = Queue.new
         requests << [env, reply]
-        client.write(reply.pop)
+        written = reply.pop
+        client.write(written) unless hijacked
       rescue SystemCallError, IOError => e
         $stderr.puts "#{e.class}: #{e.message}"
       ensure
         connections.delete(client)
-        client.close unless client.closed?
+        client.close unless hijacked || client.closed?
       end
 
       def self.finish(requests, connections, app)

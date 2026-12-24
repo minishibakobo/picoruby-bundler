@@ -96,7 +96,7 @@ module CRubyCoreProcess
     fds = [0, 1, 2]
     children = []
     options.each do |key, value|
-      next if key == :chdir || key == :pgroup
+      next if key == :chdir || key == :pgroup || key == :unsetenv_others
       raise ArgumentError, "unsupported spawn option: #{key.inspect}" if key.is_a?(Symbol) && ![:in, :out, :err].include?(key)
       (Array === key ? key : [key]).each do |one|
         stream = stream_index(one)
@@ -128,6 +128,7 @@ module CRubyCoreProcess
     elsif String === program
       check(program)
     end
+    env = ENV.keys.to_h { [it, nil] }.merge(env) if options[:unsetenv_others]
     directory = options[:chdir]
     raise Errno::ENOENT, directory.to_s if directory && !File.directory?(directory)
     group = pgroup(options[:pgroup])
@@ -233,11 +234,13 @@ module Process
 
     alias __fork_without_tick __fork
 
-    def __fork
+    def _fork
       pid = __fork_without_tick
       PosixNative.resume_tick if pid == 0
       pid
     end
+
+    def __fork = _fork
 
     def spawn(*args) = CRubyCoreProcess.spawn(*args)
 

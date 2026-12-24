@@ -13,10 +13,9 @@ Add these lines after the `source` line of your app's `Gemfile`, then run `bundl
 
 ```ruby
 plugin "bundler-picoruby", git: "https://github.com/bash0C7/picoruby-bundler"
-gem "picoruby-polyfill", git: "https://github.com/bash0C7/picoruby-polyfill"
 ```
 
-[picoruby-polyfill](https://github.com/bash0C7/picoruby-polyfill) provides replacements for parts of CRuby's standard library and C extensions on PicoRuby. It needs a PicoRuby built with the build config of the same revision of this repository.
+The mrbgems of this repository make PicoRuby's core classes and standard library behave as CRuby's and give gems their C extensions. Build PicoRuby again after an update of the plugin.
 
 ## Building PicoRuby
 
@@ -65,7 +64,7 @@ Rails cleans HTML and makes its development error pages with [nokogiri](https://
 
 If something does not run, `bundle picoruby doctor` tells you whether everything needed to run on PicoRuby is in place.
 
-Gems with C extensions run only when PicoRuby or picoruby-polyfill has a replacement for them.
+Gems with C extensions run only when PicoRuby is built with the extension: bcrypt, date, ffi, fiddle, herb, json, nokogiri, oga, psych, racc, ruby-ll, sqlite3 and syslog.
 
 What still differs from CRuby is listed under [Known limitations](https://github.com/bash0C7/picoruby-polyfill#known-limitations) in the README of picoruby-polyfill.
 

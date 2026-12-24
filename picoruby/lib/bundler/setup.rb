@@ -45,7 +45,7 @@ module Bundler
   end
 
   def self.__picoruby_replaced?(feature)
-    PicorubyBundler.const_defined?(:EXTENSIONS) && PicorubyBundler::EXTENSIONS.include?(feature) || $LOADED_FEATURES.include?(feature) || !extern(feature).nil? || PicorubyBundler::LIBS.any? { File.file?(File.join(it, "#{feature}.rb")) || File.file?(File.join(it, "#{feature}.so.rb")) }
+    (defined?(CRubyFeatures) && CRubyFeatures.find(feature)) || $LOADED_FEATURES.include?(feature) || !extern(feature).nil? || PicorubyBundler::LIBS.any? { File.file?(File.join(it, "#{feature}.rb")) || File.file?(File.join(it, "#{feature}.so.rb")) }
   end
 end
 

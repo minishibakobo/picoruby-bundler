@@ -4,4 +4,5 @@ MRuby::GemBox.new do |conf|
   conf.gem gemdir: "picoruby-posix-native"
   conf.gem gemdir: "picoruby-openssl-ssl"
   conf.gem gemdir: "picoruby-fiddle-native"
+  conf.gem gemdir: "picoruby-ffi-native"
 end

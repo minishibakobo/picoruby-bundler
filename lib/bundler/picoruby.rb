@@ -171,7 +171,7 @@ module Bundler
       end
 
       polyfills = Bundler.definition.specs.select { it.metadata["picoruby_load_path"] }.map(&:full_name)
-      checks << [!polyfills.empty?, "gems with picoruby_load_path: #{polyfills.empty? ? "none (add picoruby-polyfill to the Gemfile)" : polyfills.join(", ")}"]
+      checks << [true, "gems with picoruby_load_path: #{polyfills.empty? ? "none" : polyfills.join(", ")}"]
 
       lock = Bundler.default_lockfile.to_s
       gemfile = Bundler.default_gemfile.to_s
