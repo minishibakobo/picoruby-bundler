@@ -10,12 +10,6 @@ class String
   alias __capitalize_unicode capitalize
   alias __swapcase_unicode swapcase
 
-  def concat(*strings)
-    strings = strings.map { it.equal?(self) ? dup : it } if strings.size > 1
-    strings.each { self << it }
-    self
-  end
-
   def capitalize(*options)
     return __capitalize_unicode if options.empty?
     self[0, 1].upcase(*options) << (self[1..] || "").downcase(*options)

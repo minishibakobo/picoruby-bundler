@@ -197,8 +197,7 @@ string_append(mrb_state *mrb, mrb_value self)
   mrb_value object = mrb_get_arg1(mrb);
   if (mrb_string_p(object) || mrb_integer_p(object)) return append_string(mrb, self);
   if (mrb_nil_p(object) || !mrb_respond_to(mrb, object, MRB_SYM(to_str))) mrb_raisef(mrb, E_TYPE_ERROR, "no implicit conversion of %s into String", mrb_nil_p(object) ? "nil" : mrb_obj_classname(mrb, object));
-  mrb_value text = mrb_funcall_argv(mrb, object, MRB_SYM(to_str), 0, NULL);
-  return mrb_funcall_argv(mrb, self, MRB_OPSYM(lshift), 1, &text);
+  return mrb_str_cat_str(mrb, self, mrb_ensure_string_type(mrb, mrb_funcall_argv(mrb, object, MRB_SYM(to_str), 0, NULL)));
 }
 
 mrb_func_t
