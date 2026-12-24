@@ -10,6 +10,7 @@
 
 #define core_gaps_numeric_p(object) (mrb_integer_p(object) || mrb_float_p(object) || mrb_bigint_p(object))
 
+extern void (*core_gaps_idle_wait)(mrb_state *mrb, int milliseconds);
 mrb_value core_gaps_to_ary(mrb_state *mrb, mrb_value object);
 mrb_value core_gaps_to_hash(mrb_state *mrb, mrb_value object);
 mrb_value core_gaps_passed_keywords(mrb_state *mrb, mrb_value *arguments);

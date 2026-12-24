@@ -1,4 +1,5 @@
 require "digest"
+require "etc"
 require "fileutils"
 require "json"
 require "open3"
@@ -11,7 +12,12 @@ module Bundler
     BIN = File.expand_path("../../picoruby/bin", __dir__)
     COMMANDS = File.expand_path("picoruby", __dir__)
     BUILD_CONFIG = File.expand_path("../../examples/build_config/host-bundler.rb", __dir__)
-    GEMBOXES = Dir[File.expand_path("../../mrbgems/*.gembox", __dir__)].sort.freeze
+    BUILDS = {
+      "release" => { config: BUILD_CONFIG, directory: "build" },
+      "profile" => { config: File.expand_path("../../examples/build_config/host-bundler-profile.rb", __dir__), directory: "build-profile" },
+      "clean" => { config: BUILD_CONFIG, directory: "build-clean" }
+    }.freeze
+    BUILD_RULES = Dir[File.expand_path("../../{examples/build_config/*.rb,mrbgems/*.gembox,mrbgems/*/*.{rake,rb}}", __dir__)].sort.freeze
     PICORUBY_REPOSITORY = "https://github.com/picoruby/picoruby.git".freeze
     PICORUBY_REVISION = "9ac66c5331ae190e65ebe9051c4c80fd7b3fc84a".freeze
     PICORUBY_SUBMODULES = %w[mrbgems/picoruby-mruby/lib/mruby mrbgems/mruby-compiler mrbgems/mruby-bin-mrbc mrbgems/picoruby-machine/lib/estalloc].freeze
@@ -26,7 +32,7 @@ module Bundler
     BUNDLE_FILES = %w[bundle.literals rubygems.literals].freeze
     USAGE = <<~TEXT.freeze
       usage: bundle picoruby exec <script|command> [args]
-             bundle picoruby build
+             bundle picoruby build [--profile]
              bundle picoruby polyfills
              bundle picoruby doctor
     TEXT
@@ -45,14 +51,15 @@ module Bundler
 
     def self.source_dir = File.join(dir, "src")
 
-    def self.built_binary(source) = File.join(source, "build", "host", "bin", "picoruby")
+    def self.built_binary(source, kind = "release") = File.join(source, BUILDS.fetch(kind)[:directory], "host", "bin", "picoruby")
 
     def self.binary
       built = built_binary(source_dir)
       Bundler.which(ENV["PICORUBY"] || (File.executable?(built) ? built : "picoruby"))
     end
 
-    def self.build(source)
+    def self.build(source, kind = "release")
+      config, directory = BUILDS.fetch(kind).values_at(:config, :directory)
       unless File.directory?(File.join(source, ".git"))
         FileUtils.mkdir_p(File.dirname(source))
         return false unless system("git", "clone", "--quiet", "--filter=blob:none", "--no-checkout", PICORUBY_REPOSITORY, source)
@@ -60,23 +67,31 @@ module Bundler
       unless system("git", "-C", source, "cat-file", "-e", "#{PICORUBY_REVISION}^{commit}", err: File::NULL)
         return false unless system("git", "-C", source, "fetch", "--quiet", "origin")
       end
-      discard_objects_of_another_config(source)
+      discard_objects_of_other_rules(File.join(source, directory))
       system("git", "-C", source, "checkout", "--quiet", PICORUBY_REVISION) &&
         system("git", "-C", source, "submodule", "update", "--init", "--recursive", "--depth", "1", "--", *PICORUBY_SUBMODULES) &&
-        Bundler.with_unbundled_env { system(RbConfig.ruby, "-S", "rake", "-C", source, "MRUBY_CONFIG=#{BUILD_CONFIG}") }
+        Bundler.with_unbundled_env { system(build_environment(source, directory), RbConfig.ruby, "-S", "rake", "-m", "-j", Etc.nprocessors.to_s, "-C", source, "MRUBY_CONFIG=#{config}") }
     end
 
-    def self.discard_objects_of_another_config(source)
-      record = File.join(source, "build", "build_config.sha256")
-      digest = ::Digest::SHA256.hexdigest([BUILD_CONFIG, *GEMBOXES].map { |file| File.binread(file) }.join)
+    def self.build_environment(source, directory)
+      environment = { "MRUBY_BUILD_DIR" => File.join(File.expand_path(source), directory) }
+      return environment if Bundler.which("ccache").nil? || ENV["CC"].to_s.include?("ccache")
+      environment.merge("CC" => "ccache #{ENV["CC"] || "gcc"}", "CCACHE_BASEDIR" => File.expand_path(source), "CCACHE_NOHASHDIR" => "1")
+    end
+
+    def self.discard_objects_of_other_rules(directory)
+      record = File.join(directory, "build_rules.sha256")
+      digest = ::Digest::SHA256.hexdigest([PICORUBY_REVISION, *BUILD_RULES.map { |file| File.binread(file) }].join("\0"))
       return if File.file?(record) && File.read(record) == digest
-      FileUtils.rm_rf(File.dirname(record))
+      FileUtils.rm_rf(directory)
       write_file(record, digest)
     end
 
-    def self.build_command
-      return fail_with("picoruby: build of PicoRuby #{PICORUBY_REVISION} failed", 1) unless build(source_dir)
-      puts built_binary(source_dir)
+    def self.build_command(args)
+      kind = args == ["--profile"] ? "profile" : "release"
+      return fail_with(USAGE, 1) unless args.empty? || kind == "profile"
+      return fail_with("picoruby: build of PicoRuby #{PICORUBY_REVISION} failed", 1) unless build(source_dir, kind)
+      puts built_binary(source_dir, kind)
       0
     end
 
@@ -85,7 +100,7 @@ module Bundler
       status =
         case subcommand
         when "exec" then exec_script(rest)
-        when "build" then build_command
+        when "build" then build_command(rest)
         when "polyfills" then polyfills
         when "doctor" then doctor
         when "--help" then puts(USAGE) || 0

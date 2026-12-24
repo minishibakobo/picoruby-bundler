@@ -12,6 +12,19 @@ end
 
 task picoruby: PICORUBY_BINARY
 
+task "picoruby:profile" do
+  Bundler::Picoruby.build(PICORUBY_SOURCE, "profile") or abort("picoruby: the profile build failed")
+  puts Bundler::Picoruby.built_binary(PICORUBY_SOURCE, "profile")
+end
+
+task "picoruby:verify" => :picoruby do
+  FileUtils.rm_rf(File.join(PICORUBY_SOURCE, "build-clean"))
+  Bundler::Picoruby.build(PICORUBY_SOURCE, "clean") or abort("picoruby: the clean build failed")
+  same = FileUtils.compare_file(PICORUBY_BINARY, Bundler::Picoruby.built_binary(PICORUBY_SOURCE, "clean"))
+  same or abort("picoruby: #{PICORUBY_BINARY} differs from a clean build")
+  puts "PASS verify: the binary is that of a clean build"
+end
+
 task "picoruby:clean" do
   Dir.glob(File.join(__dir__, "test/cache/picoruby/*")).each do |dir|
     FileUtils.rm_rf(dir) unless dir == PICORUBY_SOURCE

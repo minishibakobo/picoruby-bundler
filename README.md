@@ -25,7 +25,7 @@ Run this in your app on CRuby:
 bundle picoruby build
 ```
 
-It clones PicoRuby (https://github.com/picoruby/picoruby) at the revision picoruby-bundler is tested with into `.bundle/picoruby/src` of your app, builds it with [examples/build_config/host-bundler.rb](examples/build_config/host-bundler.rb), and prints the path of the binary. Running it again builds only what changed. If OpenSSL is not on the compiler's default search path, run it with `CFLAGS=-I<openssl>/include LDFLAGS=-L<openssl>/lib`.
+It clones PicoRuby (https://github.com/picoruby/picoruby) at the revision picoruby-bundler is tested with into `.bundle/picoruby/src` of your app, builds it with [examples/build_config/host-bundler.rb](examples/build_config/host-bundler.rb), and prints the path of the binary. Running it again builds only what changed. With [ccache](https://ccache.dev) installed, a build from the start takes about half a minute after the first one, also in another app. If OpenSSL is not on the compiler's default search path, run it with `CFLAGS=-I<openssl>/include LDFLAGS=-L<openssl>/lib`.
 
 ### Using a PicoRuby of your own
 

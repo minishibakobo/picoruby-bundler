@@ -5,6 +5,16 @@ CORE_GAPS_CORRECTIONS = {
   class: {
     '  dc->super = sc->super;' => '  if (!(sc->flags & MRB_FL_CLASS_IS_PREPENDED)) dc->super = sc->super;'
   },
+  variable: {
+    "static iv_tbl*\ngiv_store(" => "static int procs_with_ivars;\n\nstatic iv_tbl*\ngiv_store(",
+    '  if (key->tt == MRB_TT_PROC) mrb->gc.giv_proc = TRUE;' => <<~C.chomp,
+        if (key->tt == MRB_TT_PROC) {
+          mrb->gc.giv_proc = TRUE;
+          procs_with_ivars++;
+        }
+    C
+    '  if (obj->tt != MRB_TT_PROC) obj->flags &= ~MRB_FL_HAS_GIV;' => "  if (obj->tt != MRB_TT_PROC) obj->flags &= ~MRB_FL_HAS_GIV;\n  else if (--procs_with_ivars == 0) mrb->gc.giv_proc = FALSE;"
+  },
   numeric: {
     "  mrb_value v;\n\n  if (mrb_fixnum_p(obj1) || mrb_float_p(obj1)) {" => "  mrb_value v;\n\n  if (core_gaps_numeric_p(obj1) && !core_gaps_numeric_p(obj2)) return core_gaps_cmp(mrb, obj1, obj2);\n  if (mrb_fixnum_p(obj1) || mrb_float_p(obj1)) {"
   },
@@ -14,12 +24,26 @@ CORE_GAPS_CORRECTIONS = {
   string: {
     'return mrb_bool_value(mrb_str_equal(mrb, str1, str2));' => 'return mrb_bool_value(core_gaps_str_equal_p(mrb, str1, str2));'
   },
+  task_hal: {
+    '  usleep(MRB_TICK_UNIT * 1000);' => "  if (core_gaps_idle_wait) core_gaps_idle_wait(mrb, MRB_TICK_UNIT);\n  else usleep(MRB_TICK_UNIT * 1000);"
+  },
   codegen: {
     'if (limit == 0) limit = GEN_LIT_ARY_MAX;' => "int literal = limit == 0;\n  if (literal) limit = GEN_LIT_ARY_MAX;",
     'if (nint(t) == PM_KEYWORD_HASH_NODE) break;' => 'if (nint(t) == PM_KEYWORD_HASH_NODE && !literal) break;',
     'MRC_SYM_2(nil_p)' => 'MRC_SYM_2(errinfo)'
   },
   vm: {
+    "    for (const mrb_callinfo *ci = c->ci; ci > c->cibase; ci--) {\n      if (ci->cci > 0) return TRUE;\n    }" => <<~C.chomp,
+          static ptrdiff_t boundary;
+          ptrdiff_t top = c->ci - c->cibase;
+          if (boundary > 0 && boundary <= top && c->cibase[boundary].cci > 0) return TRUE;
+          for (ptrdiff_t i = 1; i <= top; i++) {
+            if (c->cibase[i].cci > 0) {
+              boundary = i;
+              return TRUE;
+            }
+          }
+    C
     "    kdict = regs[mrb_ci_kidx(ci)];\n  }\n  if (!kd) {" => <<~C.chomp,
           kdict = regs[mrb_ci_kidx(ci)];
         }

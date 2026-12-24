@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/resource.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/types.h>
@@ -527,9 +528,12 @@ limit_c_stack(mrb_state *mrb)
 #define limit_c_stack(mrb) ((void)0)
 #endif
 
+void posix_native_io_watch_init(mrb_state *mrb);
+
 void
 mrb_picoruby_posix_native_gem_init(mrb_state *mrb)
 {
+  posix_native_io_watch_init(mrb);
   limit_c_stack(mrb);
   static int atfork_registered = 0;
   if (!atfork_registered) {
@@ -563,6 +567,7 @@ mrb_picoruby_posix_native_gem_init(mrb_state *mrb)
   mrb_define_const(mrb, module, "OPEN_FLAGS", open_flags(mrb));
   mrb_define_const(mrb, module, "F_GETFL", mrb_fixnum_value(F_GETFL));
   mrb_define_const(mrb, module, "F_SETFL", mrb_fixnum_value(F_SETFL));
+  mrb_define_const(mrb, module, "SOMAXCONN", mrb_fixnum_value(SOMAXCONN));
 #ifdef SEEK_DATA
   mrb_define_const(mrb, module, "SEEK_DATA", mrb_fixnum_value(SEEK_DATA));
 #endif

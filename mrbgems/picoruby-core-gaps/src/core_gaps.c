@@ -8,6 +8,8 @@
 #include <mruby/string.h>
 #include "../include/core_gaps.h"
 
+void (*core_gaps_idle_wait)(mrb_state *mrb, int milliseconds);
+
 mrb_value
 core_gaps_to_ary(mrb_state *mrb, mrb_value object)
 {

@@ -56,6 +56,6 @@ Edit only this repository and picoruby-polyfill (https://github.com/bash0C7/pico
 
 ## Before a commit
 
-- Run the whole suite with `rake test`. The only SKIPs allowed are those with a reason in `unsupported.txt`.
+- Run the whole suite with `rake test`, and `rake picoruby:verify` after a change of `mrbgems`, the build config or the build. The only SKIPs allowed are those with a reason in `unsupported.txt`.
 - Write no comments in code. Put the reasons in the commit message body. Pass the changed Ruby files to `ruby tools/check_no_comments.rb <file>...` and confirm `0 comments`.
 - Write development tools in Ruby. Read code structure with Prism.

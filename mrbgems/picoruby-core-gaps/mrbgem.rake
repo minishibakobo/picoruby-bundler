@@ -5,6 +5,7 @@ MRuby::Gem::Specification.new('picoruby-core-gaps') do |spec|
   spec.author  = 'bash0C7'
   spec.add_dependency 'mruby-array-ext'
   spec.add_dependency 'mruby-pack'
+  spec.add_dependency 'mruby-task'
   spec.add_dependency 'picoruby-ruby2_keywords'
   spec.add_dependency 'mruby-compiler'
   spec.add_dependency 'mruby-encoding-transcode'
@@ -14,8 +15,11 @@ MRuby::Gem::Specification.new('picoruby-core-gaps') do |spec|
   compiler = build.gems['mruby-compiler']
   cc.include_paths << "#{mruby}/src" << "#{compiler.dir}/src"
   CORE_GAPS_CORRECTIONS.each do |name, corrections|
-    sources, objects, list, compile =
-      if name == :codegen
+    sources, objects, list, compile, *includes =
+      if name == :task_hal
+        task = build.gems['mruby-task']
+        ["#{task.dir}/ports/posix", "#{task.build_dir}/ports/posix", task.objs, build.cc, "#{task.dir}/include"]
+      elsif name == :codegen
         ["#{compiler.dir}/src", "#{compiler.build_dir}/src", compiler.objs, compiler.cc]
       else
         ["#{mruby}/src", "#{build.build_dir}/mrbgems/picoruby-mruby/lib/mruby/src", build.libmruby_objs, build.cc]
@@ -33,8 +37,8 @@ MRuby::Gem::Specification.new('picoruby-core-gaps') do |spec|
       File.write(corrected, name == :codegen ? text : %(#include "#{dir}/include/core_gaps.h"\n#{text}))
     end
     replacement = objfile("#{build_dir}/corrected/#{name}")
-    file replacement => [corrected, "#{dir}/include/core_gaps.h"] do |task|
-      compile.run(task.name, corrected, [], [sources])
+    file replacement => [corrected, "#{dir}/include/core_gaps.h", MRuby::Build.mruby_config_path] do |task|
+      compile.run(task.name, corrected, [], [sources, *includes])
     end
     list << replacement
   end
