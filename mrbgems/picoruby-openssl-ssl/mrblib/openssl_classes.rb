@@ -1,5 +1,8 @@
 module OpenSSL
   VERSION = "4.1.0"
+  OPENSSL_VERSION = "OpenSSL 3.0.0 (Mbed TLS)"
+  OPENSSL_LIBRARY_VERSION = OPENSSL_VERSION
+  OPENSSL_VERSION_NUMBER = 0x30000000
 
   def self.define_errors(owner, *names) = names.each { owner.const_set(it, Class.new(OpenSSLError)) }
 

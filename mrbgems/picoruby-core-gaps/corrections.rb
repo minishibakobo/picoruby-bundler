@@ -79,5 +79,36 @@ CORE_GAPS_CORRECTIONS = {
     "      ci->cci = CINFO_NONE;\n\n      if (MRB_METHOD_PROC_P(m)) {\n        const struct RProc *p = MRB_METHOD_PROC(m);\n        /* handle alias */" => "    visible:\n      ci->cci = CINFO_NONE;\n\n      if (MRB_METHOD_PROC_P(m)) {\n        const struct RProc *p = MRB_METHOD_PROC(m);\n        /* handle alias */",
     "  if (MRB_METHOD_UNDEF_P(m)) {\n    /* call `method_missing` in this frame" => "  if (MRB_METHOD_UNDEF_P(m)) {\n  missing:\n    /* call `method_missing` in this frame",
     "    vis_err:;\n      if (n == 15) {" => "    vis_err:;\n      if (core_gaps_missing_p(mrb, self)) goto missing;\n      if (n == 15) {"
+  },
+  re_compile: {
+    '#include "re_internal.h"' => <<~C.chomp,
+      #include "re_internal.h"
+      enum { RE_CAPTURES_OF_A_PATTERN = RE_MAX_CAPTURES };
+      #undef RE_MAX_CAPTURES
+      #define RE_MAX_CAPTURES 32
+    C
+    'if (c->num_captures >= RE_MAX_CAPTURES) {' => 'if (c->num_captures >= RE_CAPTURES_OF_A_PATTERN) {',
+    "stays one a group field can hold. */\n      if (n > RE_MAX_CAPTURES) n = RE_MAX_CAPTURES;" => "stays one a group field can hold. */\n      if (n > RE_CAPTURES_OF_A_PATTERN) n = RE_CAPTURES_OF_A_PATTERN;",
+    "        }\n        if (n > RE_MAX_CAPTURES) n = RE_MAX_CAPTURES;" => "        }\n        if (n > RE_CAPTURES_OF_A_PATTERN) n = RE_CAPTURES_OF_A_PATTERN;",
+    'if (set) *set |= (uint32_t)1 << g;' => <<~C.chomp,
+      if (set && g >= RE_MAX_CAPTURES) compile_error(c, "too many capture groups are specified");
+              if (set) *set |= (uint32_t)1 << g;
+    C
+    '"other\0control\0format\0privateuse\0surrogate\0unassigned\0";' => <<~'C'.chomp,
+      "other\0control\0format\0privateuse\0surrogate\0unassigned\0"
+        "idstart\0xidstart\0idcontinue\0xidcontinue\0";
+    C
+    'static const uint32_t prop_gc_long_masks[40] = {' => 'static const uint32_t prop_gc_long_masks[44] = {',
+    '(uint32_t)1 << 28, (uint32_t)1 << 29, /* C, Cc..Cn */' => <<~C.chomp,
+      (uint32_t)1 << 28, (uint32_t)1 << 29, /* C, Cc..Cn */
+        0x0000021Fu, 0x0000021Fu, 0x00000B7Fu, 0x00000B7Fu,
+    C
+    'if (c.has_call) resolve_calls(&c);' => <<~C.chomp
+      if (c.has_call && c.num_captures > RE_MAX_CAPTURES) compile_error(&c, "too many capture groups are specified");
+        if (c.has_call) resolve_calls(&c);
+    C
+  },
+  re_internal: {
+    '#define RE_MAX_CAPTURES 32' => '#define RE_MAX_CAPTURES 255'
   }
 }

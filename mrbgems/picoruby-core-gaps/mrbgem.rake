@@ -10,34 +10,47 @@ MRuby::Gem::Specification.new('picoruby-core-gaps') do |spec|
   spec.add_dependency 'picoruby-machine'
   spec.add_dependency 'picoruby-sandbox'
   spec.add_dependency 'mruby-compiler'
+  spec.add_dependency 'mruby-regexp'
+  spec.add_dependency 'mruby-string-ext'
   spec.add_dependency 'mruby-encoding-transcode'
   spec.summary = "What CRuby's core does and mruby's does not, in places that Ruby code cannot reach: **nil, to_ary in the operators of Array, $~ in the block of grep, ruby2_keywords, String#encode for UTF-16 and UTF-32, and a nil? that a class defines in the condition of if"
 
   mruby = "#{MRUBY_ROOT}/mrbgems/picoruby-mruby/lib/mruby"
   compiler = build.gems['mruby-compiler']
-  cc.include_paths << "#{MRUBY_ROOT}/mrbgems" << "#{mruby}/src" << "#{compiler.dir}/src" << "#{build.gems['mruby-task'].dir}/include"
-  CORE_GAPS_CORRECTIONS.each do |name, corrections|
-    sources, objects, list, compile =
-      if name == :codegen
-        ["#{compiler.dir}/src", "#{compiler.build_dir}/src", compiler.objs, compiler.cc]
+  regexp = build.gems['mruby-regexp']
+  regexp_header = "#{build_dir}/corrected/include/re_internal.h"
+  regexp_sources = Dir.children("#{regexp.dir}/src").filter_map { File.basename(it, '.c').to_sym if it.end_with?('.c') }
+
+  correct = lambda do |name, original, corrected, first_line = nil|
+    text = File.read(original)
+    CORE_GAPS_CORRECTIONS.fetch(name, {}).each do |line, correction|
+      abort "picoruby-core-gaps: #{original} does not have this once: #{line}" unless text.scan(line).size == 1
+      text.sub!(line) { correction }
+    end
+    FileUtils.mkdir_p(File.dirname(corrected))
+    File.write(corrected, "#{first_line}#{text}")
+  end
+
+  file(regexp_header => ["#{regexp.dir}/include/re_internal.h", "#{dir}/corrections.rb"]) { correct.call(:re_internal, it.source, regexp_header) }
+
+  cc.include_paths << "#{MRUBY_ROOT}/mrbgems" << "#{mruby}/src" << "#{compiler.dir}/src" << "#{build.gems['mruby-task'].dir}/include" << "#{regexp.dir}/src"
+
+  (CORE_GAPS_CORRECTIONS.keys - [:re_internal] | regexp_sources).each do |name|
+    owner = regexp_sources.include?(name) ? regexp : { codegen: compiler }[name]
+    sources, objects, list =
+      if owner
+        ["#{owner.dir}/src", "#{owner.build_dir}/src", owner.objs]
       else
-        ["#{mruby}/src", "#{build.build_dir}/mrbgems/picoruby-mruby/lib/mruby/src", build.libmruby_objs, build.cc]
+        ["#{mruby}/src", "#{build.build_dir}/mrbgems/picoruby-mruby/lib/mruby/src", build.libmruby_objs]
       end
+    header = { regexp => regexp_header, nil => "#{dir}/include/core_gaps.h" }[owner]
     replaced = objfile("#{objects}/#{name}")
     list.delete(replaced) or abort "picoruby-core-gaps: #{replaced} is not in the build"
     corrected = "#{build_dir}/corrected/#{name}.c"
-    file corrected => ["#{sources}/#{name}.c", "#{dir}/corrections.rb"] do |task|
-      text = File.read(task.source)
-      corrections.each do |original, correction|
-        abort "picoruby-core-gaps: #{task.source} does not have this once: #{original}" unless text.scan(original).size == 1
-        text.sub!(original) { correction }
-      end
-      FileUtils.mkdir_p(File.dirname(corrected))
-      File.write(corrected, name == :codegen ? text : %(#include "#{dir}/include/core_gaps.h"\n#{text}))
-    end
+    file(corrected => ["#{sources}/#{name}.c", "#{dir}/corrections.rb", *header]) { correct.call(name, it.source, corrected, header && %(#include "#{header}"\n)) }
     replacement = objfile("#{build_dir}/corrected/#{name}")
-    file replacement => [corrected, "#{dir}/include/core_gaps.h", MRuby::Build.mruby_config_path] do |task|
-      compile.run(task.name, corrected, [], [sources])
+    file replacement => [corrected, *header, MRuby::Build.mruby_config_path] do |task|
+      (owner || build).cc.run(task.name, corrected, [], [sources])
     end
     list << replacement
   end

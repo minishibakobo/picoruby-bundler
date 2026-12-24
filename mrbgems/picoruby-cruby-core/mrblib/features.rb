@@ -43,7 +43,8 @@ module Kernel
     file = location && location.path
     raise LoadError, "cannot infer basepath" if file.nil? || file == "(eval)" || file == "(unknown)"
     file = File.realpath(file) if File.exist?(file)
-    require(File.expand_path(path, File.dirname(file)))
+    file = File.expand_path(path, File.dirname(file))
+    CRubyFeatures.require(file) { __require_feature(file) }
   end
 
   module_function :require, :require_relative

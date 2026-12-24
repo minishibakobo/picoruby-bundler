@@ -189,6 +189,18 @@ string_upcase(mrb_state *mrb, mrb_value self)
   return string_ascii_case(mrb, self, upcase_string, 'a', 'z');
 }
 
+static mrb_func_t append_string;
+
+static mrb_value
+string_append(mrb_state *mrb, mrb_value self)
+{
+  mrb_value object = mrb_get_arg1(mrb);
+  if (mrb_string_p(object) || mrb_integer_p(object)) return append_string(mrb, self);
+  if (mrb_nil_p(object) || !mrb_respond_to(mrb, object, MRB_SYM(to_str))) mrb_raisef(mrb, E_TYPE_ERROR, "no implicit conversion of %s into String", mrb_nil_p(object) ? "nil" : mrb_obj_classname(mrb, object));
+  mrb_value text = mrb_funcall_argv(mrb, object, MRB_SYM(to_str), 0, NULL);
+  return mrb_funcall_argv(mrb, self, MRB_OPSYM(lshift), 1, &text);
+}
+
 mrb_func_t
 core_gaps_replace_function(mrb_state *mrb, struct RClass *owner, mrb_sym name, mrb_func_t function, mrb_aspec aspec)
 {
@@ -273,6 +285,7 @@ mrb_picoruby_core_gaps_gem_init(mrb_state *mrb)
   mrb_define_method_id(mrb, array, MRB_SYM(grep), array_grep, MRB_ARGS_REQ(1) | MRB_ARGS_BLOCK());
   downcase_string = core_gaps_replace_function(mrb, mrb->string_class, MRB_SYM(downcase), string_downcase, MRB_ARGS_OPT(1));
   upcase_string = core_gaps_replace_function(mrb, mrb->string_class, MRB_SYM(upcase), string_upcase, MRB_ARGS_OPT(1));
+  append_string = core_gaps_replace_function(mrb, mrb->string_class, MRB_OPSYM(lshift), string_append, MRB_ARGS_REQ(1));
   core_gaps_script_visibility_init(mrb);
   mrb_define_private_method_id(mrb, mrb->module_class, MRB_SYM(initialize_copy), module_initialize_copy, MRB_ARGS_REQ(1));
   mrb_define_private_method_id(mrb, mrb->module_class, MRB_SYM(ruby2_keywords), module_ruby2_keywords, MRB_ARGS_ANY());

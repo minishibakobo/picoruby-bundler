@@ -11,7 +11,13 @@ class Random
 
   def bytes(length) = __bytes_engine(length).b
 
-  def rand(*limit) = Float === limit[0] ? __rand_engine * limit[0] : __rand_engine(*limit)
+  def rand(*limit)
+    case limit[0]
+    when Float then __rand_engine * limit[0]
+    when Range then Random.__in_range(limit[0]) { __rand_engine(*it) }
+    else __rand_engine(*limit)
+    end
+  end
 
   class << self
     alias __rand_engine rand
@@ -24,7 +30,24 @@ class Random
 
     def bytes(length) = urandom(length)
 
-    def rand(*limit) = Float === limit[0] ? __rand_engine * limit[0] : __rand_engine(*limit)
+    def rand(*limit)
+      case limit[0]
+      when Float then __rand_engine * limit[0]
+      when Range then __in_range(limit[0]) { __rand_engine(*it) }
+      else __rand_engine(*limit)
+      end
+    end
+
+    def __in_range(range)
+      first = range.begin
+      return yield([range]) if first.nil? || range.end.nil? || Numeric === first
+      width = range.end - first
+      return first + yield([]) * width if Float === width
+      width = width.to_int
+      width -= 1 if range.exclude_end?
+      raise ArgumentError, "invalid argument - #{range}" if width < 0
+      first + yield([width + 1])
+    end
 
     def new_seed = urandom(16).unpack("Q2").then { |low, high| high << 64 | low }
 
@@ -40,9 +63,13 @@ class Random
 end
 
 module Kernel
+  alias __rand_number rand
+
+  def rand(*limit) = Range === limit[0] ? Random.rand(*limit) : __rand_number(*limit)
+
   def srand(...) = Random.srand(...)
 
-  module_function :srand
+  module_function :rand, :srand
 end
 
 class Array

@@ -6,10 +6,46 @@ class Float
   def to_int = to_i
 end
 
+class String
+  alias __capitalize_unicode capitalize
+  alias __swapcase_unicode swapcase
+
+  def concat(*strings)
+    strings = strings.map { it.equal?(self) ? dup : it } if strings.size > 1
+    strings.each { self << it }
+    self
+  end
+
+  def capitalize(*options)
+    return __capitalize_unicode if options.empty?
+    self[0, 1].upcase(*options) << (self[1..] || "").downcase(*options)
+  end
+
+  def swapcase(*options)
+    return __swapcase_unicode if options.empty?
+    raise ArgumentError, "invalid option" unless options == [:ascii]
+    tr("a-zA-Z", "A-Za-z")
+  end
+end
+
 class Hash
   alias __merge_bang_without_to_hash merge!
   alias __merge_without_to_hash merge
   alias __replace_without_to_hash replace
+
+  def each
+    return to_enum(:each) { size } unless block_given?
+    names = keys
+    contents = values
+    count = names.size
+    i = 0
+    while i < count
+      yield [names[i], contents[i]]
+      i += 1
+    end
+    self
+  end
+  alias each_pair each
 
   def merge!(*others, &block)
     return self if others.empty?
