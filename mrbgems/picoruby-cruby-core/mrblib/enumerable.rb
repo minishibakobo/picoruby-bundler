@@ -109,8 +109,12 @@ module Enumerable
   alias __hash_of_elements hash
 end
 
-[Array, Hash, Range, Struct].each do |klass|
+[Array, Hash, Struct].each do |klass|
   klass.send(:alias_method, :hash, :__hash_of_elements)
+end
+
+class Range
+  def hash = [self.begin, self.end, exclude_end?].hash
 end
 
 class Hash

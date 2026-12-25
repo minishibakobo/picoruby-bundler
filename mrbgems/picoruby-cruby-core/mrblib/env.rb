@@ -1,5 +1,22 @@
 class << ENV
+  alias __store_engine []=
+
+  def []=(name, value)
+    name = __own(name, "name")
+    value = __own(value, "value") unless value.nil?
+    raise Errno::EINVAL, "setenv(#{name})" if name.empty? || name.include?("=")
+    __store_engine(name, value)
+  end
+
   alias store []=
+
+  def __own(string, role)
+    string = CRubyCoreConvert.string(string)
+    raise ArgumentError, "bad environment variable #{role}: contains null byte" if string.include?("\0")
+    (string + "").freeze
+  end
+  private :__own
+
   alias __fetch_engine fetch
   alias __delete_engine delete
 
@@ -17,7 +34,7 @@ class << ENV
   end
 
   def delete(name)
-    return __delete_engine(name) if key?(name)
+    return __delete_engine(__own(name, "name")) if key?(name)
     yield name if block_given?
   end
 

@@ -67,3 +67,9 @@ module Kernel
 end
 
 CRubyFeatures.register("time") { CRubyFeatures.file("time")&.then { load(it) } }
+
+def $LOAD_PATH.resolve_feature_path(feature)
+  path = __send__(:__require_find, feature)
+  return [:rb, path] if path
+  [:so, feature] if CRubyFeatures.find(feature) || CRubyFeatures.find("#{feature}.so")
+end

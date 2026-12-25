@@ -27,16 +27,29 @@ bundle picoruby build
 
 It clones PicoRuby (https://github.com/picoruby/picoruby) at the revision picoruby-bundler is tested with into `.bundle/picoruby/src` of your app, builds it with [examples/build_config/host-bundler.rb](examples/build_config/host-bundler.rb), and prints the path of the binary. Running it again builds only what changed. With [ccache](https://ccache.dev) installed, a build from the start takes about half a minute after the first one, also in another app. If OpenSSL is not on the compiler's default search path, run it with `CFLAGS=-I<openssl>/include LDFLAGS=-L<openssl>/lib`.
 
-### One PicoRuby for several apps, with rbenv
-
-ruby-build takes the build config from `MRUBY_CONFIG`, so rbenv can install a PicoRuby with the mrbgems of this repository, where `<picoruby-bundler>` is a checkout of it. This needs a ruby-build that has `picoruby-4.1.0`, and CRuby as the current Ruby. It builds on one core and takes much longer than `bundle picoruby build`.
+### A Ruby of PicoRuby
 
 ```
-MRUBY_CONFIG=<picoruby-bundler>/examples/build_config/host-bundler.rb rbenv install picoruby-4.1.0
-export PICORUBY="$(rbenv prefix picoruby-4.1.0)/bin/picoruby"
+bundle picoruby install <directory>
 ```
 
-Keep CRuby as the Ruby of the app: `bundle` and `gem` run on it, and a program on PicoRuby reads the Ruby files of its standard library and gems. A PicoRuby installed without `MRUBY_CONFIG` lacks the mrbgems that `bundle picoruby exec` needs.
+This builds PicoRuby and puts a whole Ruby into `<directory>`: `ruby`, `gem` and `bundle` in `bin`, and the Ruby files of the standard library, RubyGems and Bundler of the CRuby it runs on. RubyGems and Bundler are those of CRuby, unchanged. From then on an app needs no CRuby:
+
+```
+export PATH="<directory>/bin:$PATH"
+bundle install
+bin/rails server
+```
+
+rbenv takes it as a version when `<directory>` is one of its own, and switches to it by `.ruby-version` like to any other:
+
+```
+bundle picoruby install "$(rbenv root)/versions/picoruby-4.1.0-gems"
+rbenv local picoruby-4.1.0-gems
+```
+
+Its gems are apart from those of CRuby. It compiles no C extension: a gem whose extension is built into PicoRuby runs with that, and `gem install` warns of another. After an update of the plugin run the command again. It replaces the files it made and keeps the installed gems. Building PicoRuby still takes CRuby.
+
 
 ### Using a PicoRuby of your own
 
@@ -97,7 +110,7 @@ To create a new Rails app, run `rails new <app> -m <picoruby-bundler>/examples/r
 
 | Name | Meaning |
 | --- | --- |
-| `PICORUBY` | Path of the PicoRuby binary to use. Defaults to the binary `bundle picoruby build` made, then to `picoruby` on `PATH` |
+| `PICORUBY` | Path of the PicoRuby binary to use, also the one that `bundle picoruby install` copies. Defaults to the binary `bundle picoruby build` made, then to `picoruby` on `PATH` |
 | `PICORUBY_HEAP_SIZE` | PicoRuby's heap size in KB. Defaults to `131072`. A PicoRuby on the libc allocator, as `bundle picoruby build` makes it, ignores it |
 
 ## License

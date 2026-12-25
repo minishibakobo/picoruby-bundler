@@ -195,6 +195,10 @@ A subclass of `Module` gets a `new` that calls `Module#initialize` first, also w
 
 `coverage.rb` is a `Coverage` that measures nothing and says so on stderr. Many gems require simplecov at the start of their tests, which then run.
 
+`bundle picoruby install` is `lib/bundler/picoruby/install.rb`. It copies the Ruby files of the running CRuby, without its shared libraries, and moves the paths of its `RbConfig` to the directory. `lib/picoruby` in the directory has what is PicoRuby's own: `ruby.rb`, `boot.rb` and `rubygems/defaults/mruby.rb`, the file RubyGems loads for an engine of that name. It marks an extension as built instead of compiling it, turns the documentation off, whose generator needs a C extension, and gives the prism gem the Ruby files that fit the parser in PicoRuby. The `rubygems.rb` of `picoruby/lib`, which reads the gems from files written at `bundle install`, is for `bundle picoruby exec` only. `boot.rb` is loaded by `ruby.rb` and not with `-r`: the main thread of mruby is that of the first file which asks for it, and a program whose main thread has ended does not exit while another waits.
+
+`env.rb` hands `ENV` a copy of what it is given. The C code of `picoruby-env` reads up to a null byte, which a part of a longer String does not have at its end.
+
 `zlib.rb` makes the built-in `Zlib::Inflate#inflate` yield its output to a block, which Net::HTTP reads compressed responses with, and gives `Zlib::GzipReader` the `external_encoding:` with which RubyGems opens a gem.
 
 `picoruby-thread-inside-c` lets a thread wait inside a block that a C function calls, as Bundler waits for its workers in the block of a `Hash.new`. mruby raises a `ThreadError` there, since a thread has no C stack of its own to be left with. `Thread.__run_others` takes the waiting thread out of the queue of the scheduler and runs one slice of another on top of it, until what it waits for is there. A thread that waits below another cannot go on before that one has finished, so when nothing else can wake the upper one it gets a `ThreadError`. `require.rb` keeps the files being loaded with the thread that loads each. Another thread that requires one waits for it, but for a file that waits for its own.
@@ -306,6 +310,7 @@ With `PICORUBY` unset, each task first runs `rake picoruby`, which builds PicoRu
 | --- | --- |
 | `rake test:stdlib` | Runs each test in `test/stdlib` on CRuby and PicoRuby, and checks that both exit 0, print no `NG` line and the same standard output, and that every name in `<name>_methods.txt` is checked |
 | `rake test:frameworks` | Runs the minitest, test-unit and rspec samples in `test/frameworks` on CRuby and PicoRuby, and checks that the result of each test, the summary line and the exit status match |
+| `rake test:prefix` | Runs `bundle picoruby install` into a temporary directory and `ruby`, `gem` and `bundle` of it, with a `PATH` whose CRuby fails when it is started. It needs the network |
 | `rake test:sinatra` | Starts the Sinatra app in `test/sinatra` on CRuby and on PicoRuby, runs `sinatra_probe.rb` against each, and checks that the two outputs match after the normalization described under "Sinatra" |
 
 Each task runs `bundle install` on its `Gemfile` first. Before running `test/stdlib/run.rb`, `test/frameworks/run.rb` or `test/sinatra/run.rb` directly, run `BUNDLE_GEMFILE=<Gemfile> bundle install` with `test/stdlib/bundler_require_fixtures/Gemfile`, `test/frameworks/Gemfile` or `test/sinatra/Gemfile`. Each test in `test/stdlib` is stopped after `RUN_TIMEOUT` seconds (default 120). To run some of them, list their names.

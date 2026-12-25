@@ -5,6 +5,6 @@ Gem::Specification.new do |spec|
   spec.authors = ["bash0C7"]
   spec.license = "MIT"
   spec.required_ruby_version = ">= 3.4"
-  spec.files = ["plugins.rb", "LICENSE", "LICENSE.rubygems"] + Dir["lib/**/*.rb", "picoruby/lib/**/*.rb", "picoruby/bin/*.rb", "examples/build_config/*.rb", "mrbgems/**/*"]
+  spec.files = ["plugins.rb", "LICENSE", "LICENSE.rubygems"] + Dir["lib/**/*.rb", "picoruby/lib/**/*.rb", "picoruby/bin/*.rb", "picoruby/prefix/**/*.rb", "examples/build_config/*.rb", "mrbgems/**/*"]
   spec.require_paths = ["lib"]
 end

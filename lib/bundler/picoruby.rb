@@ -37,6 +37,7 @@ module Bundler
     USAGE = <<~TEXT.freeze
       usage: bundle picoruby exec <script|command> [args]
              bundle picoruby build [--profile]
+             bundle picoruby install <directory>
              bundle picoruby polyfills
              bundle picoruby doctor
     TEXT
@@ -99,12 +100,20 @@ module Bundler
       0
     end
 
+    def self.install(args)
+      return fail_with(USAGE, 1) unless args.size == 1
+      return fail_with("picoruby: build of PicoRuby #{PICORUBY_REVISION} failed", 1) unless ENV["PICORUBY"] || build(source_dir)
+      require_relative "picoruby/install"
+      Install.run(args.first, binary)
+    end
+
     def self.run(args)
       subcommand, *rest = args
       status =
         case subcommand
         when "exec" then exec_script(rest)
         when "build" then build_command(rest)
+        when "install" then install(rest)
         when "polyfills" then polyfills
         when "doctor" then doctor
         when "--help" then puts(USAGE) || 0
@@ -251,7 +260,7 @@ module Bundler
       unpack_prism(dir)
       write_file(File.join(dir, "rbconfig.literals"), rbconfig_literals(dir))
       write_file(File.join(dir, "rubygems.literals"), rubygems_literals([]))
-      write_file(File.join(dir, "bin", "ruby"), ruby_command_source(dir), 0o755)
+      write_file(File.join(dir, "bin", "ruby"), ruby_command_source(["-r", File.join(dir, "boot.rb"), File.join(BIN, "ruby.rb")], binary_lookup_source(dir)), 0o755)
       write_file(File.join(dir, "bin", "bundle"), bundle_command_source(dir), 0o755)
       write_file(File.join(dir, "boot.literals"), literals(
         "HOME" => dir,
@@ -304,14 +313,23 @@ module Bundler
       SH
     end
 
-    def self.ruby_command_source(dir)
-      boot = File.join(dir, "boot.rb")
-      command = File.join(BIN, "ruby.rb")
+    def self.binary_lookup_source(dir)
+      <<~SH.chomp
+        picoruby=${PICORUBY:-}
+        if [ -z "$picoruby" ]; then
+          picoruby=#{Shellwords.escape(built_binary(File.join(dir, "src")))}
+          [ -x "$picoruby" ] || picoruby=picoruby
+        fi
+      SH
+    end
+
+    def self.ruby_command_source(arguments, lookup)
       <<~SH
         #!/bin/sh
         PICORUBY_RUBY_INCLUDES=
         PICORUBY_RUBY_FEATURES=
         PICORUBY_RUBY_VERBOSE=
+        PICORUBY_RUBY_SEARCH=
         unset PICORUBY_RUBY_SCRIPT
         n=$#
         while [ "$n" -gt 0 ]; do
@@ -326,20 +344,18 @@ module Bundler
             -w|-W|-W2) PICORUBY_RUBY_VERBOSE=true; shift; n=$((n - 1)) ;;
             -W1) PICORUBY_RUBY_VERBOSE=false; shift; n=$((n - 1)) ;;
             -W0) PICORUBY_RUBY_VERBOSE=nil; shift; n=$((n - 1)) ;;
+            -S) PICORUBY_RUBY_SEARCH=true; shift; n=$((n - 1)) ;;
+            -v|--version) PICORUBY_RUBY_SCRIPT='puts RUBY_DESCRIPTION'; shift; n=$((n - 1)) ;;
             -) break ;;
             -*) echo "ruby: invalid option $1  (-h will show valid options) (RuntimeError)" >&2; exit 1 ;;
             *) break ;;
           esac
         done
         [ -z "${PICORUBY_RUBY_SCRIPT+x}" ] || export PICORUBY_RUBY_SCRIPT
-        export PICORUBY_RUBY_INCLUDES PICORUBY_RUBY_FEATURES PICORUBY_RUBY_VERBOSE
+        export PICORUBY_RUBY_INCLUDES PICORUBY_RUBY_FEATURES PICORUBY_RUBY_VERBOSE PICORUBY_RUBY_SEARCH
         export PICORUBY_HEAP_SIZE="${PICORUBY_HEAP_SIZE:-#{DEFAULT_HEAP_SIZE}}"
-        picoruby=${PICORUBY:-}
-        if [ -z "$picoruby" ]; then
-          picoruby=#{Shellwords.escape(built_binary(File.join(dir, "src")))}
-          [ -x "$picoruby" ] || picoruby=picoruby
-        fi
-        exec "$picoruby" -r #{Shellwords.escape(boot)} #{Shellwords.escape(command)} "$@"
+        #{lookup}
+        exec "$picoruby" #{Shellwords.join(arguments)} "$@"
       SH
     end
 

@@ -708,7 +708,7 @@ module Marshal
           klass <= Time ? extra[name] = value : name == :E || name == :encoding ? encode(data, name, value) : data.instance_variable_set(name, value)
         end
       end
-      if klass <= Time && !klass.respond_to?(:_load, true)
+      if klass <= Time && klass.method(:_load).owner == Time.singleton_class
         object = time(klass, data, extra)
       else
         raise TypeError, "class #{klass} needs to have method '_load'" unless klass.respond_to?(:_load, true)
@@ -769,6 +769,9 @@ module Marshal
       part.b
     end
   end
+
+  Time.define_singleton_method(:_load) { |data| Loader.allocate.__send__(:time, self, data, {}) }
+  Time.singleton_class.__send__(:private, :_load)
 
   private_constant :Text, :Dumper, :Loader, :StreamLoader
 end

@@ -1,0 +1,82 @@
+module Bundler
+  module Picoruby
+    module Install
+      FILES = File.expand_path("../../../picoruby", __dir__)
+      COMMANDS_OF_RUBY = %w[bundle bundler gem].freeze
+
+      def self.run(prefix, binary)
+        prefix = File.expand_path(prefix)
+        unless replaceable?(prefix)
+          return Picoruby.fail_with("picoruby: #{prefix} exists and is not a directory that bundle picoruby install made", 1)
+        end
+        config = config_of(prefix)
+        copy_ruby_files(config)
+        home = File.join(prefix, "lib", "picoruby")
+        FileUtils.rm_rf(home)
+        copy_home(home, config)
+        copy_commands(prefix, home, binary)
+        puts prefix
+        0
+      end
+
+      def self.replaceable?(prefix)
+        !File.exist?(prefix) || File.directory?(prefix) && (Dir.empty?(prefix) || File.file?(File.join(prefix, "lib", "picoruby", "boot.rb")))
+      end
+
+      def self.config_of(prefix)
+        [RbConfig::CONFIG, RbConfig::MAKEFILE_CONFIG].map do |config|
+          moved = config.transform_values { it.is_a?(String) ? it.gsub(/#{Regexp.escape(RbConfig::TOPDIR)}(?=\/|\s|["']|\z)/) { prefix } : it }
+          moved.merge("prefix" => prefix, "bindir" => File.join(prefix, "bin"), "ruby_install_name" => "ruby", "RUBY_INSTALL_NAME" => "ruby", "EXEEXT" => "")
+        end
+      end
+
+      def self.copy_ruby_files(config)
+        from, to = RbConfig::CONFIG.fetch("rubylibdir"), config.first.fetch("rubylibdir")
+        FileUtils.rm_rf(to)
+        Dir.glob("**/*", File::FNM_DOTMATCH, base: from).each do |path|
+          next if path.start_with?("#{RbConfig::CONFIG.fetch("arch")}/") || !File.file?(File.join(from, path))
+          copy(File.join(from, path), File.join(to, path))
+        end
+        gems = File.join(config.first.fetch("rubylibprefix"), "gems", config.first.fetch("ruby_version"))
+        defaults = File.join(gems, "specifications", "default")
+        FileUtils.rm_rf(defaults)
+        Dir.glob(File.join(Gem.default_dir, "specifications", "default", "*.gemspec")).each do |specification|
+          copy(specification, File.join(defaults, File.basename(specification)))
+          name = File.basename(specification, ".gemspec")
+          Dir.glob("#{name}/**/*", base: File.join(Gem.default_dir, "gems")).each { copy(File.join(Gem.default_dir, "gems", it), File.join(gems, "gems", it)) if File.file?(File.join(Gem.default_dir, "gems", it)) }
+        end
+      end
+
+      def self.copy_home(home, config)
+        lib = File.join(home, "lib")
+        copy(File.join(FILES, "lib", "rbconfig.rb"), File.join(lib, "rbconfig.rb"))
+        [File.join(FILES, "prefix"), File.join(FILES, "lib")].each do |from|
+          Dir.glob("{rackup,rubygems/defaults}/**/*.rb", base: from).each { copy(File.join(from, it), File.join(lib, it)) }
+        end
+        copy(File.join(FILES, "prefix", "boot.rb"), File.join(home, "boot.rb"))
+        Picoruby.write_file(File.join(home, "ruby.rb"), "require #{File.join(home, "boot.rb").inspect}\n#{File.read(File.join(FILES, "bin", "ruby.rb"))}")
+        Picoruby.unpack_prism(home)
+        Picoruby.write_file(File.join(home, "rbconfig.literals"), Picoruby.literals(
+          "TOPDIR" => config.first.fetch("prefix"), "DESTDIR" => "", "CONFIG" => config.first, "MAKEFILE_CONFIG" => config.last
+        ))
+      end
+
+      def self.copy_commands(prefix, home, binary)
+        bin = File.join(prefix, "bin")
+        picoruby = File.join(bin, "picoruby")
+        copy(binary, picoruby, 0o755)
+        Picoruby.write_file(File.join(bin, "ruby"), Picoruby.ruby_command_source([File.join(home, "ruby.rb")], "picoruby=#{Shellwords.escape(picoruby)}"), 0o755)
+        COMMANDS_OF_RUBY.each do |name|
+          Picoruby.write_file(File.join(bin, name), command_source(name), 0o755)
+        end
+      end
+
+      def self.command_source(name)
+        return %(#!/usr/bin/env ruby\nrequire "rubygems"\nrequire "rubygems/gem_runner"\nGem::GemRunner.new.run(ARGV.clone)\n) if name == "gem"
+        %(#!/usr/bin/env ruby\nrequire "rubygems"\nload Gem.activate_bin_path("bundler", #{name.inspect}, ">= 0.a")\n)
+      end
+
+      def self.copy(from, to, mode = 0o644) = Picoruby.write_file(to, File.binread(from), mode)
+    end
+  end
+end

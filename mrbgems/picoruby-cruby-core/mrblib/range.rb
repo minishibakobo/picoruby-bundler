@@ -87,6 +87,17 @@ module RangeSearch
 end
 
 class Range
+  alias __minmax_of_elements minmax
+  alias __count_of_elements count
+
+  def minmax(&block) = block ? __minmax_of_elements(&block) : [min, max]
+
+  def count(*object, &block)
+    return __count_of_elements(*object, &block) if block || !object.empty?
+    return Float::INFINITY if self.begin.nil? || self.end.nil? || self.end == Float::INFINITY
+    Integer === self.begin && Integer === self.end ? size : __count_of_elements
+  end
+
   def bsearch(&block)
     return to_enum(:bsearch) unless block
     low, high = self.begin, self.end
