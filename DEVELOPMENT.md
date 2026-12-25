@@ -15,7 +15,7 @@ This repository is the Bundler plugin gem `bundler-picoruby`. The gem ships `plu
 | `picoruby/bin/bundle.rb` | PicoRuby | Yes | The script `Gem.bin_path("bundler", "bundle")` returns. Execs `.bundle/picoruby/bin/bundle` with its arguments |
 | `examples/build_config/host-bundler.rb` | PicoRuby build | Yes | The build config of `bundle picoruby build`. Loads PicoRuby's `build_config/default.rb`, defines `MRB_USE_ALL_SYMBOLS`, removes the gems named below under the regular expression engine, the socket library and the built-in libraries, raises the limit of the call depth, and adds the four gemboxes below |
 | `mrbgems/cruby-core.gembox` | PicoRuby build | Yes | The mrbgems for the language and core classes of CRuby, which need no operating system beyond a C library with `iconv`: `mruby-regexp`, `mruby-os-memsize`, `picoruby-time-native`, `picoruby-cruby-core`, `picoruby-strscan-mruby-regexp`, `picoruby-prism-native`, `picoruby-scale`, `picoruby-core-gaps`, `picoruby-encoding-iconv`, `picoruby-frame-native`, `picoruby-date-native`, `picoruby-json-native` and `picoruby-psych-native` |
-| `mrbgems/cruby-posix.gembox` | PicoRuby build | Yes | The mrbgems for CRuby's libraries on a POSIX system: `picoruby-mbedtls`, `mruby-socket`, `hal-task-poll`, `picoruby-posix-native`, `picoruby-openssl-ssl` and `picoruby-fiddle-native` |
+| `mrbgems/cruby-posix.gembox` | PicoRuby build | Yes | The mrbgems for CRuby's libraries on a POSIX system: `picoruby-mbedtls`, `mruby-socket`, `hal-task-poll`, `picoruby-thread-inside-c`, `picoruby-posix-native`, `picoruby-openssl-ssl` and `picoruby-fiddle-native` |
 | `mrbgems/rails.gembox` | PicoRuby build | Yes | The C extensions of the gems that Rails apps use: `picoruby-herb-native`, `picoruby-nokogiri-native`, `picoruby-racc-native`, `picoruby-bcrypt-native` and `picoruby-sqlite3-native` |
 | `mrbgems/gems.gembox` | PicoRuby build | Yes | The C extensions of other gems: `picoruby-ruby-ll-native`, `picoruby-oga-native`, `picoruby-syslog-native`, `picoruby-msgpack-native`, `picoruby-ox-native`, `picoruby-redcarpet-native` and `picoruby-redcloth-native` |
 | `mrbgems/picoruby-prism-native` | PicoRuby build | Yes | The mrbgem that defines `PrismNative`, `SyntaxError` with CRuby's message and `Ripper` |
@@ -23,6 +23,7 @@ This repository is the Bundler plugin gem `bundler-picoruby`. The gem ships `plu
 | `mrbgems/picoruby-ffi-native` | PicoRuby build | Yes | The mrbgem that builds the C extension of the ffi gem |
 | `mrbgems/picoruby-gem-engines` | PicoRuby build | Yes | The mrbgem that has gems which ask for `RUBY_ENGINE` or expect `Ractor` take the code that runs on PicoRuby: concurrent-ruby, nio4r, thread_safe and sidekiq |
 | `mrbgems/hal-task-poll` | PicoRuby build | Yes | The port of `mruby-task` whose scheduler waits for file descriptors, and `IOWatch`, by which `IO.select` names them |
+| `mrbgems/picoruby-thread-inside-c` | PicoRuby build | Yes | The mrbgem with which a thread waits for another inside a block that a C function calls, and `require` for a file that another thread is loading |
 | `mrbgems/picoruby-encoding-iconv` | PicoRuby build | Yes | The mrbgem that converts a `String` to and from the encodings of `iconv` |
 | `mrbgems/picoruby-posix-native` | PicoRuby build | Yes | The mrbgem that defines `PosixNative` |
 | `mrbgems/picoruby-scale` | PicoRuby build | Yes | The mrbgem that keeps `Class#subclasses`, the search of `require` and the GC fast in a program of the size of a Rails app |
@@ -194,7 +195,9 @@ A subclass of `Module` gets a `new` that calls `Module#initialize` first, also w
 
 `coverage.rb` is a `Coverage` that measures nothing and says so on stderr. Many gems require simplecov at the start of their tests, which then run.
 
-`zlib_inflate.rb` makes the built-in `Zlib::Inflate#inflate` yield its output to a block, which Net::HTTP reads compressed responses with.
+`zlib.rb` makes the built-in `Zlib::Inflate#inflate` yield its output to a block, which Net::HTTP reads compressed responses with, and gives `Zlib::GzipReader` the `external_encoding:` with which RubyGems opens a gem.
+
+`picoruby-thread-inside-c` lets a thread wait inside a block that a C function calls, as Bundler waits for its workers in the block of a `Hash.new`. mruby raises a `ThreadError` there, since a thread has no C stack of its own to be left with. `Thread.__run_others` takes the waiting thread out of the queue of the scheduler and runs one slice of another on top of it, until what it waits for is there. A thread that waits below another cannot go on before that one has finished, so when nothing else can wake the upper one it gets a `ThreadError`. `require.rb` keeps the files being loaded with the thread that loads each. Another thread that requires one waits for it, but for a file that waits for its own.
 
 `picoruby-core-gaps` closes differences of mruby's core that Ruby code cannot reach. `corrections.rb` lists, for each C file of mruby and `mruby-compiler`, the lines that decide the behavior and what takes their place. `mrbgem.rake` writes the corrected copy into the build directory, compiles it in place of the original and leaves the checkout as it is. It aborts when a line is not in the file exactly once, so an update of PicoRuby that changes the line is seen. An entry is for what mruby gives no way to change from an mrbgem, neither a method to define, a `hal-*` gem nor a define. It goes when mruby has the fix or such a way.
 

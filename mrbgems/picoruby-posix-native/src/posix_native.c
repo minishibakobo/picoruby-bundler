@@ -22,9 +22,11 @@
 
 #include <mruby.h>
 #include <mruby/array.h>
+#include <mruby/class.h>
 #include <mruby/data.h>
 #include <mruby/error.h>
 #include <mruby/hash.h>
+#include <mruby/internal.h>
 #include <mruby/io.h>
 #include <mruby/proc.h>
 #include <mruby/string.h>
@@ -274,6 +276,16 @@ posix_native_lchmod(mrb_state *mrb, mrb_value self)
   mrb_get_args(mrb, "zi", &path, &mode);
   if (fchmodat(AT_FDCWD, path, (mode_t)mode, AT_SYMLINK_NOFOLLOW) == -1) mrb_sys_fail(mrb, path);
   return mrb_fixnum_value(0);
+}
+
+static mrb_func_t expand_path;
+
+static mrb_value
+file_expand_path(mrb_state *mrb, mrb_value self)
+{
+  if (mrb_get_argc(mrb) != 2 || !mrb_nil_p(mrb_get_argv(mrb)[1])) return expand_path(mrb, self);
+  mrb_value path = mrb_get_argv(mrb)[0];
+  return mrb_funcall_argv(mrb, self, MRB_SYM(expand_path), 1, &path);
 }
 
 static mrb_value
@@ -583,6 +595,9 @@ mrb_picoruby_posix_native_gem_init(mrb_state *mrb)
   mrb_define_module_function(mrb, module, "mkfifo", posix_native_mkfifo, MRB_ARGS_REQ(2));
   mrb_define_module_function(mrb, module, "chown", posix_native_chown, MRB_ARGS_REQ(4));
   mrb_define_module_function(mrb, module, "lchmod", posix_native_lchmod, MRB_ARGS_REQ(2));
+  struct RClass *file = mrb_singleton_class_ptr(mrb, mrb_obj_value(mrb_class_get(mrb, "File")));
+  expand_path = MRB_METHOD_CFUNC(mrb_method_search_vm(mrb, &file, MRB_SYM(expand_path)));
+  mrb_define_class_method(mrb, mrb_class_get(mrb, "File"), "expand_path", file_expand_path, MRB_ARGS_ARG(1, 1));
   mrb_define_module_function(mrb, module, "utime", posix_native_utime, MRB_ARGS_REQ(5));
   mrb_define_module_function(mrb, module, "truncate", posix_native_truncate, MRB_ARGS_REQ(2));
   mrb_define_module_function(mrb, module, "spawn", posix_native_spawn, MRB_ARGS_REQ(5));

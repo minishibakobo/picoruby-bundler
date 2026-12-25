@@ -2,6 +2,22 @@ module OpenSSL
   module X509
     DEFAULT_CERT_FILES = %w[/etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/cert.pem]
 
+    V_OK = 0
+    V_ERR_CERT_HAS_EXPIRED = 10
+    V_ERR_CERT_NOT_YET_VALID = 9
+    V_ERR_CERT_REJECTED = 28
+    V_ERR_CERT_UNTRUSTED = 27
+    V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT = 18
+    V_ERR_INVALID_CA = 79
+    V_ERR_INVALID_PURPOSE = 26
+    V_ERR_SELF_SIGNED_CERT_IN_CHAIN = 19
+    V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY = 20
+    V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE = 21
+
+    StoreContext = Struct.new(:error, :error_string, :current_cert) do
+      def error_depth = 0
+    end
+
     class StoreError < OpenSSLError
     end
 
@@ -89,7 +105,7 @@ module OpenSSL
       SESSION_CACHE_CLIENT = 1
       SESSION_CACHE_NO_INTERNAL_STORE = 512
 
-      attr_accessor :ca_file, :ca_path, :cert_store, :verify_mode, :verify_hostname, :timeout, :session_cache_mode, :options
+      attr_accessor :ca_file, :ca_path, :cert_store, :verify_mode, :verify_hostname, :verify_callback, :timeout, :session_cache_mode, :options
       attr_reader :min_version, :max_version
 
       def initialize(_version = nil)
@@ -115,7 +131,7 @@ module OpenSSL
         __check_versions
       end
 
-      %w[cert key ciphers alpn_protocols extra_chain_cert client_cert_cb ssl_version verify_callback verify_depth].each do |name|
+      %w[cert key ciphers alpn_protocols extra_chain_cert client_cert_cb ssl_version verify_depth].each do |name|
         define_method("#{name}=") do |value|
           raise NotImplementedError, "OpenSSL::SSL::SSLContext##{name}= is not in picoruby-openssl-ssl" unless value.nil?
         end
@@ -312,11 +328,23 @@ module OpenSSL
 
       def connect_nonblock(exception: true)
         @native ||= TLSNative::Session.new(@io.fileno, @context.__roots, @hostname, @context.verify_hostname ? true : false)
-        result = __native(exception) { @native.handshake }
+        result = __native(exception) { __handshake }
         return result unless result == true
         @established = true
         self
       end
+
+      def __handshake
+        result = @native.handshake
+        return result unless result == true && @context.verify_callback && @context.__roots
+        return result if @context.verify_callback.call(true, X509::StoreContext.new(X509::V_OK, "ok", peer_cert))
+        raise TLSNative::Error, "certificate verify failed (the verify_callback refused the certificate)"
+      rescue TLSNative::Error => error
+        reason = error.message[/\Acertificate verify failed \((?!the verify_callback)(.*)\)\z/m, 1]
+        @context.verify_callback&.call(false, X509::StoreContext.new(X509::V_ERR_CERT_UNTRUSTED, reason, nil)) if reason
+        raise
+      end
+      private :__handshake
 
       def sysread(length, buffer = nil)
         bytes = __wait { __native(false) { __session.read(length) } }

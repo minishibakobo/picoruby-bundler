@@ -14,6 +14,6 @@ MRuby::Gem::Specification.new('picoruby-cruby-core') do |spec|
     features implicit_conversion ruby_constants module conversion encoding_names encoding exceptions
     errno stringio raise backtrace exit object_space set_core marshal coverage
     enumerable range hash enumerator gc messages numeric random unicode_normalize
-    env grapheme_break regexp copy zlib_inflate method_owner
+    env grapheme_break regexp copy zlib method_owner
   ].map { |name| "#{dir}/mrblib/#{name}.rb" }
 end

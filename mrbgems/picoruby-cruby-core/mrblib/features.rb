@@ -52,7 +52,18 @@ module Kernel
     CRubyFeatures.require(file) { __require_feature(file) }
   end
 
-  module_function :require, :require_relative
+  alias __load_file load
+
+  def load(path, wrap = false)
+    path = CRubyCoreConvert.string(path.respond_to?(:to_path) ? path.to_path : path)
+    return __load_file(path) unless wrap
+    file = path.start_with?("/", "./", "../") ? path : $LOAD_PATH.map { File.join(it, path) }.find { File.file?(it) } || path
+    raise LoadError, "cannot load such file -- #{path}" unless File.file?(file)
+    (Module === wrap ? wrap : Module.new).module_eval(File.read(file), file, 1)
+    true
+  end
+
+  module_function :require, :require_relative, :load
 end
 
 CRubyFeatures.register("time") { CRubyFeatures.file("time")&.then { load(it) } }

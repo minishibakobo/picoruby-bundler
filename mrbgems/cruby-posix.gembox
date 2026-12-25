@@ -2,6 +2,7 @@ MRuby::GemBox.new do |conf|
   conf.gem core: "picoruby-mbedtls"
   conf.gem gemdir: "#{MRUBY_ROOT}/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-socket"
   conf.gem gemdir: "hal-task-poll"
+  conf.gem gemdir: "picoruby-thread-inside-c"
   conf.gem gemdir: "picoruby-posix-native"
   conf.gem gemdir: "picoruby-openssl-ssl"
   conf.gem gemdir: "picoruby-fiddle-native"

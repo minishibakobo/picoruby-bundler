@@ -9,6 +9,12 @@ static struct pollfd *watched;
 static int watched_count, watched_capacity;
 static mrb_value watchers;
 
+int
+mrb_hal_task_watched_count(void)
+{
+  return watched_count;
+}
+
 static void
 wait_for_watched(mrb_state *mrb, useconds_t microseconds)
 {

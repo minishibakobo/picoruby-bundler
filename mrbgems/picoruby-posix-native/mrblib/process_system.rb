@@ -222,6 +222,12 @@ module Process
 
     def exec(*args)
       env = args.first.is_a?(Hash) ? args.shift : {}
+      args.pop if args.last.is_a?(Hash) && (args.last.keys - [:close_others]).empty?
+      if args.first.is_a?(Array)
+        program = args.shift.first
+        CRubyCoreProcess.check(program)
+        args = args.empty? ? ["/bin/sh", "-c", 'exec "$0"', program] : [program, *args]
+      end
       env.each { |name, value| value.nil? ? ENV.delete(name) : ENV[name] = value }
       PosixNative.stop_tick
       begin

@@ -95,3 +95,9 @@ class IO
     raise TypeError, "can't convert #{obj.class} to IO (#{obj.class}#to_io gives #{io.class})"
   end
 end
+
+module Kernel
+  private
+
+  def Digest(name) = Digest.const_get(name)
+end
