@@ -30,24 +30,16 @@ CORE_GAPS_CORRECTIONS = {
     "    mrb_value str;\n\n    if (file) {\n      str = mrb_format(mrb, \"file %s line %d: %s\",\n                       file,\n                       p->error_buffer[0].lineno,\n                       p->error_buffer[0].message);\n    }\n    else {\n      str = mrb_format(mrb, \"line %d: %s\",\n                       p->error_buffer[0].lineno,\n                       p->error_buffer[0].message);\n    }\n" => "    mrb_value str;\n\n    str = mrb_format(mrb, \"%s:%d: %s\", file ? file : \"(eval)\", (int)p->error_buffer[0].lineno + line, p->error_buffer[0].message);\n"
   },
   numeric: {
-    "static mrb_noreturn void\nmrb_int_noconv(" => "#define mrb_as_float(mrb, value) core_gaps_operand(mrb, value, \"Float\")\n\nstatic mrb_noreturn void\nmrb_int_noconv(",
+    "static mrb_noreturn void\nmrb_int_noconv(" => "#define mrb_as_float(mrb, value) core_gaps_operand(mrb, value, *__func__ == 'f' ? \"Float\" : \"Integer\")\n\nstatic mrb_noreturn void\nmrb_int_noconv(",
     '"can\'t convert %Y into Integer", y);' => '"%v can\'t be coerced into Integer", core_gaps_shown(mrb, y));',
-    '(mrb_float)a * mrb_as_float(mrb, y)' => '(mrb_float)a * core_gaps_operand(mrb, y, "Integer")',
-    '(mrb_float)a + mrb_as_float(mrb, y)' => '(mrb_float)a + core_gaps_operand(mrb, y, "Integer")',
-    '(mrb_float)a - mrb_as_float(mrb, y)' => '(mrb_float)a - core_gaps_operand(mrb, y, "Integer")',
-    '(mrb_float)a, mrb_as_float(mrb, y)' => '(mrb_float)a, core_gaps_operand(mrb, y, "Integer")',
-    'mrb_float y = mrb_as_float(mrb, other);' => 'mrb_float y = core_gaps_operand(mrb, other, "Integer");',
     'pow(mrb_as_float(mrb, x), mrb_as_float(mrb, y))' => 'pow(mrb_as_float(mrb, x), core_gaps_operand(mrb, y, mrb_float_p(x) ? "Float" : "Integer"))',
     "  mrb_value v;\n\n  if (mrb_fixnum_p(obj1) || mrb_float_p(obj1)) {" => "  mrb_value v;\n\n  if (core_gaps_numeric_p(obj1) && !core_gaps_numeric_p(obj2)) return core_gaps_cmp(mrb, obj1, obj2);\n  if (mrb_fixnum_p(obj1) || mrb_float_p(obj1)) {"
   },
   object: {
-    "    return mrb_str_equal(mrb, obj1, obj2);\n  }\n  struct RClass *c" => "    return core_gaps_str_equal_p(mrb, obj1, obj2);\n  }\n  struct RClass *c",
-    '    mrb_raisef(mrb, E_TYPE_ERROR, "%Y cannot be converted to Integer", val);' => '    mrb_raisef(mrb, E_TYPE_ERROR, mrb_nil_p(val) ? "no implicit conversion from nil to integer" : "no implicit conversion of %Y into Integer", val);',
-    '"%Y cannot be converted to String", str' => '"no implicit conversion of %Y into String", str',
-    '"%Y cannot be converted to Array", ary' => '"no implicit conversion of %Y into Array", ary',
-    '"%Y cannot be converted to Hash", hash' => '"no implicit conversion of %Y into Hash", hash'
+    "    return mrb_str_equal(mrb, obj1, obj2);\n  }\n  struct RClass *c" => "    return core_gaps_str_equal_p(mrb, obj1, obj2);\n  }\n  struct RClass *c"
   },
   error: {
+    '  mrb_value exc = error_va(mrb, c, fmt, ap);' => '  mrb_value exc = error_va(mrb, c, core_gaps_wording(fmt, ap), ap);',
     '"can\'t modify frozen %T", v));' => 'mrb_string_p(v) || mrb_array_p(v) || mrb_hash_p(v) || mrb_type(v) == MRB_TT_CLASS || mrb_type(v) == MRB_TT_MODULE ? "can\'t modify frozen %T: %!v" : "can\'t modify frozen %T", v, v));'
   },
   string: {
@@ -55,11 +47,6 @@ CORE_GAPS_CORRECTIONS = {
     '  mrb_value result = mrb_str_new_lit(mrb, "\"");' => "  mrb_value result = mrb_str_new_lit(mrb, \"\\\"\");\n  mrb_bool unicode = inspect && !RSTR_BINARY_P(mrb_str_ptr(str));",
     "    else {\n      buf[1] = 'x';\n      buf[3] = escape_hexmap" => "    else if (unicode && c < 0x80) {\n      mrb_str_cat_str(mrb, result, mrb_format(mrb, \"\\\\\\\\u00%c%c\", escape_hexmap[c / 16], escape_hexmap[c % 16]));\n    }\n    else {\n      buf[1] = 'x';\n      buf[3] = escape_hexmap",
     "    if (badcheck && *p == '\\0') {\n      mrb_raise(mrb, E_ARGUMENT_ERROR, \"string contains null byte\");\n    }" => "    if (badcheck && *p == '\\0') goto bad;",
-    '"invalid string for number(%!l)"' => '"invalid value for Integer(): %!l"',
-    '"invalid string for float(%!s)"' => '"invalid value for Float(): %!s"',
-    "        /* base == MRB_INT_MIN: negating it would overflow mrb_int */\n        mrb_raisef(mrb, E_ARGUMENT_ERROR, \"illegal radix %i\", base);" => "        mrb_raisef(mrb, E_ARGUMENT_ERROR, \"invalid radix %i\", base);",
-    "      if (base < 2 || 36 < base) {\n        mrb_raisef(mrb, E_ARGUMENT_ERROR, \"illegal radix %i\", base);" => "      if (base < 2 || 36 < base) {\n        mrb_raisef(mrb, E_ARGUMENT_ERROR, \"invalid radix %i\", base);",
-    "  if (base < 0 || 36 < base) {\n    mrb_raisef(mrb, E_ARGUMENT_ERROR, \"illegal radix %i\", base);" => "  if (base < 0 || 36 < base) {\n    mrb_raisef(mrb, E_ARGUMENT_ERROR, \"invalid radix %i\", base);",
     "  RSTR_ENC_CR_COPY_FOR_SUBSTR(s, orig);\n  return mrb_obj_value(s);" => "  RSTR_ENC_CR_COPY_FOR_SUBSTR(s, orig);\n  CORE_GAPS_COPY_ENCODING_NAME(s, orig);\n  return mrb_obj_value(s);",
     "  if (shared) str_decref(mrb, shared);\n  mrb_free(mrb, buf);\n\n  return mrb_obj_value(s1);" => "  if (shared) str_decref(mrb, shared);\n  mrb_free(mrb, buf);\n  CORE_GAPS_COPY_ENCODING_NAME(s1, s2);\n\n  return mrb_obj_value(s1);",
     "  t = str_new(mrb, 0, slen + s2len);\n  char *pt = RSTR_PTR(t);" => "  if (CORE_GAPS_ENCODING_NAMED(s, s2)) return core_gaps_join(mrb, str_new(mrb, 0, 0), s, s2);\n  t = str_new(mrb, 0, slen + s2len);\n  char *pt = RSTR_PTR(t);",
@@ -68,8 +55,6 @@ CORE_GAPS_CORRECTIONS = {
   },
   class: {
     "  mrb_method_t m = mrb_method_search_vm(mrb, &owner, b);\n  if (MRB_METHOD_UNDEF_P(m)) {\n    mrb_name_error(mrb, b, \"undefined method '%n' for class %C\", b, c);" => "  mrb_method_t m = mrb_method_search_vm(mrb, &owner, b);\n  if (MRB_METHOD_UNDEF_P(m) && c->tt == MRB_TT_MODULE) {\n    owner = mrb->object_class;\n    m = mrb_method_search_vm(mrb, &owner, b);\n  }\n  if (MRB_METHOD_UNDEF_P(m)) {\n    mrb_name_error(mrb, b, \"undefined method '%n' for class %C\", b, c);",
-    '"missing keyword: %n", *kname' => '"missing keyword: %!n", *kname',
-    '"unknown keyword: %v", ksrc' => '"unknown keyword: %!v", ksrc',
     "static mrb_int\nget_args_fast(" => <<~'C'.chomp,
       static const mrb_value *pickarg;
       #define CONVERTED(mrb, value, type) do { \

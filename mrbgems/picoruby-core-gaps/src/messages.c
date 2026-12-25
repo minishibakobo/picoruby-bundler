@@ -1,4 +1,5 @@
 #include <stdbool.h>
+#include <string.h>
 
 #include <mruby.h>
 #include <mruby/array.h>
@@ -23,6 +24,33 @@ static const uint8_t operands[] = {
 };
 
 static const uint8_t operand_sizes[] = {0, 1, 2, 3, 3, 5, 2, 3};
+
+static const char *const wordings[][2] = {
+  {"%Y cannot be converted to Integer", "no implicit conversion of %Y into Integer"},
+  {"%Y cannot be converted to String", "no implicit conversion of %Y into String"},
+  {"%Y cannot be converted to Array", "no implicit conversion of %Y into Array"},
+  {"%Y cannot be converted to Hash", "no implicit conversion of %Y into Hash"},
+  {"invalid string for number(%!l)", "invalid value for Integer(): %!l"},
+  {"invalid string for float(%!s)", "invalid value for Float(): %!s"},
+  {"illegal radix %i", "invalid radix %i"},
+  {"missing keyword: %n", "missing keyword: %!n"},
+  {"unknown keyword: %v", "unknown keyword: %!v"},
+};
+
+const char *
+core_gaps_wording(const char *format, va_list arguments)
+{
+  for (size_t i = 0; i < sizeof(wordings) / sizeof(*wordings); i++) {
+    if (strcmp(format, wordings[i][0]) != 0) continue;
+    if (i > 0) return wordings[i][1];
+    va_list first;
+    va_copy(first, arguments);
+    mrb_value object = va_arg(first, mrb_value);
+    va_end(first);
+    return mrb_nil_p(object) ? "no implicit conversion from nil to integer" : wordings[i][1];
+  }
+  return format;
+}
 
 mrb_value
 core_gaps_shown(mrb_state *mrb, mrb_value object)
