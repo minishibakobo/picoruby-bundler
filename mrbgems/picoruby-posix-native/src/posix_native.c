@@ -277,6 +277,18 @@ posix_native_lchmod(mrb_state *mrb, mrb_value self)
 }
 
 static mrb_value
+posix_native_utime(mrb_state *mrb, mrb_value self)
+{
+  const char *path;
+  mrb_int seconds[2], nanoseconds[2];
+  mrb_get_args(mrb, "ziiii", &path, &seconds[0], &nanoseconds[0], &seconds[1], &nanoseconds[1]);
+  struct timespec times[2];
+  for (int i = 0; i < 2; i++) times[i] = (struct timespec){.tv_sec = (time_t)seconds[i], .tv_nsec = nanoseconds[i] < 0 ? UTIME_NOW : (long)nanoseconds[i]};
+  if (utimensat(AT_FDCWD, path, times, 0) != 0) mrb_sys_fail(mrb, path);
+  return mrb_nil_value();
+}
+
+static mrb_value
 posix_native_truncate(mrb_state *mrb, mrb_value self)
 {
   const char *path;
@@ -571,6 +583,7 @@ mrb_picoruby_posix_native_gem_init(mrb_state *mrb)
   mrb_define_module_function(mrb, module, "mkfifo", posix_native_mkfifo, MRB_ARGS_REQ(2));
   mrb_define_module_function(mrb, module, "chown", posix_native_chown, MRB_ARGS_REQ(4));
   mrb_define_module_function(mrb, module, "lchmod", posix_native_lchmod, MRB_ARGS_REQ(2));
+  mrb_define_module_function(mrb, module, "utime", posix_native_utime, MRB_ARGS_REQ(5));
   mrb_define_module_function(mrb, module, "truncate", posix_native_truncate, MRB_ARGS_REQ(2));
   mrb_define_module_function(mrb, module, "spawn", posix_native_spawn, MRB_ARGS_REQ(5));
   mrb_define_module_function(mrb, module, "trap", posix_native_trap, MRB_ARGS_ARG(2, 1));

@@ -141,6 +141,16 @@ class File
     end
   end
 
+  def self.utime(accessed, modified, *paths)
+    parts = [accessed, modified].flat_map do |time|
+      next [0, -1] if time.nil?
+      time = Time.at(time) unless time.class <= Time
+      [time.to_i, time.nsec]
+    end
+    paths.each { PosixNative.utime(CRubyCoreStat.path(it), *parts) }
+    paths.size
+  end
+
   def self.birthtime(path) = CRubyCoreStat.birthtime(CRubyCoreStat.read(path, false, "rb_file_s_birthtime"))
 
   def birthtime = CRubyCoreStat.birthtime(CRubyCoreStat.fstat(self))

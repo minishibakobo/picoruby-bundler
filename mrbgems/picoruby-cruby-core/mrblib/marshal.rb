@@ -376,10 +376,15 @@ module Marshal
       high = 1 << 31 | (object.utc? ? 1 : 0) << 30 | year << 14 | (utc.month - 1) << 10 | utc.day << 5 | utc.hour
       low = utc.min << 26 | utc.sec << 20 | utc.usec
       marks = []
+      nanoseconds = (utc.subsec * 1_000_000_000).to_r - utc.usec * 1000
+      if nanoseconds > 0
+        digits = utc.nsec % 1000
+        marks.push([:nano_num, nanoseconds.numerator], [:nano_den, nanoseconds.denominator])
+        marks.push([:submicro, [digits / 100 << 4 | digits / 10 % 10, digits % 10 << 4].pack("C2").delete_suffix("\0".b)]) if digits > 0
+      end
       marks << [:offset, object.utc_offset] unless object.utc?
-      nanoseconds = utc.nsec % 1000
-      marks.unshift([:nano_num, nanoseconds], [:nano_den, 1]) if nanoseconds > 0
       zone = object.zone
+      zone = zone.respond_to?(:name) ? zone.name : nil unless zone.nil? || String === zone
       @out << "I"
       tagged("u", object)
       bytes([high, low].pack("V2"))
@@ -717,7 +722,7 @@ module Marshal
       return klass.at(high, low) if high & 1 << 31 == 0
       seconds = Time.utc((high >> 14 & 0xffff) + 1900, (high >> 10 & 15) + 1, high >> 5 & 31, high & 31, low >> 26 & 63, low >> 20 & 63).to_i
       microseconds = low & 0xfffff
-      time = klass.at(seconds, microseconds)
+      time = klass.at(seconds, extra[:nano_num] ? microseconds * 1000 + Rational(extra[:nano_num], extra[:nano_den] || 1) : microseconds * 1000, :nsec)
       time = high & 1 << 30 != 0 ? time.utc : extra[:offset] && extra[:offset] != time.utc_offset ? time.localtime(extra[:offset]) : time
       extra.each { |name, value| time.instance_variable_set(name, value) if name.start_with?("@") }
       time
