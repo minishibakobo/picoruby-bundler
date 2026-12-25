@@ -231,4 +231,13 @@ check("the line of a call in a chain", 3) do
 end
 check("the line of a SyntaxError in eval", "file.rb:4") { begin; eval("1\nfoo(", binding, "file.rb", 3); rescue SyntaxError => error; error.message[/\A[^:]+:\d+/]; end }
 
+def forwarded(*values, **options) = [*values, **options]
+check("an array literal that ends with an empty **", [[1], [1, {a: 2}], [], [1], [1, {b: 1}]]) { [forwarded(1), forwarded(1, a: 2), [**OPTIONS], [1, **nil], [1, **OPTIONS, b: 1]] }
+check("the dup of a module with a prepended module, included", ["copy", false, false]) do
+  original = Module.new { prepend Module.new; def told = "original" }
+  copy = original.dup
+  copy.module_eval { def told = "copy" }
+  [Class.new { include copy }.new.told, copy.ancestors.include?(original), copy.instance_method(:told).owner == original]
+end
+
 check_finish

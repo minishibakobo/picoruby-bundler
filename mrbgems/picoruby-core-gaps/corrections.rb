@@ -145,8 +145,38 @@ CORE_GAPS_CORRECTIONS = {
     "          codegen(s, cast->parts.nodes[i], VAL);\n          pop();\n          if (str_begin || 0 < i) {" => "          gen_part(s, cast->parts.nodes[i]);\n          pop();\n          if (str_begin || 0 < i) {",
     "          codegen(s, nodes[i], VAL);\n          pop();\n          if (str_begin || 0 < i) {" => "          gen_part(s, nodes[i]);\n          pop();\n          if (str_begin || 0 < i) {",
     "        codegen(s, (mrc_node *)cast->parts.nodes[i], VAL);\n        pop();\n        if (str_begin || 0 < i) {" => "        gen_part(s, (mrc_node *)cast->parts.nodes[i]);\n        pop();\n        if (str_begin || 0 < i) {",
+    "/* The first `upto` of the arguments, which is all of them for gen_values()\n" => <<~'C',
+      static mrc_bool
+      only_splats(mrc_node *tree)
+      {
+        pm_keyword_hash_node_t *hash = (pm_keyword_hash_node_t *)tree;
+        for (size_t i = 0; i < hash->elements.size; i++) {
+          if (nint(hash->elements.nodes[i]) != PM_ASSOC_SPLAT_NODE) return FALSE;
+        }
+        return TRUE;
+      }
+
+      /* The first `upto` of the arguments, which is all of them for gen_values()
+    C
     'if (limit == 0) limit = GEN_LIT_ARY_MAX;' => "int literal = limit == 0;\n  if (literal) limit = GEN_LIT_ARY_MAX;",
     'if (nint(t) == PM_KEYWORD_HASH_NODE) break;' => 'if (nint(t) == PM_KEYWORD_HASH_NODE && !literal) break;',
+    "    int is_forwarding = nint(t) == PM_FORWARDING_ARGUMENTS_NODE;\n\n    if (is_splat || is_forwarding || cursp() >= slimit) {" => "    int is_forwarding = nint(t) == PM_FORWARDING_ARGUMENTS_NODE;\n    int is_splat_hash = nint(t) == PM_KEYWORD_HASH_NODE && only_splats(t);\n\n    if (is_splat || is_forwarding || is_splat_hash || cursp() >= slimit) {",
+    "        if (n == 0) {\n          genop_1(s, OP_LOADNIL, cursp());\n        }\n        else {\n          genop_2(s, OP_ARRAY, cursp(), n);" => "        if (n == 0 && !is_splat_hash) {\n          genop_1(s, OP_LOADNIL, cursp());\n        }\n        else {\n          genop_2(s, OP_ARRAY, cursp(), n);",
+    "    else if (is_forwarding) {\n      /* ARYCAT rest args (*) into the flushed array */" => <<~'C'.chomp,
+          else if (is_splat_hash) {
+            codegen(s, t, val);
+            gen_move(s, cursp(), cursp()-1, 1);
+            push(); push(); pop(); pop();
+            genop_3(s, OP_SEND, cursp(), new_sym(s, pm_constant_pool_insert_constant(&s->c->p->metadata_arena, &s->c->p->constant_pool, (const uint8_t *)"empty?", 6)), 0);
+            int32_t skip = genjmp2_0(s, OP_JMPIF, cursp(), val);
+            pop(); pop();
+            genop_2(s, OP_ARYPUSH, cursp(), 1);
+            push();
+            dispatch(s, skip);
+          }
+          else if (is_forwarding) {
+            /* ARYCAT rest args (*) into the flushed array */
+    C
     "exceptions.size == 0) {\n    genop_2(s, OP_GETCONST, cursp(), new_sym(s, MRC_SYM_1(StandardError)));" => "exceptions.size == 0) {\n    genop_1(s, OP_OCLASS, cursp());\n    genop_2(s, OP_GETMCNST, cursp(), new_sym(s, MRC_SYM_1(StandardError)));",
     "is StandardError */\n      genop_2(s, OP_GETCONST, cursp(), new_sym(s, MRC_SYM_1(StandardError)));" => "is StandardError */\n      genop_1(s, OP_OCLASS, cursp());\n      genop_2(s, OP_GETMCNST, cursp(), new_sym(s, MRC_SYM_1(StandardError)));",
     'if (ma > 0x1f || oa > 0x1f || pa > 0x1f || ka > 0x1f) {' => 'if (ma > 0x1f || oa > 0x1f || pa > 0x1f) {',

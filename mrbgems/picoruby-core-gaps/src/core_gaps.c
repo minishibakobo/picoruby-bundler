@@ -366,7 +366,9 @@ module_initialize_copy(mrb_state *mrb, mrb_value self)
     copy = copy_link(mrb, copy, link);
     link = link->super;
   }
-  copy_link(mrb, copy, link);
+  struct RClass *origin = copy_link(mrb, copy, link);
+  origin->c = mrb_class_ptr(self);
+  mrb_field_write_barrier(mrb, (struct RBasic*)origin, (struct RBasic*)origin->c);
   return self;
 }
 
