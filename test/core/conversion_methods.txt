@@ -1,0 +1,10 @@
+Array#to_ary
+File.fnmatch
+File.fnmatch?
+Float#to_int
+Hash#merge
+Hash#merge!
+Hash#replace
+Hash#update
+IO.try_convert
+Hash#to_h

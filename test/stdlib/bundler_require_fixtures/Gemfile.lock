@@ -1,10 +1,3 @@
-GIT
-  remote: https://github.com/bash0C7/picoruby-polyfill
-  revision: 03624f24b7fd0eab6b27fe7ad64b7047e6446ff1
-  branch: main
-  specs:
-    picoruby-polyfill (0.1.0)
-
 PATH
   remote: brq-nofile
   specs:
@@ -68,7 +61,6 @@ DEPENDENCIES
   brqskip!
   date
   drb
-  picoruby-polyfill!
 
 CHECKSUMS
   bigdecimal (4.1.3) sha256=61ebe1e5e559bdc3cc6f2c0ee7f427321fc838f59611c294356eb04d6e21cf66
@@ -83,7 +75,6 @@ CHECKSUMS
   bundler (4.0.12) sha256=7f8b757d28dfb636e7b24fba2344ac6dd13b5b24f4b46d62573d483f211825ac
   date (3.6.0) sha256=18ac945c4e24ebd93534f8eab8c2fd8c5604b3e977105b3798d62a1e8d27b580
   drb (2.3.0) sha256=f9565086a6f73af41499c3ccc051dc5211a8e085816eaae61802105cb42e6118
-  picoruby-polyfill (0.1.0)
 
 BUNDLED WITH
   4.0.12

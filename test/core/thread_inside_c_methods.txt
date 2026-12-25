@@ -1,0 +1,8 @@
+Array#sort
+ConditionVariable#wait
+Kernel#require
+Mutex#synchronize
+Queue#pop
+SizedQueue#push
+Thread#join
+Thread#raise

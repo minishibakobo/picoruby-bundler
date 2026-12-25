@@ -1,0 +1,10 @@
+Kernel#caller
+Kernel#caller_locations
+Thread.each_caller_location
+Exception#backtrace
+Exception#set_backtrace
+Exception#backtrace_locations
+Thread::Backtrace::Location#label
+Thread::Backtrace::Location#base_label
+Thread::Backtrace::Location#to_s
+Thread::Backtrace::Location#inspect

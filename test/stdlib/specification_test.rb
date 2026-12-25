@@ -6,7 +6,7 @@ require "rbconfig"
 require "pp"
 
 fixtures = File.join(__dir__, "bundler_require_fixtures")
-bundled = %w[bigdecimal brq-nofile brq-slash brqbroken brqexplicit brqnone brqplain brqraising brqskip bundler date picoruby-polyfill]
+bundled = %w[bigdecimal brq-nofile brq-slash brqbroken brqexplicit brqnone brqplain brqraising brqskip bundler date]
 plain = Gem.loaded_specs.fetch("brqplain")
 plain_dir = File.join(fixtures, "brqplain")
 
@@ -82,7 +82,7 @@ check("Gem::Specification#<=> orders by name", [1, -1, 0]) { [plain <=> Gem.load
 check("Gem::Specification#== compares name, version and platform", [true, false]) { [plain == Gem::Specification.find_by_name("brqplain"), plain == Gem.loaded_specs.fetch("brqnone")] }
 check("Gem::Specification#hash is the same for equal specs", true) { plain.hash == Gem::Specification.find_by_name("brqplain").hash }
 
-%w[brqplain bigdecimal json net-http picoruby-polyfill bundler].each do |name|
+%w[brqplain bigdecimal json net-http bundler].each do |name|
   spec = Gem::Specification.find_by_name(name)
   %w[name version platform original_platform summary description authors email homepage licenses metadata executables extensions bindir require_paths raw_require_paths full_require_paths full_gem_path gem_dir gems_dir base_dir spec_dir spec_file extension_dir extensions_dir loaded_from bin_dir full_name original_name spec_name default_gem? activated? required_ruby_version required_rubygems_version dependencies runtime_dependencies development_dependencies author license executable require_path name_tuple sort_obj to_s stubbed?].each { |reader| show(spec, reader) }
 end
@@ -572,8 +572,8 @@ check("Gem::Specification#validate_for_resolution", [nil, "missing value for att
   [good.validate_for_resolution, message]
 end
 
-FIND_PATHS = ["bigdecimal", "bigdecimal/util", "drb/drb", "date", "brqplain", "picoruby_polyfill", "nonexistent/thing"]
-check("Gem::Specification.find_by_path", ["bigdecimal-4.1.3", "bigdecimal-4.1.3", "drb-2.3.0", "date-3.6.0", nil, nil, nil]) { FIND_PATHS.map { |path| Gem::Specification.find_by_path(path)&.full_name } }
+FIND_PATHS = ["bigdecimal", "bigdecimal/util", "drb/drb", "date", "brqplain", "nonexistent/thing"]
+check("Gem::Specification.find_by_path", ["bigdecimal-4.1.3", "bigdecimal-4.1.3", "drb-2.3.0", "date-3.6.0", nil, nil]) { FIND_PATHS.map { |path| Gem::Specification.find_by_path(path)&.full_name } }
 ["bigdecimal", "json", "net/http", "nonexistent/thing"].each { |path| puts "Gem::Specification.find_inactive_by_path #{path} #{Gem::Specification.find_inactive_by_path(path)&.full_name.inspect}" }
 check("Gem::Specification.find_inactive_by_path", [nil, nil]) { [Gem::Specification.find_inactive_by_path("bigdecimal"), Gem::Specification.find_inactive_by_path("nonexistent/thing")] }
 

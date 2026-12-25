@@ -1,0 +1,4 @@
+BCrypt::Engine.generate_salt
+BCrypt::Engine.hash_secret
+BCrypt::Password.create
+BCrypt::Password.new

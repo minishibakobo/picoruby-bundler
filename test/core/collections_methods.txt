@@ -1,0 +1,10 @@
+Array#==
+Complex#dup
+Enumerator#with_object
+Hash#[]=
+Hash#delete_if
+Hash#inspect
+Hash#transform_keys
+Hash#transform_values
+Range#cover?
+Range#include?

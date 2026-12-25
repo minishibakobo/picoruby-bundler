@@ -38,7 +38,6 @@ module Bundler
       usage: bundle picoruby exec <script|command> [args]
              bundle picoruby build [--profile]
              bundle picoruby install <directory>
-             bundle picoruby polyfills
              bundle picoruby doctor
     TEXT
 
@@ -114,7 +113,6 @@ module Bundler
         when "exec" then exec_script(rest)
         when "build" then build_command(rest)
         when "install" then install(rest)
-        when "polyfills" then polyfills
         when "doctor" then doctor
         when "--help" then puts(USAGE) || 0
         else
@@ -158,36 +156,6 @@ module Bundler
       status
     end
 
-    def self.owners
-      owners = Bundler.definition.specs.each_with_object({}) do |spec, map|
-        spec.full_require_paths.each { map[it] = spec.full_name }
-      end
-      STDLIB_KEYS.each { owners[RbConfig::CONFIG.fetch(it)] ||= "ruby stdlib" }
-      owners
-    end
-
-    def self.hidden_names(relative)
-      feature = relative.delete_suffix(".rb")
-      return %w[.rb .so .bundle].map { "#{feature}#{it}" } unless feature.end_with?(".so")
-      base = feature.delete_suffix(".so")
-      %W[#{base}.so #{base}.bundle]
-    end
-
-    def self.polyfills
-      others = bundle_literals(dir, Bundler.default_gemfile.to_s).fetch("load_path") + stdlib_dirs
-      owners = self.owners
-      eval(File.read(File.join(dir, "boot.literals"))).fetch("LIBS").each do |lib|
-        puts "#{lib}:"
-        Dir.glob("**/*.rb", base: lib).sort.each do |relative|
-          puts "  #{relative}"
-          hidden = others.product(hidden_names(relative)).map { |path, name| [path, File.join(path, name)] }.select { |_, file| File.file?(file) }
-          puts "    hides nothing" if hidden.empty?
-          hidden.each { |path, file| puts "    hides #{owners.fetch(path, path)}  #{file}" }
-        end
-      end
-      0
-    end
-
     def self.doctor
       checks = []
       binary = self.binary
@@ -197,9 +165,6 @@ module Bundler
         out, status = Open3.capture2e(binary, "-e", "puts RUBY_DESCRIPTION")
         checks << [status.success? && out.start_with?("picoruby"), "picoruby binary: #{binary} RUBY_DESCRIPTION=#{out.strip.inspect}"]
       end
-
-      polyfills = Bundler.definition.specs.select { it.metadata["picoruby_load_path"] }.map(&:full_name)
-      checks << [true, "gems with picoruby_load_path: #{polyfills.empty? ? "none" : polyfills.join(", ")}"]
 
       prism = prism_dir(dir)
       checks << [File.directory?(prism), "Ruby files of the Prism in PicoRuby: #{prism} #{File.directory?(prism) ? "exists" : "missing (run bundle install)"}"]
@@ -224,7 +189,7 @@ module Bundler
     end
 
     def self.write(dir, gemfile, dependencies, specs)
-      write_home(dir, specs)
+      write_home(dir)
       write_bundle(dir, gemfile, dependencies, specs)
     end
 
@@ -256,7 +221,7 @@ module Bundler
 
     def self.prism_archive?(path) = File.file?(path) && ::Digest::SHA256.file(path).hexdigest == PRISM_SHA256
 
-    def self.write_home(dir, specs)
+    def self.write_home(dir)
       unpack_prism(dir)
       write_file(File.join(dir, "rbconfig.literals"), rbconfig_literals(dir))
       write_file(File.join(dir, "rubygems.literals"), rubygems_literals([]))
@@ -268,10 +233,10 @@ module Bundler
         "SETUP_BUNDLE" => File.join(COMMANDS, "setup_bundle.rb"),
         "ASK_RUBYGEMS" => File.join(COMMANDS, "ask_rubygems.rb"),
         "BUNDLE_COMMAND" => File.join(BIN, "bundle.rb"),
-        "LIBS" => [LIB] + picoruby_dirs(specs),
+        "LIBS" => [LIB],
         "STDLIB" => stdlib_dirs
       ))
-      write_file(File.join(dir, "boot.rb"), boot_source(dir, specs))
+      write_file(File.join(dir, "boot.rb"), boot_source(dir))
     end
 
     def self.write_bundle(dir, gemfile, dependencies, specs)
@@ -419,18 +384,9 @@ module Bundler
       (built + spec.files.select { it.end_with?(ext) }).map { it.delete_suffix(ext) }.uniq.sort
     end
 
-    def self.picoruby_dirs(specs)
-      specs.filter_map do |spec|
-        path = spec.metadata["picoruby_load_path"]
-        File.join(spec.full_gem_path, path) if path
-      end
-    end
-
-    def self.picoruby_requires(specs) = specs.filter_map { it.metadata["picoruby_require"] }
-
     def self.stdlib_dirs = STDLIB_KEYS.map { RbConfig::CONFIG.fetch(it) }
 
-    def self.boot_source(dir, specs)
+    def self.boot_source(dir)
       <<~RUBY
         module PicorubyBundler
           eval(File.read(#{File.join(dir, "boot.literals").inspect})).each { |name, value| const_set(name, value) }
@@ -438,7 +394,7 @@ module Bundler
         $LOAD_PATH.unshift(File.join(PicorubyBundler::HOME, "prism-\#{Prism::VERSION}", "lib")) if defined?(Prism::VERSION)
         $LOAD_PATH.unshift(*PicorubyBundler::LIBS)
         $LOAD_PATH.concat(PicorubyBundler::STDLIB)
-        #{(picoruby_requires(specs) + %w[rubygems]).map { "require #{it.inspect}" }.join("\n")}
+        require "rubygems"
         ENV["RACKUP_HANDLER"] ||= "picoruby"
       RUBY
     end

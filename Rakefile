@@ -37,9 +37,14 @@ task :picoruby_binary do
   ENV["PICORUBY"] = PICORUBY_BINARY
 end
 
-task test: ["test:stdlib", "test:frameworks", "test:sinatra", "test:prefix"]
+task test: ["test:core", "test:stdlib", "test:frameworks", "test:sinatra", "test:prefix"]
 
 namespace :test do
+  task core: :picoruby_binary do
+    sh({ "BUNDLE_GEMFILE" => File.join(__dir__, "test/core/Gemfile") }, "bundle", "install", "--quiet")
+    ruby File.join(__dir__, "test/core/run.rb")
+  end
+
   task stdlib: :picoruby_binary do
     sh({ "BUNDLE_GEMFILE" => File.join(__dir__, "test/stdlib/bundler_require_fixtures/Gemfile") }, "bundle", "install", "--quiet")
     ruby File.join(__dir__, "test/stdlib/run.rb")

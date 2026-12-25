@@ -10,7 +10,7 @@ The goal is to list every difference that must close before the gem gives the sa
 ## 0. Prepare
 
 - Run `rake picoruby` in this repository. `<binary>` is `test/cache/picoruby/<revision>/build/host/bin/picoruby` of this repository, where `<revision>` is `PICORUBY_REVISION` in `lib/bundler/picoruby.rb`.
-- Let `<dir>` be the directory holding a `Gemfile` with the gem. Add the two lines from "Installing the plugin" in README to that `Gemfile`. To try a change to picoruby-polyfill, point the gem at a local checkout with `BUNDLE_GEMFILE=<dir>/Gemfile bundle config set --local local.picoruby-polyfill <checkout>` and add `branch: "main"` to its line.
+- Let `<dir>` be the directory holding a `Gemfile` with the gem. Add the plugin line from "Getting started" in README to that `Gemfile`, with `path: "<this repository>"` in place of `git:` to use the working tree.
 - Run `BUNDLE_GEMFILE=<dir>/Gemfile bundle install`, which writes the files of `<dir>/.bundle/picoruby`.
 
 ## 1. Run side by side with CRuby
@@ -45,11 +45,11 @@ Example (rspec):
 | Gap | Goes to |
 | --- | --- |
 | How the files of `.bundle/picoruby` are written, or Bundler, RubyGems, RbConfig or the Rack handler on PicoRuby | This repository, following "Where changes go" in CLAUDE.md |
-| Any other CRuby standard library, C extension, or core class or method | The close-gap skill in picoruby-polyfill |
-| Needs a change to PicoRuby itself or mruby, or a new component | An issue in picoruby-polyfill, filed with its file-gap-issue skill |
+| Any other CRuby standard library, C extension, or core class or method | The close-gap skill |
+| Needs a change to PicoRuby itself or mruby, or a new component | An issue, filed with the file-gap-issue skill |
 
 ## 4. Add a test that compares the results
 
 - For a test runner, put a sample (one passing and one failing test) in `test/frameworks` and add it to `FRAMEWORKS` as described in "Samples in `test/frameworks`" in DEVELOPMENT.md. If gaps sent to issues remain, write the reason and the issue number in `test/frameworks/unsupported.txt`.
-- For a library, write tests for each method used: in this repository's `test/stdlib` for Bundler, RubyGems and RbConfig, and in picoruby-polyfill's `test/polyfillability` for the rest. Write the reason and the issue number for methods that cannot match in `<name>_unsupported.txt`.
+- For a library, write tests for each method used: in `test/stdlib` for Bundler, RubyGems and RbConfig, and in `test/core` for the rest. Write the reason and the issue number for methods that cannot match in `<name>_unsupported.txt`.
 - For an app that runs as a server, add a script that sends the same requests to both and prints the responses side by side, as `test/sinatra` does. Stop servers after finding their PID with `lsof -nP -iTCP:<port> -sTCP:LISTEN`.

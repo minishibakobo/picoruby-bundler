@@ -1,0 +1,5 @@
+Digest::Base#digest
+OpenSSL::Cipher#final
+OpenSSL::Digest#digest
+OpenSSL::HMAC#digest
+OpenSSL::PKCS5.pbkdf2_hmac

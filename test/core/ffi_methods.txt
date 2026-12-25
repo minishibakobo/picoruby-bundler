@@ -1,0 +1,4 @@
+FFI::Library#attach_function
+FFI::Library#callback
+FFI::Library#ffi_lib
+FFI::Struct

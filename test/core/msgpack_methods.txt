@@ -1,0 +1,6 @@
+MessagePack.pack
+MessagePack.unpack
+MessagePack::Factory#register_type
+MessagePack::Packer#write
+MessagePack::Unpacker#feed_each
+MessagePack::Unpacker#read

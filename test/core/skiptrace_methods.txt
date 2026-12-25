@@ -1,0 +1,5 @@
+Exception#bindings
+Exception#binding_locations
+Skiptrace.current_bindings
+Bindex
+Exception#bindings(error the VM raises)

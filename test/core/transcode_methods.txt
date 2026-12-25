@@ -1,0 +1,15 @@
+Encoding::Converter#convert
+Encoding::Converter.search_convpath
+Encoding::UndefinedConversionError#error_char
+File.read
+IO#each_char
+IO#gets
+IO#gets
+IO#set_encoding
+IO#write
+Integer#chr
+String#ascii_only?
+String#b
+String#encode
+String#encode!
+String#valid_encoding?

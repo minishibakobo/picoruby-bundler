@@ -1,12 +1,14 @@
 # picoruby-bundler
 
-Usage is in README.md; the layout and the shape of tests are in DEVELOPMENT.md. Read both in full before starting work.
+Usage is in README.md; the layout and the shape of tests are in DEVELOPMENT.md. Read both in full before starting work. How the mrbgems work is in mrbgems/README.md; read the sections of the ones you change.
 
 ## Goal
 
 Grow the mruby ecosystem, with the gems that exist for CRuby as its entrance. Find what stops those gems on PicoRuby and lower each hurdle in the place where it helps the most programs, so that both the gems and PicoRuby come close to running unmodified and PicoRuby itself stays small.
 
 A standard Rails app is the main measure: it uses most of CRuby's standard library and meets every kind of hurdle found so far. The bar is that the gem or app works: the same return values, output, exception classes and exit status as CRuby. The wording of an error message may differ.
+
+Fix a difference when a gem, an app or a test that someone wants to run fails because of it. When nothing is known to fail, record it in an issue, close the issue as not planned, and reopen it when a real failure turns up.
 
 Do not make fixes tailored to a particular gem or framework. Fix the behavior that differs, not the gem that showed it. For example, when `Bundler.require` behaved differently for a gem without a file of its name, do not handle that gem alone; follow every branch of CRuby's `Bundler::Runtime#require` and match each one.
 
@@ -18,7 +20,7 @@ Take the first of these that works.
 2. **Leave the difference as the specification.** For example, a `String` is in UTF-8 or BINARY only.
 3. **Narrow it.** Support the part that gems call, not the whole library.
 4. **Fix it where it belongs.** An mrbgem, PicoRuby or mruby, a small gem loaded at run time, or the gem that relies on the behavior. For speed, or for the mruby/c VM, [spinel-mrbgem](https://github.com/bash0C7/spinel-mrbgem) turns Ruby code into native code.
-5. **Put it in picoruby-polyfill for now**, only to see whether something runs, under the rules of its CLAUDE.md.
+5. **Record it.** File an issue with the file-gap-issue skill, and add a line to "Known limitations" of README.md when a user can run into it.
 
 - What is not supported raises a clear error. It never gives a wrong result silently.
 - Signatures, encryption and HTML sanitizing can be narrowed, but what remains has to be correct.
@@ -27,7 +29,7 @@ Take the first of these that works.
 
 ## Where changes go
 
-Edit only this repository and picoruby-polyfill (https://github.com/bash0C7/picoruby-polyfill). Do not patch the checkout of PicoRuby or mruby, or an installed gem. A fix that belongs there is proposed to its repository as a pull request, which is opened only when the owner of this repository asks for it. Until then it is kept as a patch in `upstream`. Such a proposal never blocks work here: take the next step of the order meanwhile, and remove it when the fix has arrived.
+Edit only this repository. Do not patch the checkout of PicoRuby or mruby, or an installed gem. A fix that belongs there is proposed to its repository as a pull request, which is opened only when the owner of this repository asks for it. Until then it is kept as a patch in `upstream`. Such a proposal never blocks work here: take the next step of the order meanwhile, and remove it when the fix has arrived.
 
 | Kind of difference | Place |
 | --- | --- |
@@ -35,10 +37,11 @@ Edit only this repository and picoruby-polyfill (https://github.com/bash0C7/pico
 | Which bundle a program on PicoRuby gets | `picoruby/lib/picoruby_bundler.rb` |
 | What a program on PicoRuby asks RubyGems or Bundler on CRuby | `lib/bundler/picoruby/*.rb` |
 | Bundler, RubyGems, RbConfig or the Rack handler behaves differently on PicoRuby | `picoruby/lib/<feature>.rb`, named after CRuby's feature name |
+| What RubyGems and Bundler do in a directory of `bundle picoruby install` | `picoruby/prefix/rubygems/defaults/mruby.rb` |
 | A `ruby` command line that a program on PicoRuby starts runs differently | `picoruby/bin/ruby.rb` |
 | Any other CRuby standard library, C extension, or core class or method is missing or behaves differently | The place that "How to clear a hurdle" gives. An mrbgem goes in `mrbgems/` |
 | The VM semantics or the compiler differs, and a gem or an app fails because of it | `corrections.rb` of `picoruby-core-gaps` |
-| A built-in gem's C code differs, or nothing is known to fail | An issue in picoruby-polyfill, filed with its file-gap-issue skill. A test here that it stops is skipped with the reason and `bash0C7/picoruby-polyfill#<number>` in `unsupported.txt` |
+| A built-in gem's C code differs, or nothing is known to fail | An issue in this repository, filed with the file-gap-issue skill. A test here that it stops is skipped with the reason and `#<number>` in `unsupported.txt` |
 
 ## Tracing a difference
 

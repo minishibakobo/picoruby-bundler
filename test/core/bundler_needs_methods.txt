@@ -1,0 +1,14 @@
+$LOAD_PATH.resolve_feature_path
+ENV#[]=
+File.expand_path
+Kernel#Digest
+Kernel#exec
+Kernel#load
+Kernel#system
+Pathname#expand_path
+Range#bsearch
+Range#count
+Range#hash
+Range#minmax
+Time._load
+Zlib::GzipReader.wrap

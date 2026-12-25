@@ -1,0 +1,17 @@
+Prism::VERSION
+Prism.dump
+Prism.dump_file
+Prism.lex
+Prism.lex_file
+Prism.parse
+Prism.parse_comments
+Prism.parse_failure?
+Prism.parse_file
+Prism.parse_file_comments
+Prism.parse_file_failure?
+Prism.parse_file_success?
+Prism.parse_lex
+Prism.parse_lex_file
+Prism.parse_success?
+Prism.profile
+Prism.profile_file

@@ -1,7 +1,5 @@
 source "https://rubygems.org"
 
-gem "picoruby-polyfill", git: "https://github.com/bash0C7/picoruby-polyfill", branch: "main", require: false
-
 gem "brqplain", path: "brqplain"
 gem "brq-slash", path: "brq-slash"
 gem "brq-nofile", path: "brq-nofile"

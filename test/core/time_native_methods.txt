@@ -1,0 +1,14 @@
+File.utime
+Marshal.dump
+Time#+
+Time#-
+Time#<=>
+Time#deconstruct_keys
+Time#hash
+Time#inspect
+Time#localtime
+Time#strftime
+Time.at
+Time.local
+Time.new
+Time.utc

@@ -1,0 +1,1 @@
+ArgumentError(null byte in a path): src/string.c line 309 (check_null_byte) raises "string contains null byte" for every String argument, where CRuby's path methods say "path name contains null byte" (bash0C7/picoruby-polyfill#21)

@@ -1,0 +1,10 @@
+Herb.parse
+Herb.lex
+Herb.extract_ruby
+Herb.extract_html
+Herb.diff
+Herb::Engine.new
+Herb::Backend.parse
+Herb::Backend.default_erb_openings
+Herb::Backend.version
+Herb::AST

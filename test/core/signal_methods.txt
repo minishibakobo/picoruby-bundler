@@ -1,0 +1,3 @@
+Signal.trap
+SignalException
+SignalException.new

@@ -1,0 +1,8 @@
+alias.of
+alias.in
+alias.keeps
+English.$ERROR_INFO
+English.$LAST_MATCH_INFO
+English.$CHILD_STATUS
+English.$PID
+English.$DEFAULT_OUTPUT

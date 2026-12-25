@@ -1,0 +1,8 @@
+Racc::Parser.racc_runtime_type
+Racc::Parser#do_parse
+Racc::Parser#yyparse
+Racc::Parser#on_error
+Racc::Parser#yyerror
+Racc::Parser#yyaccept
+Racc::Parser#next_token
+Racc::Parser#do_parse

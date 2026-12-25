@@ -1,0 +1,3 @@
+Module#append_features
+Module#const_get
+Module#const_defined?
