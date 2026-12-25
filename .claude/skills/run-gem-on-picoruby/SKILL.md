@@ -1,6 +1,6 @@
 ---
 name: run-gem-on-picoruby
-description: Use in picoruby-bundler to run a gem, framework, test runner or app on PicoRuby and find every difference from CRuby. Requests such as "make X run on PicoRuby", "get rspec/minitest/test-unit through", "Sinatra/Rails fails on PicoRuby", or in Japanese 「XをPicoRubyで動かしたい」「rspecを通したい」「RailsがPicoRubyで落ちる」. The steps from peeling the gaps one by one and listing them all, to routing each to this repository, picoruby-bundler or a picoruby-bundler issue and adding a test that compares the results.
+description: Use in picoruby-bundler to run a gem, framework, test runner or app on PicoRuby and find every difference from CRuby. Requests such as "make X run on PicoRuby", "get rspec/minitest/test-unit through", "Sinatra/Rails fails on PicoRuby", or in Japanese 「XをPicoRubyで動かしたい」「rspecを通したい」「RailsがPicoRubyで落ちる」. The steps from peeling the gaps one by one and listing them all, to routing each to the place in this repository or an issue and adding a test that compares the results.
 ---
 
 # Run a gem on PicoRuby and find its differences
