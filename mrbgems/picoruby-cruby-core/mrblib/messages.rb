@@ -14,6 +14,13 @@ module CRubyCoreMessages
     "an instance of #{real_class}"
   end
 
+  def self.variable?(_name) = false
+
+  def self.not_comparable(object, other)
+    shown = other.nil? || Integer === other || Float === other || Symbol === other || true.equal?(other) || false.equal?(other) ? other.inspect : other.class
+    raise ArgumentError, "comparison of #{object.class} with #{shown} failed"
+  end
+
   def self.defined_for?(object, name)
     klass = begin
       class << object; self; end
@@ -28,7 +35,9 @@ CRubyCoreMessages.const_set(:MAIN, self)
 
 class BasicObject
   private def method_missing(name, *args, &block)
+    variable = ::CRubyCoreMessages.variable?(name)
     description = ::CRubyCoreMessages.describe(self)
+    ::Kernel.raise ::NameError.new("undefined local variable or method '#{name}' for #{description}", name, receiver: self) if variable
     text = ::CRubyCoreMessages.defined_for?(self, name) ? "super: no superclass method '#{name}' for #{description}" : "undefined method '#{name}' for #{description}"
     ::Kernel.raise ::NoMethodError.new(text, name, args, receiver: self)
   end
@@ -83,4 +92,11 @@ module Kernel
     port.write(self)
     nil
   end
+end
+
+module Comparable
+  def <(other) = (self <=> other || CRubyCoreMessages.not_comparable(self, other)) < 0
+  def <=(other) = (self <=> other || CRubyCoreMessages.not_comparable(self, other)) <= 0
+  def >(other) = (self <=> other || CRubyCoreMessages.not_comparable(self, other)) > 0
+  def >=(other) = (self <=> other || CRubyCoreMessages.not_comparable(self, other)) >= 0
 end

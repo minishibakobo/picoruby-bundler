@@ -12,7 +12,19 @@ CORE_GAPS_CORRECTIONS = {
     C
     '  if (obj->tt != MRB_TT_PROC) obj->flags &= ~MRB_FL_HAS_GIV;' => "  if (obj->tt != MRB_TT_PROC) obj->flags &= ~MRB_FL_HAS_GIV;\n  else if (--procs_with_ivars == 0) mrb->gc.giv_proc = FALSE;"
   },
+  array: {
+    '"comparison of %T with %T failed", a, b);' => '"comparison of %T with %v failed", a, core_gaps_shown(mrb, b));',
+    'mrb_raise(mrb, E_ARGUMENT_ERROR, "comparison failed");' => 'mrb_raisef(mrb, E_ARGUMENT_ERROR, "comparison of %T with %v failed", a_val, core_gaps_shown(mrb, b_val));'
+  },
   numeric: {
+    "static mrb_noreturn void\nmrb_int_noconv(" => "#define mrb_as_float(mrb, value) core_gaps_operand(mrb, value, \"Float\")\n\nstatic mrb_noreturn void\nmrb_int_noconv(",
+    '"can\'t convert %Y into Integer", y);' => '"%v can\'t be coerced into Integer", core_gaps_shown(mrb, y));',
+    '(mrb_float)a * mrb_as_float(mrb, y)' => '(mrb_float)a * core_gaps_operand(mrb, y, "Integer")',
+    '(mrb_float)a + mrb_as_float(mrb, y)' => '(mrb_float)a + core_gaps_operand(mrb, y, "Integer")',
+    '(mrb_float)a - mrb_as_float(mrb, y)' => '(mrb_float)a - core_gaps_operand(mrb, y, "Integer")',
+    '(mrb_float)a, mrb_as_float(mrb, y)' => '(mrb_float)a, core_gaps_operand(mrb, y, "Integer")',
+    'mrb_float y = mrb_as_float(mrb, other);' => 'mrb_float y = core_gaps_operand(mrb, other, "Integer");',
+    'pow(mrb_as_float(mrb, x), mrb_as_float(mrb, y))' => 'pow(mrb_as_float(mrb, x), core_gaps_operand(mrb, y, mrb_float_p(x) ? "Float" : "Integer"))',
     "  mrb_value v;\n\n  if (mrb_fixnum_p(obj1) || mrb_float_p(obj1)) {" => "  mrb_value v;\n\n  if (core_gaps_numeric_p(obj1) && !core_gaps_numeric_p(obj2)) return core_gaps_cmp(mrb, obj1, obj2);\n  if (mrb_fixnum_p(obj1) || mrb_float_p(obj1)) {"
   },
   object: {
@@ -26,6 +38,14 @@ CORE_GAPS_CORRECTIONS = {
     '"can\'t modify frozen %T", v));' => 'mrb_string_p(v) || mrb_array_p(v) || mrb_hash_p(v) || mrb_type(v) == MRB_TT_CLASS || mrb_type(v) == MRB_TT_MODULE ? "can\'t modify frozen %T: %!v" : "can\'t modify frozen %T", v, v));'
   },
   string: {
+    '  mrb_value result = mrb_str_new_lit(mrb, "\"");' => "  mrb_value result = mrb_str_new_lit(mrb, \"\\\"\");\n  mrb_bool unicode = inspect && !RSTR_BINARY_P(mrb_str_ptr(str));",
+    "    else {\n      buf[1] = 'x';\n      buf[3] = escape_hexmap" => "    else if (unicode && c < 0x80) {\n      mrb_str_cat_str(mrb, result, mrb_format(mrb, \"\\\\\\\\u00%c%c\", escape_hexmap[c / 16], escape_hexmap[c % 16]));\n    }\n    else {\n      buf[1] = 'x';\n      buf[3] = escape_hexmap",
+    "    if (badcheck && *p == '\\0') {\n      mrb_raise(mrb, E_ARGUMENT_ERROR, \"string contains null byte\");\n    }" => "    if (badcheck && *p == '\\0') goto bad;",
+    '"invalid string for number(%!l)"' => '"invalid value for Integer(): %!l"',
+    '"invalid string for float(%!s)"' => '"invalid value for Float(): %!s"',
+    "        /* base == MRB_INT_MIN: negating it would overflow mrb_int */\n        mrb_raisef(mrb, E_ARGUMENT_ERROR, \"illegal radix %i\", base);" => "        mrb_raisef(mrb, E_ARGUMENT_ERROR, \"invalid radix %i\", base);",
+    "      if (base < 2 || 36 < base) {\n        mrb_raisef(mrb, E_ARGUMENT_ERROR, \"illegal radix %i\", base);" => "      if (base < 2 || 36 < base) {\n        mrb_raisef(mrb, E_ARGUMENT_ERROR, \"invalid radix %i\", base);",
+    "  if (base < 0 || 36 < base) {\n    mrb_raisef(mrb, E_ARGUMENT_ERROR, \"illegal radix %i\", base);" => "  if (base < 0 || 36 < base) {\n    mrb_raisef(mrb, E_ARGUMENT_ERROR, \"invalid radix %i\", base);",
     "  RSTR_ENC_CR_COPY_FOR_SUBSTR(s, orig);\n  return mrb_obj_value(s);" => "  RSTR_ENC_CR_COPY_FOR_SUBSTR(s, orig);\n  CORE_GAPS_COPY_ENCODING_NAME(s, orig);\n  return mrb_obj_value(s);",
     "  if (shared) str_decref(mrb, shared);\n  mrb_free(mrb, buf);\n\n  return mrb_obj_value(s1);" => "  if (shared) str_decref(mrb, shared);\n  mrb_free(mrb, buf);\n  CORE_GAPS_COPY_ENCODING_NAME(s1, s2);\n\n  return mrb_obj_value(s1);",
     "  t = str_new(mrb, 0, slen + s2len);\n  char *pt = RSTR_PTR(t);" => "  if (CORE_GAPS_ENCODING_NAMED(s, s2)) return core_gaps_join(mrb, str_new(mrb, 0, 0), s, s2);\n  t = str_new(mrb, 0, slen + s2len);\n  char *pt = RSTR_PTR(t);",
@@ -33,6 +53,8 @@ CORE_GAPS_CORRECTIONS = {
     'return mrb_bool_value(mrb_str_equal(mrb, str1, str2));' => 'return mrb_bool_value(core_gaps_str_equal_p(mrb, str1, str2));'
   },
   class: {
+    '"missing keyword: %n", *kname' => '"missing keyword: %!n", *kname',
+    '"unknown keyword: %v", ksrc' => '"unknown keyword: %!v", ksrc',
     "static mrb_int\nget_args_fast(" => <<~'C'.chomp,
       static const mrb_value *pickarg;
       #define CONVERTED(mrb, value, type) do { \
@@ -61,6 +83,7 @@ CORE_GAPS_CORRECTIONS = {
     C
   },
   codegen: {
+    '    if (!blk && n == 0 && nk == 0) {' => '    if (!blk && n == 0 && nk == 0 && cast->base.flags & PM_CALL_NODE_FLAGS_VARIABLE_CALL) {',
     "/* Leave an answer at cursp() as a frozen string, which is what CRuby" => <<~'C'.chomp,
       static mrc_bool
       text_size(mrc_node *tree, mrc_int *size)
@@ -158,6 +181,10 @@ CORE_GAPS_CORRECTIONS = {
     C
   },
   vm: {
+    '"%s method \'%n\' called for %T", (priv ? "private" : "protected"), mid, recv);' => '"%s method \'%n\' called for %v", (priv ? "private" : "protected"), mid, core_gaps_described(mrb, recv));',
+    '        RAISE_FORMAT(mrb, E_ARGUMENT_ERROR, "missing keyword: %v", k);' => "        mrb_value text = core_gaps_missing_keywords(mrb, irep, irep->syms[b]);\n        ci = mrb->c->ci;\n        RAISE_FORMAT(mrb, E_ARGUMENT_ERROR, \"%v\", text);",
+    "        mrb_value key1 = mrb_hash_first_key(mrb, kdict);\n        RAISE_FORMAT(mrb, E_ARGUMENT_ERROR, \"unknown keyword: %v\", key1);" => "        mrb_value text = core_gaps_unknown_keywords(mrb, kdict);\n        ci = mrb->c->ci;\n        RAISE_FORMAT(mrb, E_ARGUMENT_ERROR, \"%v\", text);",
+    "    mrb_str_cat_lit(mrb, str, \")\");\n  }\n  mrb_value exc = mrb_exc_new_str(mrb, E_ARGUMENT_ERROR, str);" => "    mrb_str_cat_lit(mrb, str, \")\");\n  }\n  str = core_gaps_with_required_keywords(mrb, str);\n  mrb_value exc = mrb_exc_new_str(mrb, E_ARGUMENT_ERROR, str);",
     "        /* should not happen (tt:string) */\n        regs[a] = mrb_nil_value();\n" => "        {\n          mrb_value text = core_gaps_frozen_text(mrb, &irep->pool[b]);\n          regs[a] = text;\n          mrb_gc_arena_restore(mrb, ai);\n        }\n",
     "    for (const mrb_callinfo *ci = c->ci; ci > c->cibase; ci--) {\n      if (ci->cci > 0) return TRUE;\n    }" => <<~C.chomp,
           static ptrdiff_t boundary;

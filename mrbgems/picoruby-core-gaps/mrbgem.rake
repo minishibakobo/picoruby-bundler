@@ -3,7 +3,10 @@ require_relative 'corrections'
 MRuby::Gem::Specification.new('picoruby-core-gaps') do |spec|
   spec.license = 'MIT'
   spec.author  = 'bash0C7'
+  spec.add_dependency 'picoruby-cruby-core', gemdir: File.expand_path('../picoruby-cruby-core', __dir__)
   spec.add_dependency 'mruby-array-ext'
+  spec.add_dependency 'mruby-method'
+  spec.add_dependency 'mruby-proc-ext'
   spec.add_dependency 'mruby-enumerator'
   spec.add_dependency 'mruby-eval'
   spec.add_dependency 'mruby-pack'

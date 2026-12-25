@@ -42,5 +42,13 @@ mrb_func_t core_gaps_replace_function(mrb_state *mrb, struct RClass *owner, mrb_
 void core_gaps_script_visibility_init(mrb_state *mrb);
 void core_gaps_match_scope_init(mrb_state *mrb);
 void core_gaps_global_alias_init(mrb_state *mrb);
+void core_gaps_messages_init(mrb_state *mrb);
+
+mrb_value core_gaps_shown(mrb_state *mrb, mrb_value object);
+mrb_value core_gaps_described(mrb_state *mrb, mrb_value object);
+mrb_float core_gaps_operand(mrb_state *mrb, mrb_value operand, const char *receiver);
+mrb_value core_gaps_missing_keywords(mrb_state *mrb, const mrb_irep *irep, mrb_sym first);
+mrb_value core_gaps_unknown_keywords(mrb_state *mrb, mrb_value keywords);
+mrb_value core_gaps_with_required_keywords(mrb_state *mrb, mrb_value text);
 
 #endif
