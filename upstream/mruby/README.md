@@ -2,11 +2,12 @@
 
 Fixes for [mruby](https://github.com/mruby/mruby) that are kept here and have not been proposed to it. None is applied to a build of this repository: the builds here take `mrbgems/picoruby-core-gaps/corrections.rb` and the mrbgems, as listed below. When and whether to propose one is decided by the owner of this repository.
 
-Each patch is one commit with its tests, made on mruby `3998a144` (2026-12-24). The author of the commits is a placeholder.
+Each patch is one commit with its tests, made on mruby `3998a144` (2026-12-24) or `f55abed6` (2026-12-25), and all apply to the latter, the mruby of PicoRuby 4.1.0. The author of the commits is a placeholder.
 
 | Patch | What it fixes | What does it here | Verdict |
 | --- | --- | --- | --- |
 | `array-literal-hash` | `[1, a: 2]` gives `[1]`: the hash is dropped without an error | `codegen` in `corrections.rb` | Propose first |
+| `symbol-hash` | `[:a].hash == [:b].hash` under 64-bit word boxing, the default of PicoRuby since 4.1.0 | `__update_hash` in `core_gaps.c` of `picoruby-core-gaps` | Propose first |
 | `dup-prepended` | A change of the `dup` of a class with a prepended module changes the original | `Module#initialize_copy` in `core_gaps.c` of `picoruby-core-gaps` | Propose |
 | `khash-deleted` | A `Set` that elements enter and leave becomes slow, and so does the GC | `Set` on a `Hash` in `picoruby-cruby-core`, `variable` in `corrections.rb` for the GC | Propose |
 | `task-c-boundary` | Code in a block that a C function calls is slow below a deep stack | `vm` in `corrections.rb` | Propose, with the numbers |
@@ -27,11 +28,15 @@ cd tmp/upstream/mruby && rake -m test MRUBY_CONFIG=../../../upstream/mruby/build
 
 When a patch is merged and PicoRuby has that mruby, remove the patch, its script and what does it here.
 
+## Checked on 2026-12-26
+
+All nine together pass mruby's `rake test` on `f55abed6`, built with gcc on Linux x86_64.
+
 ## Checked on 2026-12-24
 
 Built with gcc on Linux x86_64, without PicoRuby and without the mrbgems of this repository.
 
-- Each patch alone passes mruby's `rake test`. All eight together pass it with AddressSanitizer and UndefinedBehaviorSanitizer, leak detection off.
+- Each patch alone passes mruby's `rake test`. The eight without `symbol-hash` together pass it with AddressSanitizer and UndefinedBehaviorSanitizer, leak detection off.
 - The tests of `array-literal-hash` and `dup-prepended` fail without the patch. Those of `khash-deleted` pass either way, since the patch changes the speed only. `task-c-boundary` and `server-backlog` add no test.
 
 ## Text for the proposals
@@ -48,6 +53,15 @@ p r                         # [1]      CRuby: [1, {a: 2}]
 The pairs are dropped without an error. `gen_values()` stops at a keyword hash because the arguments of a call pass it apart from the others. An array literal and the values of `return` have no keywords, so there the hash is the last element. Both ask `gen_values()` with no limit, which is how the patch tells them from a call.
 
 The compiler is in the tree of mruby. `picoruby/mruby-compiler2` is synchronized from it, so the patch goes to mruby.
+
+### symbol-hash
+
+```ruby
+p [:a].hash == [:b].hash          # true   CRuby: false
+p({a: 1}.hash == {b: 1}.hash)     # true   CRuby: false
+```
+
+The hash of a Symbol is its object id. Under 64-bit word boxing that has the number of the symbol in the upper 32 bits, and `__update_hash()` in `enum.c` keeps the lower ones. A `Hash` with such keys still finds the right one, since it compares with `eql?`, but a program that takes the hash itself as a key gets the value of another: dry-schema returned the errors of one field for another.
 
 ### dup-prepended
 

@@ -1,0 +1,44 @@
+From 4e94c0ee102f356626ad99f2d1920ffb2a4829a8 Mon Sep 17 00:00:00 2001
+From: draft <draft@example.invalid>
+Date: Sat, 26 Dec 2026 02:03:59 +0900
+Subject: [PATCH] enum.c: hash a Symbol in an Array by its whole object id
+
+Under 64-bit word boxing the object id of a Symbol, which is its hash, has
+the number of the symbol in the upper 32 bits. __update_hash() kept only the
+lower ones, which are the same for every Symbol, so [:a].hash == [:b].hash
+and {a: 1}.hash == {b: 1}.hash. A program that takes a hash as the key of
+a cache got the value of another key. The upper half is folded in now.
+---
+ src/enum.c      | 4 +++-
+ test/t/array.rb | 6 ++++++
+ 2 files changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/src/enum.c b/src/enum.c
+index a98d4c8..4e830b8 100644
+--- a/src/enum.c
++++ b/src/enum.c
+@@ -16,7 +16,9 @@ enum_update_hash(mrb_state *mrb, mrb_value self)
+   mrb_int hv;
+ 
+   mrb_get_args(mrb, "iii", &hash, &index, &hv);
+-  hash ^= ((uint32_t)hv << (index & 15));
++  /* the object id of a Symbol is in the upper half under 64-bit word boxing */
++  uint32_t folded = (uint32_t)hv ^ (uint32_t)((uint64_t)hv >> 32);
++  hash ^= (folded << (index & 15));
+ 
+   return mrb_int_value(mrb, hash);
+ }
+diff --git a/test/t/array.rb b/test/t/array.rb
+index 51ec852..cb08981 100644
+--- a/test/t/array.rb
++++ b/test/t/array.rb
+@@ -1123,3 +1123,9 @@ assert('Array#==, #eql? and #hash overridden with super') do
+     assert_true a.eql?(b)
+   end
+ end
++
++assert("Array#hash and Hash#hash differ for different Symbols") do
++  assert_not_equal [:first_symbol].hash, [:second_symbol].hash
++  assert_not_equal({first_symbol: 1}.hash, {second_symbol: 1}.hash)
++  assert_equal [:first_symbol].hash, [:first_symbol].hash
++end

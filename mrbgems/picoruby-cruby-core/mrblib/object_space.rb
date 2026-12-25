@@ -17,7 +17,7 @@ module ObjectSpace
     id = CRubyCoreConvert.integer(id)
     [nil, true, false].each { return it if it.object_id == id }
     ObjectSpace.each_object { return it if it.object_id == id }
-    number = id ^ 0.object_id
+    number = id >> 1
     return number if number.object_id == id
     raise RangeError, "\"#{id}\" is not an id value"
   end

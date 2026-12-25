@@ -9,7 +9,6 @@
 #include <mruby/string.h>
 #include <mruby/variable.h>
 
-void mrb_symbol_index_free(void);
 
 struct subclasses {
   struct RClass *superclass;
@@ -116,5 +115,4 @@ mrb_picoruby_scale_gem_init(mrb_state *mrb)
 void
 mrb_picoruby_scale_gem_final(mrb_state *mrb)
 {
-  mrb_symbol_index_free();
 }

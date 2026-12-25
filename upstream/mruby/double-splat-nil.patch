@@ -1,6 +1,6 @@
-From 461dbbf3cb24b1a17d30856372c79d45d0957a80 Mon Sep 17 00:00:00 2001
+From 8798cd6e0d98b4405422a447bb2759275ffc23f9 Mon Sep 17 00:00:00 2001
 From: draft <draft@example.invalid>
-Date: Thu, 24 Dec 2026 14:32:51 +0900
+Date: Sat, 26 Dec 2026 02:03:58 +0900
 Subject: [PATCH] vm.c: take `**nil` as no keywords
 
 `f(**nil)` and `{**nil}` raised TypeError. CRuby takes them as an empty
@@ -11,10 +11,10 @@ hash since 3.4.
  2 files changed, 14 insertions(+), 3 deletions(-)
 
 diff --git a/src/vm.c b/src/vm.c
-index f8359860..6fc33bf8 100644
+index fdea631..406cd86 100644
 --- a/src/vm.c
 +++ b/src/vm.c
-@@ -5178,9 +5178,11 @@ RETRY_TRY_BLOCK:
+@@ -5186,9 +5186,11 @@ RETRY_TRY_BLOCK:
        mrb_value hash = regs[a];
  
        mrb_ensure_hash_type(mrb, hash);
@@ -30,12 +30,12 @@ index f8359860..6fc33bf8 100644
      }
  
 diff --git a/test/t/hash.rb b/test/t/hash.rb
-index 6da0130b..6a2d2910 100644
+index ec5e0cb..1818112 100644
 --- a/test/t/hash.rb
 +++ b/test/t/hash.rb
-@@ -1524,3 +1524,12 @@ assert('Hash#select and Hash#reject keep compare_by_identity') do
-   assert_equal 2, h.reject { false }.size
-   assert_false({"a" => 1}.select { true }.compare_by_identity?)
+@@ -1568,3 +1568,12 @@ assert('Hash#== and #eql? overridden twice with super') do
+   assert_false a == b
+   assert_false a.eql?(b)
  end
 +
 +assert('**nil adds nothing') do
@@ -46,6 +46,3 @@ index 6da0130b..6a2d2910 100644
 +  assert_equal({a: 1}, {a: 1, **nil})
 +  assert_raise(TypeError) { {**1} }
 +end
--- 
-2.43.0
-

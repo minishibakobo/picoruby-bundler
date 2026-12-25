@@ -25,7 +25,7 @@ This repository is the Bundler plugin gem `bundler-picoruby`. The gem ships `plu
 | `mrbgems/hal-task-poll` | PicoRuby build | Yes | The port of `mruby-task` whose scheduler waits for file descriptors, and `IOWatch`, by which `IO.select` names them |
 | `mrbgems/picoruby-encoding-iconv` | PicoRuby build | Yes | The mrbgem that converts a `String` to and from the encodings of `iconv` |
 | `mrbgems/picoruby-posix-native` | PicoRuby build | Yes | The mrbgem that defines `PosixNative` |
-| `mrbgems/picoruby-scale` | PicoRuby build | Yes | The mrbgem that keeps the symbol lookup, `Class#subclasses`, the search of `require` and the GC fast in a program of the size of a Rails app |
+| `mrbgems/picoruby-scale` | PicoRuby build | Yes | The mrbgem that keeps `Class#subclasses`, the search of `require` and the GC fast in a program of the size of a Rails app |
 | `mrbgems/picoruby-cruby-core` | PicoRuby build | Yes | The mrbgem that has, in Ruby, what the core classes of mruby and the built-in gems lack of CRuby's |
 | `mrbgems/picoruby-time-native` | PicoRuby build | Yes | The mrbgem that defines `Time` |
 | `mrbgems/picoruby-core-gaps` | PicoRuby build | Yes | The mrbgem that corrects the VM, the compiler and the C code of mruby's core where gems meet a difference |
@@ -182,7 +182,7 @@ An argument that CRuby converts with `to_str`, `to_int` or `to_hash` goes throug
 
 A subclass of `Module` gets a `new` that calls `Module#initialize` first, also when its own `initialize` calls no `super`. A module of mruby has no table of methods before that call, and a class that included it did not see the methods defined later.
 
-`copy.rb` makes `dup` call `initialize_dup` and `clone` call `initialize_clone`, with `freeze:` when it is given, and takes `clone(freeze:)`. mruby's `dup` and `clone` call an `initialize_copy` that a class defines before these run, so in a class that defines `initialize_copy` and `initialize_dup` or `initialize_clone`, `initialize_copy` runs first. A frozen object copied by `clone(freeze: false)`, or by a `clone` whose `initialize_clone` the class defines, does not keep its singleton methods.
+`copy.rb` gives `clone` the argument `freeze:` and passes it to an `initialize_clone` that the class defines. A frozen object copied by `clone(freeze: false)`, or by a `clone(freeze:)` whose `initialize_clone` the class defines, does not keep its singleton methods.
 
 `set_core.rb` removes the built-in `Set` of `mruby-set`, whose order is that of its hash table, and defines `Set` and `Enumerable#to_set` on a `Hash`, so a `Set` keeps the order its elements were added in, as in CRuby. `Set#instance_variables` leaves out `@hash`, by which psych sees that a `Set` is one of the core.
 
@@ -219,7 +219,7 @@ A subclass of `Module` gets a `new` that calls `Module#initialize` first, also w
 - `eval` takes 0 as the line of a first line that is a comment, as ERB passes it.
 - `String#<<` calls `to_str`, and an ASCII-only string takes the encoding of what is appended to it.
 - `string.to_enum(:scan, regexp).map { $~ }` reads the match in the block. mruby keeps `$~` for each method, and `scan` is called by the methods of `Enumerator`, so `match_scope.c` hands the match on to the method that called them.
-- `if x.nil?` calls the `nil?` of the class of `x`. The compiler makes of it a jump that asks only whether `x` is `nil`, so Active Record wrote `= NULL` for `where(x: nil)`. The Ruby code compiled into the binary keeps the jump.
+- `Array#hash` and `Hash#hash` differ for different symbols. mruby takes the lower half of the hash of an element, which is the same for all symbols, so dry-schema, which caches by such a hash, got the key of another field.
 
 - `# frozen_string_literal: true` freezes the literals of a file, and the same text is the same object in all such files, as in CRuby. The compiler emits `OP_LOADL` for them, which mruby has for numbers and gives `nil` for a string. `frozen_text.c` keeps one string for each text until the process ends, as mruby does for a symbol, and remembers the last ones by their place in the code. The parts of a string with `#{}` are read the same way, so interpolation makes fewer objects.
 - The messages of errors that mruby raises in C are CRuby's: `FrozenError`, a comparison that fails, an operand that cannot be coerced, missing and unknown keywords, and a call of a private method. `messages.c` has what they share. A bare name that is neither a variable nor a method raises `NameError`: the compiler emits `OP_SSEND0` for `x` only and `OP_SSEND` for `x()`, and `method_missing` looks at the instruction of its caller, so a call that succeeds costs nothing.
@@ -242,20 +242,17 @@ A subclass of `Module` gets a `new` that calls `Module#initialize` first, also w
 
 `openssl` is the built-in `picoruby-openssl`, with `OpenSSL::SSL` and `X509::Store` from `picoruby-openssl-ssl` of picoruby-bundler. PicoRuby defines `OpenSSL` at boot, so `openssl_classes.rb` is loaded at boot too. It defines `OpenSSL::Cipher#iv_len=` and the classes of `X509` and `PKey` that gems name, compare with and rescue. Calling `new` of those classes raises `NotImplementedError`.
 
-`picoruby-scale` replaces what takes time in proportion to the size of the program. A Rails app has tens of thousands of symbols, hundreds of thousands of objects and more than a hundred load paths:
+`picoruby-scale` replaces what takes time in proportion to the size of the program. A Rails app has hundreds of thousands of objects and more than a hundred load paths:
 
-- mruby finds a symbol by a hash of 256 chains, or in the whole table once a chain skips more than 255 symbols. `src/symbol_index.c` includes mruby's `symbol.c`, and `mrbgem.rake` takes the object of `symbol.c` out of `libmruby.a`. It defines `mrb_byte_hash` as a macro that finds the symbol in a hash table as large as the symbol table needs and puts it at the head of its chain, where `find_symbol_hash` looks first.
 - `Class#subclasses` of `mruby-class-ext` runs a full GC before it reads the heap. The one here reads the heap without it. While the GC marks, live objects it has not reached look dead, so in that state it reads the heap as `mruby-class-ext` does.
 - `Kernel#__require_find` of `picoruby-require` calls `File.expand_path` for each file name on each load path. The one here joins the two and calls `stat`, and skips the load paths without the directory of the name.
 - `GC.interval_ratio` starts at 108. mruby starts at 200, where the heap fills before a generational collection is due, and each time it fills mruby runs a full GC once a tenth of the heap may be garbage.
-
-`rake picoruby` at a revision of PicoRuby whose `symbol.c` does not call `mrb_byte_hash(name, len)` in a function with the parameter `mrb` fails to compile, and one where `symbol.c` has another object path aborts with the path.
 
 `thread_safe.rb` and `sidekiq.rb` of `picoruby-gem-engines` define a constant in the module of the gem before its file is loaded, and the file finds it there first: a `RUBY_ENGINE` of `"ruby"`, and a `Ractor` that has only `current` and `main`. `Ractor` itself stays undefined, since Rails and other gems freeze their objects for it when it is there.
 
 `nio4r.rb` of `picoruby-gem-engines` empties the pipe that wakes `NIO::Selector#select`. The Ruby code of nio4r reads as many bytes as `stat.size` says, which is 0 for a pipe on Linux, so `select` returned at once from the first wakeup on and the event loop of Action Cable took a whole CPU.
 
-`picoruby-cruby-api` lets the C extension of a gem compile unchanged into PicoRuby. `include/ruby.h` and the headers in `include/ruby` declare the part of CRuby's C API that the extensions use, and `src/cruby_api.c` implements it on mruby. A `VALUE` there is an integer tagged as CRuby tags it, since the `mrb_value` of this build (`MRB_NO_BOXING`) is a struct of two words, which C code written for CRuby cannot compare with `==`. The mrbgem of an extension calls `cruby_api_load(mrb, Init_name)`, which runs the `Init` function of the extension. Its `mrbgem.rake` uses `extension.rb`: `CRubyExtension.unpack` fetches the gem at the version it names from rubygems.org with `gem fetch` and checks its SHA256, and `CRubyExtension.compile` compiles the C files of the gem unchanged.
+`picoruby-cruby-api` lets the C extension of a gem compile unchanged into PicoRuby. `include/ruby.h` and the headers in `include/ruby` declare the part of CRuby's C API that the extensions use, and `src/cruby_api.c` implements it on mruby. A `VALUE` there is an integer tagged as CRuby tags it, since C code written for CRuby compares it with `Qnil` and the like, whose values differ from those of an `mrb_value`. An Integer or a Float that mruby keeps in an object is passed as that object, so that the GC sees it. The mrbgem of an extension calls `cruby_api_load(mrb, Init_name)`, which runs the `Init` function of the extension. Its `mrbgem.rake` uses `extension.rb`: `CRubyExtension.unpack` fetches the gem at the version it names from rubygems.org with `gem fetch` and checks its SHA256, and `CRubyExtension.compile` compiles the C files of the gem unchanged.
 
 CRuby's GC finds what an extension keeps in a C variable, since it scans the C stack. mruby's does not, so an object made in a C function is kept until that function returns to Ruby, also when a callback of `rb_hash_foreach` made it. An extension that calls `rb_hash_foreach` on data of any size names the callback that keeps no object in the define `CRUBY_API_CALLBACK_KEEPS_NOTHING`, and what that one made may go after each element. json does so for the elements of the objects it writes.
 

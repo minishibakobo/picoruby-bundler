@@ -20,7 +20,7 @@ module Bundler
     }.freeze
     BUILD_RULES = Dir[File.expand_path("../../{examples/build_config/*.rb,mrbgems/*.gembox,mrbgems/*/*.{rake,rb}}", __dir__)].sort.freeze
     PICORUBY_REPOSITORY = "https://github.com/picoruby/picoruby.git".freeze
-    PICORUBY_REVISION = "9ac66c5331ae190e65ebe9051c4c80fd7b3fc84a".freeze
+    PICORUBY_REVISION = "09dbb9d040f47916896aae265a44b62241381e14".freeze
     PRISM_VERSION = "2.1.0".freeze
     PRISM_SHA256 = "1c0a7c6dea0e93183390fb123f007564dbe663198e2f86ad87204151147601f3".freeze
     DOWNLOADS = File.join(ENV["XDG_CACHE_HOME"] || File.join(Dir.home, ".cache"), "picoruby-bundler").freeze

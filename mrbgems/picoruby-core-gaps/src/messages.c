@@ -55,7 +55,7 @@ core_gaps_wording(const char *format, va_list arguments)
 mrb_value
 core_gaps_shown(mrb_state *mrb, mrb_value object)
 {
-  if (mrb_immediate_p(object) || mrb_float_p(object)) return mrb_inspect(mrb, object);
+  if (mrb_immediate_p(object) || mrb_float_p(object) || mrb_integer_p(object)) return mrb_inspect(mrb, object);
   return mrb_str_new_cstr(mrb, mrb_obj_classname(mrb, object));
 }
 

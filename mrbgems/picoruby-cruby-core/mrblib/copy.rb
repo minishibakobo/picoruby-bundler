@@ -1,26 +1,23 @@
 module Kernel
-  alias_method :__dup_engine, :dup
   alias_method :__clone_engine, :clone
 
-  def dup
-    copy = __dup_engine
-    copy.__send__(:initialize_dup, self)
-    copy
-  end
-
   def clone(freeze: nil)
-    unless nil == freeze || true == freeze || false == freeze
-      raise ArgumentError, "unexpected value for freeze: #{freeze.class}"
+    return __clone_engine if nil == freeze
+    raise ArgumentError, "unexpected value for freeze: #{freeze.class}" unless true == freeze || false == freeze
+    if Kernel.instance_method(:method).bind_call(self, :initialize_clone).owner == Kernel
+      copy = frozen? && false == freeze ? dup : __clone_engine
+    else
+      copy = self.class.allocate
+      instance_variables.each { copy.instance_variable_set(it, instance_variable_get(it)) }
+      copy.__send__(:initialize_clone, self, freeze:)
     end
-    copy = frozen? && (false == freeze || Kernel.instance_method(:method).bind_call(self, :initialize_clone).owner != Kernel) ? __dup_engine : __clone_engine
-    nil == freeze ? copy.__send__(:initialize_clone, self) : copy.__send__(:initialize_clone, self, freeze:)
-    copy.freeze if !copy.frozen? && (true == freeze || (nil == freeze && frozen?))
-    copy
+    true == freeze ? copy.freeze : copy
   end
 
   private
 
-  def initialize_dup(orig) = self
-
-  def initialize_clone(orig, freeze: nil) = self
+  def initialize_clone(orig, freeze: nil)
+    initialize_copy(orig)
+    self
+  end
 end

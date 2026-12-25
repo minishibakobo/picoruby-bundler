@@ -334,6 +334,16 @@ array_equal(mrb_state *mrb, mrb_value self)
   return mrb_bool_value(mrb_test(mrb_funcall_argv(mrb, object, MRB_OPSYM(eq), 1, &self)));
 }
 
+static mrb_value
+update_hash(mrb_state *mrb, mrb_value self)
+{
+  mrb_int hash, index, element;
+  mrb_get_args(mrb, "iii", &hash, &index, &element);
+  uint64_t mixed = (uint64_t)element * 0x9e3779b97f4a7c15u;
+  mixed = (mixed ^ mixed >> 32 ^ (uint64_t)hash) * 0xff51afd7ed558ccdu;
+  return mrb_int_value(mrb, (mrb_int)((mixed ^ mixed >> 32) >> 3));
+}
+
 static struct RClass*
 copy_link(mrb_state *mrb, struct RClass *copy, struct RClass *link)
 {
@@ -342,9 +352,12 @@ copy_link(mrb_state *mrb, struct RClass *copy, struct RClass *link)
   return copy->super;
 }
 
+static mrb_func_t copy_module;
+
 static mrb_value
 module_initialize_copy(mrb_state *mrb, mrb_value self)
 {
+  copy_module(mrb, self);
   struct RClass *copy = mrb_class_ptr(self);
   struct RClass *original = mrb_class_ptr(mrb_get_arg1(mrb));
   if (!(original->flags & MRB_FL_CLASS_IS_PREPENDED) || copy->super != original->super) return self;
@@ -434,7 +447,8 @@ mrb_picoruby_core_gaps_gem_init(mrb_state *mrb)
   core_gaps_match_scope_init(mrb);
   core_gaps_global_alias_init(mrb);
   core_gaps_messages_init(mrb);
-  mrb_define_private_method_id(mrb, mrb->module_class, MRB_SYM(initialize_copy), module_initialize_copy, MRB_ARGS_REQ(1));
+  mrb_define_module_function_id(mrb, mrb_module_get(mrb, "Enumerable"), MRB_SYM(__update_hash), update_hash, MRB_ARGS_REQ(3));
+  copy_module = core_gaps_replace_function(mrb, mrb->module_class, MRB_SYM(initialize_copy), module_initialize_copy, MRB_ARGS_REQ(1) | MRB_MT_PRIVATE);
   mrb_define_private_method_id(mrb, mrb->module_class, MRB_SYM(ruby2_keywords), module_ruby2_keywords, MRB_ARGS_ANY());
   mrb_define_method_id(mrb, mrb->proc_class, MRB_SYM(ruby2_keywords), proc_ruby2_keywords, MRB_ARGS_NONE());
   compare_strings = core_gaps_replace_function(mrb, mrb->string_class, MRB_OPSYM(cmp), string_compare, MRB_ARGS_REQ(1));

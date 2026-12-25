@@ -91,6 +91,7 @@ free_boxed_number(mrb_state *mrb, void *pointer)
 static VALUE
 box_number(mrb_value number)
 {
+  if (!mrb_immediate_p(number)) return (VALUE)mrb_ptr(number);
   mrb_value *box = mrb_malloc(state, sizeof(mrb_value));
   *box = number;
   return (VALUE)mrb_data_object_alloc(state, state->object_class, box, &boxed_number_type);

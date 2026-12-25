@@ -17,9 +17,6 @@ CORE_GAPS_CORRECTIONS = {
     '"comparison of %T with %T failed", a, b);' => '"comparison of %T with %v failed", a, core_gaps_shown(mrb, b));',
     'mrb_raise(mrb, E_ARGUMENT_ERROR, "comparison failed");' => 'mrb_raisef(mrb, E_ARGUMENT_ERROR, "comparison of %T with %v failed", a_val, core_gaps_shown(mrb, b_val));'
   },
-  kernel: {
-    "  for (mrb_callinfo *ci=&mrb->c->ci[-1]; ci>=mrb->c->cibase; ci--) {\n    if (ci->mid == mid && mrb_obj_eq(mrb, obj1, ci->stack[0])) {" => "  for (mrb_callinfo *ci=&mrb->c->ci[-1]; ci>=mrb->c->cibase; ci--) {\n    if (ci->mid == mid && mrb_obj_eq(mrb, obj1, ci->stack[0]) && mrb_vm_ci_target_class(ci) == mrb_vm_ci_target_class(mrb->c->ci)) {"
-  },
   eval: {
     'const char *expr, mrb_int exprlen, const char *file)' => 'const char *expr, mrb_int exprlen, const char *file, mrb_int line)',
     '  d.cxt->upper = proc;' => "  d.cxt->upper = proc;\n  d.cxt->lineno = (uint16_t)line;",
@@ -150,7 +147,6 @@ CORE_GAPS_CORRECTIONS = {
     "        codegen(s, (mrc_node *)cast->parts.nodes[i], VAL);\n        pop();\n        if (str_begin || 0 < i) {" => "        gen_part(s, (mrc_node *)cast->parts.nodes[i]);\n        pop();\n        if (str_begin || 0 < i) {",
     'if (limit == 0) limit = GEN_LIT_ARY_MAX;' => "int literal = limit == 0;\n  if (literal) limit = GEN_LIT_ARY_MAX;",
     'if (nint(t) == PM_KEYWORD_HASH_NODE) break;' => 'if (nint(t) == PM_KEYWORD_HASH_NODE && !literal) break;',
-    'MRC_SYM_2(nil_p)' => 'MRC_SYM_2(errinfo)',
     "exceptions.size == 0) {\n    genop_2(s, OP_GETCONST, cursp(), new_sym(s, MRC_SYM_1(StandardError)));" => "exceptions.size == 0) {\n    genop_1(s, OP_OCLASS, cursp());\n    genop_2(s, OP_GETMCNST, cursp(), new_sym(s, MRC_SYM_1(StandardError)));",
     "is StandardError */\n      genop_2(s, OP_GETCONST, cursp(), new_sym(s, MRC_SYM_1(StandardError)));" => "is StandardError */\n      genop_1(s, OP_OCLASS, cursp());\n      genop_2(s, OP_GETMCNST, cursp(), new_sym(s, MRC_SYM_1(StandardError)));",
     'if (ma > 0x1f || oa > 0x1f || pa > 0x1f || ka > 0x1f) {' => 'if (ma > 0x1f || oa > 0x1f || pa > 0x1f) {',
