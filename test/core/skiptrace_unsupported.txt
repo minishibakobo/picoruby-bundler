@@ -1,1 +1,1 @@
-Exception#bindings(error the VM raises): bindex takes the bindings of every error in a TracePoint for :raise, and PicoRuby has no TracePoint, so an error that C code raises, such as Integer("z") or 1 / 0, passes no Ruby code of the polyfill and answers [] (bash0C7/picoruby-polyfill#14)
+Exception#bindings(error the VM raises): bindex takes the bindings of every error in a TracePoint for :raise, and PicoRuby has no TracePoint, so an error that C code raises, such as Integer("z") or 1 / 0, passes no Ruby code of the polyfill and answers [] (#11)
