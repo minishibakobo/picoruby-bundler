@@ -1,10 +1,12 @@
 module CRubyCoreTranscoder
   module_function
 
+  def plain(name) = Encoding::Name === name ? name.name : name
+
   def legacy?(name) = !["UTF-8", "ASCII-8BIT", "US-ASCII"].include?(name)
 
   def canonical(name)
-    Encoding.find(name).to_s
+    Encoding.find(name)
   rescue ArgumentError
     nil
   end
@@ -124,8 +126,8 @@ module CRubyCoreTranscoder
   def error(type, message, source, target, variable, value)
     type.new(message).tap do |error|
       error.instance_variable_set(variable, value)
-      error.instance_variable_set(:@source_encoding_name, source)
-      error.instance_variable_set(:@destination_encoding_name, target)
+      error.instance_variable_set(:@source_encoding_name, CRubyCoreTranscoder.plain(source))
+      error.instance_variable_set(:@destination_encoding_name, CRubyCoreTranscoder.plain(target))
     end
   end
 end

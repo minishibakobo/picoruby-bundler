@@ -281,3 +281,14 @@ class Integer
 
   def [](position, *length) = Range === position ? __bits(position, *length) : __bits(CRubyCoreConvert.integer(position), *length)
 end
+
+class Complex
+  I = Complex(0, 1)
+
+  def dup = self
+
+  def clone(freeze: true)
+    raise ArgumentError, "can't unfreeze Complex" if freeze == false
+    self
+  end
+end

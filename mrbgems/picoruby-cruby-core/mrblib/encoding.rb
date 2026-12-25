@@ -1,5 +1,4 @@
 module Encoding
-  GB18030 = "GB18030".freeze
 
   def self.list = @list.dup
 
@@ -26,12 +25,12 @@ module Encoding
 
   private_class_method :__encoding_from
 
-  def self.locale_charmap = UTF_8
+  def self.locale_charmap = UTF_8.name
 
   def self.find(name)
     key = CRubyCoreConvert.string(name)
     lowered = key.downcase
-    return locale_charmap if lowered == "locale"
+    return UTF_8 if lowered == "locale"
     return default_external if lowered == "external" || lowered == "filesystem"
     return default_internal if lowered == "internal"
     i = 0
@@ -59,12 +58,17 @@ module Encoding
 
 end
 
-class String
-  def name = self
+class Encoding::Name
+  include Encoding
+
+  def inspect
+    shown = self == Encoding::BINARY ? "BINARY (ASCII-8BIT)" : name
+    "#<Encoding:#{shown}#{" (dummy)" if dummy?}>"
+  end
 
   def names
     aliases = Encoding.aliases
-    names = [self]
+    names = [name]
     keys = aliases.keys
     i = 0
     while i < keys.size

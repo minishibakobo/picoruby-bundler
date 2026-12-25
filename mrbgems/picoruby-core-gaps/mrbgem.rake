@@ -6,6 +6,7 @@ MRuby::Gem::Specification.new('picoruby-core-gaps') do |spec|
   spec.add_dependency 'picoruby-cruby-core', gemdir: File.expand_path('../picoruby-cruby-core', __dir__)
   spec.add_dependency 'mruby-array-ext'
   spec.add_dependency 'mruby-method'
+  spec.add_dependency 'mruby-struct'
   spec.add_dependency 'mruby-proc-ext'
   spec.add_dependency 'mruby-enumerator'
   spec.add_dependency 'mruby-eval'
@@ -22,6 +23,7 @@ MRuby::Gem::Specification.new('picoruby-core-gaps') do |spec|
   mruby = "#{MRUBY_ROOT}/mrbgems/picoruby-mruby/lib/mruby"
   compiler = build.gems['mruby-compiler']
   regexp = build.gems['mruby-regexp']
+  owners = { codegen: compiler, eval: build.gems['mruby-eval'] }
   regexp_header = "#{build_dir}/corrected/include/re_internal.h"
   regexp_sources = Dir.children("#{regexp.dir}/src").filter_map { File.basename(it, '.c').to_sym if it.end_with?('.c') }
 
@@ -40,7 +42,7 @@ MRuby::Gem::Specification.new('picoruby-core-gaps') do |spec|
   cc.include_paths << "#{MRUBY_ROOT}/mrbgems" << "#{mruby}/src" << "#{compiler.dir}/src" << "#{build.gems['mruby-task'].dir}/include" << "#{regexp.dir}/src"
 
   (CORE_GAPS_CORRECTIONS.keys - [:re_internal] | regexp_sources).each do |name|
-    owner = regexp_sources.include?(name) ? regexp : { codegen: compiler }[name]
+    owner = regexp_sources.include?(name) ? regexp : owners[name]
     sources, objects, list =
       if owner
         ["#{owner.dir}/src", "#{owner.build_dir}/src", owner.objs]

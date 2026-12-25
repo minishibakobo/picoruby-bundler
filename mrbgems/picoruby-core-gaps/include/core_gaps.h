@@ -31,6 +31,7 @@ struct RString;
 
 mrb_value core_gaps_encoding_name(mrb_state *mrb, struct RString *string);
 void core_gaps_set_encoding_name(mrb_state *mrb, struct RString *string, mrb_value name);
+mrb_bool core_gaps_same_encoding_p(mrb_state *mrb, struct RString *string, struct RString *other);
 mrb_bool core_gaps_ascii_compatible_p(mrb_value name);
 mrb_value core_gaps_join(mrb_state *mrb, struct RString *to, struct RString *head, struct RString *tail);
 

@@ -185,6 +185,8 @@ A subclass of `Module` gets a `new` that calls `Module#initialize` first, also w
 
 `set_core.rb` removes the built-in `Set` of `mruby-set`, whose order is that of its hash table, and defines `Set` and `Enumerable#to_set` on a `Hash`, so a `Set` keeps the order its elements were added in, as in CRuby. `Set#instance_variables` leaves out `@hash`, by which psych sees that a `Set` is one of the core.
 
+`hash.rb` and `range.rb` replace methods that mruby has in Ruby and that differ. `Hash#delete_if`, `select!` and the like called the `delete` and `[]` that a subclass overrides, and `Range#cover?` of a range answered whether the two overlap.
+
 `marshal.rb` is `Marshal` in CRuby's format, in place of `picoruby-marshal`, which was made for dRuby: that one has no `Struct`, `Range`, `Time` or links, and wrote an integer past 64 bits as another number without an error. The output is the same as CRuby's byte for byte, except for what mruby does not have, such as a String in US-ASCII and nanoseconds.
 
 `coverage.rb` is a `Coverage` that measures nothing and says so on stderr. Many gems require simplecov at the start of their tests, which then run.
@@ -218,6 +220,12 @@ A subclass of `Module` gets a `new` that calls `Module#initialize` first, also w
 
 - `# frozen_string_literal: true` freezes the literals of a file, and the same text is the same object in all such files, as in CRuby. The compiler emits `OP_LOADL` for them, which mruby has for numbers and gives `nil` for a string. `frozen_text.c` keeps one string for each text until the process ends, as mruby does for a symbol, and remembers the last ones by their place in the code. The parts of a string with `#{}` are read the same way, so interpolation makes fewer objects.
 - The messages of errors that mruby raises in C are CRuby's: `FrozenError`, a comparison that fails, an operand that cannot be coerced, missing and unknown keywords, and a call of a private method. `messages.c` has what they share. A bare name that is neither a variable nor a method raises `NameError`: the compiler emits `OP_SSEND0` for `x` only and `OP_SSEND` for `x()`, and `method_missing` looks at the instruction of its caller, so a call that succeeds costs nothing.
+- `f(**options)` with an empty `options` passes no argument to a method without keywords. It raised `ArgumentError`, and tilt calls each template so.
+- `Struct` classes hand on the keywords of a `ruby2_keywords` method, and `Proc#ruby2_keywords` marks the block.
+- `super` in an `inspect` that a subclass of `Hash` or `Array` overrides is not taken for a recursion.
+- Two strings of the same bytes above ASCII in different encodings are not equal, also as keys of a `Hash`. A key of a subclass of `String` keeps its class.
+- `alias_method` in a module finds the methods of `Object`, such as `sprintf`.
+- A call in a chain over several lines has the line of its method name in a backtrace.
 - `Proc#parameters` and `Method#parameters` give `:keyreq` for a required keyword. mruby gives `:key` for all.
 - A `String` keeps the name of an encoding other than UTF-8 and BINARY, and what is cut out of it or joined with it has the name too. Joining two strings whose encodings do not go together raises `Encoding::CompatibilityError`. `encoding_name.c` has the rules, and `corrections.rb` calls them from the four functions of `string.c` that all others use. They cost a test of one flag for a string without a name.
 

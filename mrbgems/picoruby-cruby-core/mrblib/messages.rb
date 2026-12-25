@@ -100,3 +100,7 @@ module Comparable
   def >(other) = (self <=> other || CRubyCoreMessages.not_comparable(self, other)) > 0
   def >=(other) = (self <=> other || CRubyCoreMessages.not_comparable(self, other)) >= 0
 end
+
+class Struct
+  def self.__new_with_keywords(arguments, keywords, &) = new(*arguments, **keywords, &)
+end

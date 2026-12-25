@@ -1,3 +1,5 @@
+#include <string.h>
+
 #include <mruby.h>
 #include <mruby/class.h>
 #include <mruby/error.h>
@@ -40,6 +42,18 @@ core_gaps_ascii_compatible_p(mrb_value name)
     if (strncmp(RSTRING_PTR(name), incompatible[i], strlen(incompatible[i])) == 0) return FALSE;
   }
   return TRUE;
+}
+
+mrb_bool
+core_gaps_same_encoding_p(mrb_state *mrb, struct RString *string, struct RString *other)
+{
+  if (RSTR_BINARY_P(string) == RSTR_BINARY_P(other) && !CORE_GAPS_ENCODING_NAMED(string, other)) return TRUE;
+  mrb_value name = core_gaps_encoding_name(mrb, string), other_name = core_gaps_encoding_name(mrb, other);
+  if (RSTR_LEN(string) == 0) return TRUE;
+  if (ascii_only(string) && core_gaps_ascii_compatible_p(name) && core_gaps_ascii_compatible_p(other_name)) return TRUE;
+  if (RSTR_BINARY_P(string) != RSTR_BINARY_P(other)) return FALSE;
+  if (mrb_nil_p(name) || mrb_nil_p(other_name)) return mrb_nil_p(name) && mrb_nil_p(other_name);
+  return RSTRING_LEN(name) == RSTRING_LEN(other_name) && memcmp(RSTRING_PTR(name), RSTRING_PTR(other_name), RSTRING_LEN(name)) == 0;
 }
 
 static const char *

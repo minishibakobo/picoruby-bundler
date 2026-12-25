@@ -172,3 +172,13 @@ class Enumerator::Lazy
     block ? Enumerator.instance_method(:with_index).bind_call(self, 0, &block) : with_index
   end
 end
+
+class Enumerator
+  def with_object(object)
+    return to_enum(:with_object, object) unless block_given?
+    each { |*values| yield(values.size > 1 ? values : values[0], object) }
+    object
+  end
+
+  alias each_with_object with_object
+end

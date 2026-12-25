@@ -276,6 +276,64 @@ module_ruby2_keywords(mrb_state *mrb, mrb_value self)
   return mrb_nil_value();
 }
 
+static mrb_value
+proc_ruby2_keywords(mrb_state *mrb, mrb_value self)
+{
+  const struct RProc *proc = mrb_proc_ptr(self);
+  if (MRB_PROC_CFUNC_P(proc) || MRB_PROC_ALIAS_P(proc)) return self;
+  mrb_irep *irep = (mrb_irep *)proc->body.irep;
+  if (!(irep->flags & MRB_IREP_NO_FREE)) irep->flags |= IREP_MARKS_KEYWORDS;
+  return self;
+}
+
+static mrb_func_t compare_strings, equal_arrays, define_struct;
+
+static mrb_func_t make_struct;
+
+static mrb_value
+struct_make(mrb_state *mrb, mrb_value self)
+{
+  mrb_int count = mrb_get_argc(mrb);
+  mrb_value last = !mrb->c->ci->kw && count > 0 ? mrb_get_argv(mrb)[count - 1] : mrb_nil_value();
+  if (!mrb_hash_p(last) || !(mrb_hash_ptr(last)->flags & HASH_IS_KEYWORDS)) return make_struct(mrb, self);
+  const mrb_value *arguments;
+  mrb_value block;
+  mrb_get_args(mrb, "*&", &arguments, &count, &block);
+  mrb_value parts[] = {mrb_ary_new_from_values(mrb, count - 1, arguments), last};
+  return mrb_funcall_with_block(mrb, self, mrb_intern_lit(mrb, "__new_with_keywords"), 2, parts, block);
+}
+
+static mrb_value
+struct_define(mrb_state *mrb, mrb_value self)
+{
+  mrb_value defined = define_struct(mrb, self);
+  if (mrb_class_p(defined)) make_struct = core_gaps_replace_function(mrb, mrb_singleton_class_ptr(mrb, defined), MRB_SYM(new), struct_make, MRB_ARGS_ANY());
+  return defined;
+}
+
+static mrb_value
+string_compare(mrb_state *mrb, mrb_value self)
+{
+  mrb_value object = mrb_get_arg1(mrb);
+  if (mrb_string_p(object)) {
+    mrb_value order = compare_strings(mrb, self);
+    if (!mrb_integer_p(order) || mrb_integer(order) != 0 || core_gaps_same_encoding_p(mrb, mrb_str_ptr(self), mrb_str_ptr(object))) return order;
+    return mrb_int_value(mrb, RSTR_BINARY_P(mrb_str_ptr(self)) ? -1 : 1);
+  }
+  if (mrb_immediate_p(object)) return mrb_nil_value();
+  if (!mrb_respond_to(mrb, object, MRB_SYM(to_str)) || !mrb_respond_to(mrb, object, MRB_OPSYM(cmp))) return mrb_nil_value();
+  mrb_value order = mrb_funcall_argv(mrb, object, MRB_OPSYM(cmp), 1, &self);
+  return mrb_integer_p(order) ? mrb_int_value(mrb, -mrb_integer(order)) : mrb_nil_value();
+}
+
+static mrb_value
+array_equal(mrb_state *mrb, mrb_value self)
+{
+  mrb_value object = mrb_get_arg1(mrb);
+  if (mrb_array_p(object) || mrb_immediate_p(object) || !mrb_respond_to(mrb, object, MRB_SYM(to_ary))) return equal_arrays(mrb, self);
+  return mrb_bool_value(mrb_test(mrb_funcall_argv(mrb, object, MRB_OPSYM(eq), 1, &self)));
+}
+
 static struct RClass*
 copy_link(mrb_state *mrb, struct RClass *copy, struct RClass *link)
 {
@@ -378,6 +436,12 @@ mrb_picoruby_core_gaps_gem_init(mrb_state *mrb)
   core_gaps_messages_init(mrb);
   mrb_define_private_method_id(mrb, mrb->module_class, MRB_SYM(initialize_copy), module_initialize_copy, MRB_ARGS_REQ(1));
   mrb_define_private_method_id(mrb, mrb->module_class, MRB_SYM(ruby2_keywords), module_ruby2_keywords, MRB_ARGS_ANY());
+  mrb_define_method_id(mrb, mrb->proc_class, MRB_SYM(ruby2_keywords), proc_ruby2_keywords, MRB_ARGS_NONE());
+  compare_strings = core_gaps_replace_function(mrb, mrb->string_class, MRB_OPSYM(cmp), string_compare, MRB_ARGS_REQ(1));
+  struct RClass *struct_class = mrb_class_get(mrb, "Struct");
+  struct RClass *struct_singleton = mrb_singleton_class_ptr(mrb, mrb_obj_value(struct_class));
+  define_struct = core_gaps_replace_function(mrb, struct_singleton, MRB_SYM(new), struct_define, MRB_ARGS_ANY());
+  equal_arrays = core_gaps_replace_function(mrb, array, MRB_OPSYM(eq), array_equal, MRB_ARGS_REQ(1));
   mrb_define_class_method_id(mrb, mrb->hash_class, MRB_SYM(ruby2_keywords_hash), hash_ruby2_keywords_hash, MRB_ARGS_REQ(1));
   mrb_define_class_method_id(mrb, mrb->hash_class, MRB_SYM_Q(ruby2_keywords_hash), hash_ruby2_keywords_hash_p, MRB_ARGS_REQ(1));
 }

@@ -1,5 +1,6 @@
 CORE_GAPS_CORRECTIONS = {
   hash: {
+    'if (mrb_string_p(key) && !mrb_frozen_p(mrb_str_ptr(key)) && !h_identity_p(h)) {' => 'if (mrb_string_p(key) && !mrb_frozen_p(mrb_str_ptr(key)) && !h_identity_p(h) && mrb_obj_class(mrb, key) == mrb->string_class) {',
     "  hash_modify(mrb, hash1);\n  mrb_ensure_hash_type(mrb, hash2);\n  h1 = mrb_hash_ptr(hash1);" => "  if (mrb_nil_p(hash2)) return;\n  hash2 = core_gaps_to_hash(mrb, hash2);\n  hash_modify(mrb, hash1);\n  mrb_ensure_hash_type(mrb, hash2);\n  h1 = mrb_hash_ptr(hash1);"
   },
   variable: {
@@ -15,6 +16,18 @@ CORE_GAPS_CORRECTIONS = {
   array: {
     '"comparison of %T with %T failed", a, b);' => '"comparison of %T with %v failed", a, core_gaps_shown(mrb, b));',
     'mrb_raise(mrb, E_ARGUMENT_ERROR, "comparison failed");' => 'mrb_raisef(mrb, E_ARGUMENT_ERROR, "comparison of %T with %v failed", a_val, core_gaps_shown(mrb, b_val));'
+  },
+  kernel: {
+    "  for (mrb_callinfo *ci=&mrb->c->ci[-1]; ci>=mrb->c->cibase; ci--) {\n    if (ci->mid == mid && mrb_obj_eq(mrb, obj1, ci->stack[0])) {" => "  for (mrb_callinfo *ci=&mrb->c->ci[-1]; ci>=mrb->c->cibase; ci--) {\n    if (ci->mid == mid && mrb_obj_eq(mrb, obj1, ci->stack[0]) && mrb_vm_ci_target_class(ci) == mrb_vm_ci_target_class(mrb->c->ci)) {"
+  },
+  eval: {
+    'const char *expr, mrb_int exprlen, const char *file)' => 'const char *expr, mrb_int exprlen, const char *file, mrb_int line)',
+    '  d.cxt->upper = proc;' => "  d.cxt->upper = proc;\n  d.cxt->lineno = (uint16_t)line;",
+    'binding_eval_prepare(mrb, binding, s, len, file);' => 'binding_eval_prepare(mrb, binding, s, len, file, line);',
+    'struct mrb_parser_state *p, const char *file)' => 'struct mrb_parser_state *p, const char *file, int line)',
+    'binding_eval_error_check(mrb, p->pstate, p->file);' => 'binding_eval_error_check(mrb, p->pstate, p->file, p->cxt->lineno > 0 ? p->cxt->lineno - 1 : 0);',
+    "      mrb_raise(mrb, E_SYNTAX_ERROR, \"compile error\");\n    }\n    if (file) {\n      str = mrb_format(mrb, \"file %s line %d: %s\",\n                       file,\n                       p->error_buffer[0].lineno,\n                       p->error_buffer[0].message);\n    }\n    else {\n      str = mrb_format(mrb, \"line %d: %s\",\n                       p->error_buffer[0].lineno,\n                       p->error_buffer[0].message);\n    }\n" => "      mrb_raise(mrb, E_SYNTAX_ERROR, \"compile error\");\n    }\n    str = mrb_format(mrb, \"%s:%d: %s\", file ? file : \"(eval)\", (int)p->error_buffer[0].lineno + (int)line - 1, p->error_buffer[0].message);\n",
+    "    mrb_value str;\n\n    if (file) {\n      str = mrb_format(mrb, \"file %s line %d: %s\",\n                       file,\n                       p->error_buffer[0].lineno,\n                       p->error_buffer[0].message);\n    }\n    else {\n      str = mrb_format(mrb, \"line %d: %s\",\n                       p->error_buffer[0].lineno,\n                       p->error_buffer[0].message);\n    }\n" => "    mrb_value str;\n\n    str = mrb_format(mrb, \"%s:%d: %s\", file ? file : \"(eval)\", (int)p->error_buffer[0].lineno + line, p->error_buffer[0].message);\n"
   },
   numeric: {
     "static mrb_noreturn void\nmrb_int_noconv(" => "#define mrb_as_float(mrb, value) core_gaps_operand(mrb, value, \"Float\")\n\nstatic mrb_noreturn void\nmrb_int_noconv(",
@@ -38,6 +51,7 @@ CORE_GAPS_CORRECTIONS = {
     '"can\'t modify frozen %T", v));' => 'mrb_string_p(v) || mrb_array_p(v) || mrb_hash_p(v) || mrb_type(v) == MRB_TT_CLASS || mrb_type(v) == MRB_TT_MODULE ? "can\'t modify frozen %T: %!v" : "can\'t modify frozen %T", v, v));'
   },
   string: {
+    "  return (memcmp(RSTRING_PTR(str1), RSTRING_PTR(str2), (size_t)len) == 0);\n}" => "  if (memcmp(RSTRING_PTR(str1), RSTRING_PTR(str2), (size_t)len) != 0) return FALSE;\n  return core_gaps_same_encoding_p(mrb, mrb_str_ptr(str1), mrb_str_ptr(str2));\n}",
     '  mrb_value result = mrb_str_new_lit(mrb, "\"");' => "  mrb_value result = mrb_str_new_lit(mrb, \"\\\"\");\n  mrb_bool unicode = inspect && !RSTR_BINARY_P(mrb_str_ptr(str));",
     "    else {\n      buf[1] = 'x';\n      buf[3] = escape_hexmap" => "    else if (unicode && c < 0x80) {\n      mrb_str_cat_str(mrb, result, mrb_format(mrb, \"\\\\\\\\u00%c%c\", escape_hexmap[c / 16], escape_hexmap[c % 16]));\n    }\n    else {\n      buf[1] = 'x';\n      buf[3] = escape_hexmap",
     "    if (badcheck && *p == '\\0') {\n      mrb_raise(mrb, E_ARGUMENT_ERROR, \"string contains null byte\");\n    }" => "    if (badcheck && *p == '\\0') goto bad;",
@@ -53,6 +67,7 @@ CORE_GAPS_CORRECTIONS = {
     'return mrb_bool_value(mrb_str_equal(mrb, str1, str2));' => 'return mrb_bool_value(core_gaps_str_equal_p(mrb, str1, str2));'
   },
   class: {
+    "  mrb_method_t m = mrb_method_search_vm(mrb, &owner, b);\n  if (MRB_METHOD_UNDEF_P(m)) {\n    mrb_name_error(mrb, b, \"undefined method '%n' for class %C\", b, c);" => "  mrb_method_t m = mrb_method_search_vm(mrb, &owner, b);\n  if (MRB_METHOD_UNDEF_P(m) && c->tt == MRB_TT_MODULE) {\n    owner = mrb->object_class;\n    m = mrb_method_search_vm(mrb, &owner, b);\n  }\n  if (MRB_METHOD_UNDEF_P(m)) {\n    mrb_name_error(mrb, b, \"undefined method '%n' for class %C\", b, c);",
     '"missing keyword: %n", *kname' => '"missing keyword: %!n", *kname',
     '"unknown keyword: %v", ksrc' => '"unknown keyword: %!v", ksrc',
     "static mrb_int\nget_args_fast(" => <<~'C'.chomp,
@@ -83,6 +98,7 @@ CORE_GAPS_CORRECTIONS = {
     C
   },
   codegen: {
+    "  push();pop();\n  s->sp = sp_save;\n" => "  push();pop();\n  s->sp = sp_save;\n  if (cast->receiver && cast->message_loc.start > cast->base.location.start) {\n    pm_node_t message = {.location = {.start = cast->message_loc.start}};\n    s->lineno = node_lineno(s->c, (mrc_node *)&message);\n  }\n",
     '    if (!blk && n == 0 && nk == 0) {' => '    if (!blk && n == 0 && nk == 0 && cast->base.flags & PM_CALL_NODE_FLAGS_VARIABLE_CALL) {',
     "/* Leave an answer at cursp() as a frozen string, which is what CRuby" => <<~'C'.chomp,
       static mrc_bool
@@ -181,6 +197,7 @@ CORE_GAPS_CORRECTIONS = {
     C
   },
   vm: {
+    "  mrb_int m1 = MRB_ASPEC_REQ(a);\n\n  /* no other args */\n" => "  mrb_int m1 = MRB_ASPEC_REQ(a);\n\n  if (ci->kw && argc < 15 && mrb_hash_p(regs[argc+1]) && mrb_hash_empty_p(mrb, regs[argc+1]) && !MRB_ASPEC_KEY(a) && !MRB_ASPEC_KDICT(a)) {\n    regs[argc+1] = regs[argc+2];\n    ci->kw = 0;\n  }\n  /* no other args */\n",
     '"%s method \'%n\' called for %T", (priv ? "private" : "protected"), mid, recv);' => '"%s method \'%n\' called for %v", (priv ? "private" : "protected"), mid, core_gaps_described(mrb, recv));',
     '        RAISE_FORMAT(mrb, E_ARGUMENT_ERROR, "missing keyword: %v", k);' => "        mrb_value text = core_gaps_missing_keywords(mrb, irep, irep->syms[b]);\n        ci = mrb->c->ci;\n        RAISE_FORMAT(mrb, E_ARGUMENT_ERROR, \"%v\", text);",
     "        mrb_value key1 = mrb_hash_first_key(mrb, kdict);\n        RAISE_FORMAT(mrb, E_ARGUMENT_ERROR, \"unknown keyword: %v\", key1);" => "        mrb_value text = core_gaps_unknown_keywords(mrb, kdict);\n        ci = mrb->c->ci;\n        RAISE_FORMAT(mrb, E_ARGUMENT_ERROR, \"%v\", text);",

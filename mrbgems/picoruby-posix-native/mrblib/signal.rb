@@ -26,6 +26,7 @@ module Signal
     def trap(signal, command = nil, &block)
       number = __number(signal)
       command = command.to_s if Symbol === command
+      command = "DEFAULT" if command == "-"
       return __trap_interrupt(signal, command, &block) if number == list["INT"] || number == 0
       name = signame(number)
       Kernel.raise ArgumentError, "can't trap reserved signal: SIG#{name}" if RESERVED.include?(name)
