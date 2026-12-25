@@ -275,3 +275,9 @@ class String
   def to_r = CRubyCoreNumeric.rational(self).first
   def to_c = CRubyCoreNumeric.complex(self).first
 end
+
+class Integer
+  alias __bits []
+
+  def [](position, *length) = Range === position ? __bits(position, *length) : __bits(CRubyCoreConvert.integer(position), *length)
+end

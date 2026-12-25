@@ -16,15 +16,49 @@ CORE_GAPS_CORRECTIONS = {
     "  mrb_value v;\n\n  if (mrb_fixnum_p(obj1) || mrb_float_p(obj1)) {" => "  mrb_value v;\n\n  if (core_gaps_numeric_p(obj1) && !core_gaps_numeric_p(obj2)) return core_gaps_cmp(mrb, obj1, obj2);\n  if (mrb_fixnum_p(obj1) || mrb_float_p(obj1)) {"
   },
   object: {
-    "    return mrb_str_equal(mrb, obj1, obj2);\n  }\n  struct RClass *c" => "    return core_gaps_str_equal_p(mrb, obj1, obj2);\n  }\n  struct RClass *c"
+    "    return mrb_str_equal(mrb, obj1, obj2);\n  }\n  struct RClass *c" => "    return core_gaps_str_equal_p(mrb, obj1, obj2);\n  }\n  struct RClass *c",
+    '    mrb_raisef(mrb, E_TYPE_ERROR, "%Y cannot be converted to Integer", val);' => '    mrb_raisef(mrb, E_TYPE_ERROR, mrb_nil_p(val) ? "no implicit conversion from nil to integer" : "no implicit conversion of %Y into Integer", val);',
+    '"%Y cannot be converted to String", str' => '"no implicit conversion of %Y into String", str',
+    '"%Y cannot be converted to Array", ary' => '"no implicit conversion of %Y into Array", ary',
+    '"%Y cannot be converted to Hash", hash' => '"no implicit conversion of %Y into Hash", hash'
   },
   string: {
     'return mrb_bool_value(mrb_str_equal(mrb, str1, str2));' => 'return mrb_bool_value(core_gaps_str_equal_p(mrb, str1, str2));'
+  },
+  class: {
+    "static mrb_int\nget_args_fast(" => <<~'C'.chomp,
+      static const mrb_value *pickarg;
+      #define CONVERTED(mrb, value, type) do { \
+        if (!core_gaps_argument_p(value, type)) { \
+          mrb_int at = (mrb_int)(&(value) - argv); \
+          argv = core_gaps_convert_argument(mrb, argv, at, type); \
+          pickarg = argv + at; \
+        } \
+      } while (0)
+      #define mrb_ensure_string_type(mrb, value) CONVERTED(mrb, value, MRB_TT_STRING)
+      #define mrb_ensure_array_type(mrb, value) CONVERTED(mrb, value, MRB_TT_ARRAY)
+      #define mrb_ensure_hash_type(mrb, value) CONVERTED(mrb, value, MRB_TT_HASH)
+
+      static mrb_int
+      get_args_fast(
+    C
+    '      *ip = mrb_as_int(mrb, argv[i++]);' => "      CONVERTED(mrb, argv[i], MRB_TT_INTEGER);\n      *ip = mrb_as_int(mrb, argv[i++]);",
+    '          *p = mrb_as_int(mrb, *pickarg);' => "          CONVERTED(mrb, *pickarg, MRB_TT_INTEGER);\n          *p = mrb_as_int(mrb, *pickarg);",
+    "MRB_API mrb_int\nmrb_get_args(" => <<~'C'.chomp
+      #undef mrb_ensure_string_type
+      #undef mrb_ensure_array_type
+      #undef mrb_ensure_hash_type
+
+      MRB_API mrb_int
+      mrb_get_args(
+    C
   },
   codegen: {
     'if (limit == 0) limit = GEN_LIT_ARY_MAX;' => "int literal = limit == 0;\n  if (literal) limit = GEN_LIT_ARY_MAX;",
     'if (nint(t) == PM_KEYWORD_HASH_NODE) break;' => 'if (nint(t) == PM_KEYWORD_HASH_NODE && !literal) break;',
     'MRC_SYM_2(nil_p)' => 'MRC_SYM_2(errinfo)',
+    "exceptions.size == 0) {\n    genop_2(s, OP_GETCONST, cursp(), new_sym(s, MRC_SYM_1(StandardError)));" => "exceptions.size == 0) {\n    genop_1(s, OP_OCLASS, cursp());\n    genop_2(s, OP_GETMCNST, cursp(), new_sym(s, MRC_SYM_1(StandardError)));",
+    "is StandardError */\n      genop_2(s, OP_GETCONST, cursp(), new_sym(s, MRC_SYM_1(StandardError)));" => "is StandardError */\n      genop_1(s, OP_OCLASS, cursp());\n      genop_2(s, OP_GETMCNST, cursp(), new_sym(s, MRC_SYM_1(StandardError)));",
     'if (ma > 0x1f || oa > 0x1f || pa > 0x1f || ka > 0x1f) {' => 'if (ma > 0x1f || oa > 0x1f || pa > 0x1f) {',
     '      | MRC_ARGS_KEY(ka, kd)' => '      | MRC_ARGS_KEY(ka > 0x1f ? 0x1f : ka, kd)',
     "  if (ka > 0 && mscope_lvar_name(s, m, kw_reg) == 0) return FALSE;\n" => "  if (ka == 0x1f) codegen_error(s, \"super without arguments in a method of more than 30 keywords\");\n  if (ka > 0 && mscope_lvar_name(s, m, kw_reg) == 0) return FALSE;\n",

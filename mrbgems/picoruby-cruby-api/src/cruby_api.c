@@ -110,6 +110,13 @@ to_value(mrb_value value)
   }
 }
 
+static VALUE
+held(mrb_value value)
+{
+  mrb_gc_protect(state, value);
+  return to_value(value);
+}
+
 static mrb_value
 from_value(VALUE value)
 {
@@ -873,7 +880,7 @@ rb_iv_get(VALUE object, const char *name)
 VALUE
 rb_ivar_get(VALUE object, ID name)
 {
-  return to_value(mrb_iv_get(state, from_value(object), name));
+  return held(mrb_iv_get(state, from_value(object), name));
 }
 
 VALUE
@@ -1378,7 +1385,7 @@ rb_ary_push(VALUE array, VALUE value)
 VALUE
 rb_ary_pop(VALUE array)
 {
-  return to_value(mrb_ary_pop(state, from_value(array)));
+  return held(mrb_ary_pop(state, from_value(array)));
 }
 
 void
@@ -1396,7 +1403,7 @@ rb_ary_subseq(VALUE array, long begin, long length)
 VALUE
 rb_ary_entry(VALUE array, long index)
 {
-  return to_value(mrb_ary_entry(from_value(array), index));
+  return held(mrb_ary_entry(from_value(array), index));
 }
 
 VALUE
@@ -1415,7 +1422,7 @@ rb_hash_aset(VALUE hash, VALUE key, VALUE value)
 VALUE
 rb_hash_aref(VALUE hash, VALUE key)
 {
-  return to_value(mrb_hash_get(state, from_value(hash), from_value(key)));
+  return held(mrb_hash_get(state, from_value(hash), from_value(key)));
 }
 
 VALUE
@@ -1428,7 +1435,7 @@ VALUE
 rb_hash_lookup2(VALUE hash, VALUE key, VALUE fallback)
 {
   mrb_value table = from_value(hash), name = from_value(key);
-  if (fallback != Qundef) return to_value(mrb_hash_fetch(state, table, name, from_value(fallback)));
+  if (fallback != Qundef) return held(mrb_hash_fetch(state, table, name, from_value(fallback)));
   return mrb_hash_key_p(state, table, name) ? to_value(mrb_hash_get(state, table, name)) : fallback;
 }
 
@@ -2277,7 +2284,7 @@ rb_enc_str_asciionly_p(VALUE string)
 VALUE
 rb_hash_delete(VALUE hash, VALUE key)
 {
-  return to_value(mrb_hash_delete_key(state, from_value(hash), from_value(key)));
+  return held(mrb_hash_delete_key(state, from_value(hash), from_value(key)));
 }
 
 void
@@ -2336,7 +2343,7 @@ rb_marshal_load(VALUE source)
 VALUE
 rb_gv_get(const char *name)
 {
-  return to_value(mrb_gv_get(state, *name == '$' ? rb_intern(name) : mrb_intern_str(state, mrb_format(state, "$%s", name))));
+  return held(mrb_gv_get(state, *name == '$' ? rb_intern(name) : mrb_intern_str(state, mrb_format(state, "$%s", name))));
 }
 
 int
@@ -2361,7 +2368,7 @@ rb_reg_nth_match(int number, VALUE match)
 VALUE
 rb_backref_get(void)
 {
-  return to_value(mrb_gv_get(state, rb_intern("$~")));
+  return held(mrb_gv_get(state, rb_intern("$~")));
 }
 
 void

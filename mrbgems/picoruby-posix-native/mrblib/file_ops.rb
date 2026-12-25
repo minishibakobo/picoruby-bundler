@@ -36,3 +36,13 @@ class File
     0
   end
 end
+
+class Dir
+  def self.home(user = nil)
+    return File.expand_path("~#{user}") if user
+    home = ENV["HOME"]
+    return home if home
+    require "etc"
+    Etc.getpwuid.dir
+  end
+end

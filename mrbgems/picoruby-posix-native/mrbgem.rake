@@ -10,7 +10,7 @@ MRuby::Gem::Specification.new('picoruby-posix-native') do |spec|
   spec.add_dependency 'picoruby-machine'
   spec.add_dependency 'picoruby-cruby-core', gemdir: File.expand_path('../picoruby-cruby-core', __dir__)
 
-  spec.rbfiles = %w[glob io file_stat file_ops io_constants io_wait io_watch cooperative_io process_system kernel signal io_nonblock socket_nonblock socket_tcp server_backlog argf].map { |name| "#{dir}/mrblib/#{name}.rb" }
+  spec.rbfiles = %w[glob io file_stat file_ops io_constants io_wait io_watch cooperative_io process_system kernel signal io_nonblock io_reopen socket_nonblock socket_tcp server_backlog argf].map { |name| "#{dir}/mrblib/#{name}.rb" }
 
   cc.include_paths << "#{MRUBY_ROOT}/mrbgems" << "#{build.gems['mruby-task'].dir}/include"
 end

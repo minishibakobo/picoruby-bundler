@@ -184,6 +184,10 @@ A subclass of `Module` gets a `new` that calls `Module#initialize` first, also w
 
 `set_core.rb` removes the built-in `Set` of `mruby-set`, whose order is that of its hash table, and defines `Set` and `Enumerable#to_set` on a `Hash`, so a `Set` keeps the order its elements were added in, as in CRuby. `Set#instance_variables` leaves out `@hash`, by which psych sees that a `Set` is one of the core.
 
+`marshal.rb` is `Marshal` in CRuby's format, in place of `picoruby-marshal`, which was made for dRuby: that one has no `Struct`, `Range`, `Time` or links, and wrote an integer past 64 bits as another number without an error. The output is the same as CRuby's byte for byte, except for what mruby does not have, such as a String in US-ASCII and nanoseconds.
+
+`coverage.rb` is a `Coverage` that measures nothing and says so on stderr. Many gems require simplecov at the start of their tests, which then run.
+
 `zlib_inflate.rb` makes the built-in `Zlib::Inflate#inflate` yield its output to a block, which Net::HTTP reads compressed responses with.
 
 `picoruby-core-gaps` closes differences of mruby's core that Ruby code cannot reach. `corrections.rb` lists, for each C file of mruby and `mruby-compiler`, the lines that decide the behavior and what takes their place. `mrbgem.rake` writes the corrected copy into the build directory, compiles it in place of the original and leaves the checkout as it is. It aborts when a line is not in the file exactly once, so an update of PicoRuby that changes the line is seen. An entry is for what mruby gives no way to change from an mrbgem, neither a method to define, a `hal-*` gem nor a define. It goes when mruby has the fix or such a way.
@@ -206,6 +210,9 @@ A subclass of `Module` gets a `new` that calls `Module#initialize` first, also w
 - A method takes more than 31 keywords. The count has 5 bits in the compiled code, and only whether it is 0 matters to a call. `Method#parameters` lists the first 31, and `super` without arguments in such a method is an error of the compiler.
 - `BEGIN { }` runs where it stands, which is the start of the program in the code that pry checks a line with. CRuby also moves one from further down to the start.
 - `String#encode` converts to and from ISO-8859-1 and Windows-1252. As with UTF-16, the bytes come in BINARY.
+- A method in C calls `to_str`, `to_ary`, `to_hash` or `to_int` on an argument that has it, in `mrb_get_args`, and the `TypeError` has CRuby's message. The Ruby code of mruby's gems still wants an Integer itself.
+- `rescue` without a class catches `::StandardError`. The compiler looked the name up where the clause stands, so in a module that defines its own `StandardError`, as liquid does, nothing was caught.
+- `eval` takes 0 as the line of a first line that is a comment, as ERB passes it.
 - `String#<<` calls `to_str`, and an ASCII-only string takes the encoding of what is appended to it.
 - `string.to_enum(:scan, regexp).map { $~ }` reads the match in the block. mruby keeps `$~` for each method, and `scan` is called by the methods of `Enumerator`, so `match_scope.c` hands the match on to the method that called them.
 - `if x.nil?` calls the `nil?` of the class of `x`. The compiler makes of it a jump that asks only whether `x` is `nil`, so Active Record wrote `= NULL` for `where(x: nil)`. The Ruby code compiled into the binary keeps the jump.
@@ -233,6 +240,8 @@ A subclass of `Module` gets a `new` that calls `Module#initialize` first, also w
 
 CRuby's GC finds what an extension keeps in a C variable, since it scans the C stack. mruby's does not, so an object made in a C function is kept until that function returns to Ruby, also when a callback of `rb_hash_foreach` made it. An extension that calls `rb_hash_foreach` on data of any size names the callback that keeps no object in the define `CRUBY_API_CALLBACK_KEEPS_NOTHING`, and what that one made may go after each element. json does so for the elements of the objects it writes.
 
+What an extension reads out of an array, a hash, an instance variable or `$~` is kept until the call returns as well. The date gem holds the last match in a C variable while it matches other patterns, and without this the GC took it.
+
 mruby's GC has no mark function for a data object, so the `dmark` of an extension cannot run while it marks. At the end of each call from Ruby into an extension, `cruby_api.c` runs the `dmark` of the receiver, the arguments and the objects wrapped during the call, and keeps the objects they mark in a hidden instance variable, where the GC finds them. What was marked before a call stays alive until the call returns, also when a nested call replaces the list. An extension that changes what an object marks in a call that touches the object in none of these ways would need more.
 
 `picoruby-herb-native` builds the C extension of the herb gem, the default ERB implementation of Rails 8.2, into PicoRuby. It compiles `ext/herb` and `src` of the gem. Prism is the one in `mruby-compiler`, of the same version as in the herb gem, and every call from Ruby sets `global_mrb` as `picoruby-prism-native` does.
@@ -251,7 +260,7 @@ mruby's GC has no mark function for a data object, so the `dmark` of an extensio
 
 `picoruby-sqlite3-native` waits for a locked database outside SQLite. A busy handler runs in a callback of C, where a task cannot switch, so a `sleep` there also stopped the thread that held the lock until the time was over. The callback answers `false` at once, and `Statement#step` and `to_a` call the handler of the program and try again. `execute_batch2` still waits in the callback, since its statements before the locked one have run.
 
-`HerbNative.load`, `NokogiriNative.load`, `FiddleNative.load` and `RaccNative.load` define what the extensions define, and `VERSION` in each is the version of the gem. `mrblib/extension.rb` calls `load` where the gem requires its extension. To follow a new version, change `version` and the SHA256 in `mrbgem.rake` (and the versions of libxml2 and libxslt, as in the gem's `dependencies.yml`), and add to `picoruby-cruby-api` what the compiler reports as missing.
+`HerbNative.load`, `NokogiriNative.load`, `FiddleNative.load` and `RaccNative.load` define what the extensions define, and `VERSION` in each is the version of the gem. `mrblib/extension.rb` calls `load` where the gem requires its extension. An extension is taken for every version of the gem with the same major and minor number, since a patch release rarely changes what its Ruby and C code expect of each other; for 0.x it is the exact version. `ruby tools/extension_updates.rb` lists the extensions with a newer release and its SHA256. To follow a new version, change `version` and the SHA256 in `mrbgem.rake` (and the versions of libxml2 and libxslt, as in the gem's `dependencies.yml`), and add to `picoruby-cruby-api` what the compiler reports as missing.
 
 `FrameNative.bindings` answers a `Binding` for each frame of the running method calls written in Ruby, the innermost first. `Kernel#binding` gives only the caller's.
 

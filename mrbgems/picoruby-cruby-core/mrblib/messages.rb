@@ -66,3 +66,21 @@ module Kernel
     __warn(*messages, category:)
   end
 end
+
+module CRubyCoreDig
+  def dig(key, *rest)
+    value = self[key]
+    return value if rest.empty? || value.nil?
+    raise TypeError, "#{value.class} does not have #dig method" unless value.respond_to?(:dig)
+    value.dig(*rest)
+  end
+end
+
+[Array, Hash, Struct].each { |klass| klass.define_method(:dig, CRubyCoreDig.instance_method(:dig)) }
+
+module Kernel
+  def display(port = $stdout)
+    port.write(self)
+    nil
+  end
+end

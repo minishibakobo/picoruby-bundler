@@ -207,6 +207,34 @@ take_encoding(mrb_state *mrb, mrb_value string, mrb_value added)
   RSTR_ENC_COPY(mrb_str_ptr(string), mrb_str_ptr(added));
 }
 
+const mrb_value *
+core_gaps_convert_argument(mrb_state *mrb, const mrb_value *argv, mrb_int at, enum mrb_vtype type)
+{
+  mrb_value object = argv[at];
+  mrb_sym method = type == MRB_TT_STRING ? MRB_SYM(to_str) : type == MRB_TT_ARRAY ? MRB_SYM(to_ary) : type == MRB_TT_HASH ? MRB_SYM(to_hash) : MRB_SYM(to_int);
+  if (!mrb_immediate_p(object) && mrb_respond_to(mrb, object, method)) {
+    struct mrb_context *context = mrb->c;
+    mrb_bool on_stack = argv >= context->stbase && argv < context->stend;
+    ptrdiff_t offset = argv - context->stbase;
+    mrb_value converted = mrb_funcall_argv(mrb, object, method, 0, NULL);
+    if (!core_gaps_argument_p(converted, type) || mrb_nil_p(converted)) {
+      const char *name = type == MRB_TT_STRING ? "String" : type == MRB_TT_ARRAY ? "Array" : type == MRB_TT_HASH ? "Hash" : "Integer";
+      mrb_raisef(mrb, E_TYPE_ERROR, "can't convert %T to %s (%T#%n gives %T)", object, name, object, method, converted);
+    }
+    mrb_gc_protect(mrb, converted);
+    if (on_stack) argv = context->stbase + offset;
+    ((mrb_value *)argv)[at] = converted;
+    return argv;
+  }
+  switch (type) {
+    case MRB_TT_STRING: mrb_ensure_string_type(mrb, object); break;
+    case MRB_TT_ARRAY: mrb_ensure_array_type(mrb, object); break;
+    case MRB_TT_HASH: mrb_ensure_hash_type(mrb, object); break;
+    default: mrb_ensure_int_type(mrb, object); break;
+  }
+  return argv;
+}
+
 static mrb_func_t append_string;
 
 static mrb_value
@@ -286,6 +314,39 @@ hash_ruby2_keywords_hash_p(mrb_state *mrb, mrb_value self)
   return mrb_bool_value((mrb_hash_ptr(hash)->flags & HASH_IS_KEYWORDS) != 0);
 }
 
+static mrb_func_t add_string;
+
+static mrb_value
+string_add(mrb_state *mrb, mrb_value self)
+{
+  mrb_value object = mrb_get_arg1(mrb);
+  if (mrb_string_p(object) || mrb_immediate_p(object) || !mrb_respond_to(mrb, object, MRB_SYM(to_str))) return add_string(mrb, self);
+  return mrb_str_plus(mrb, self, mrb_ensure_string_type(mrb, mrb_funcall_argv(mrb, object, MRB_SYM(to_str), 0, NULL)));
+}
+
+static mrb_func_t eval_string;
+
+static mrb_value
+kernel_eval(mrb_state *mrb, mrb_value self)
+{
+  mrb_value *argv = (mrb_value *)mrb_get_argv(mrb);
+  if (mrb_get_argc(mrb) != 4 || !mrb_string_p(argv[0]) || !mrb_integer_p(argv[3]) || mrb_integer(argv[3]) != 0) return eval_string(mrb, self);
+  const char *source = RSTRING_PTR(argv[0]), *end = source + RSTRING_LEN(argv[0]), *line = source;
+  while (line < end && (*line == ' ' || *line == '\t')) line++;
+  if (line < end && *line == '#') while (line < end && *line != '\n') line++;
+  if (line == end || *line != '\n') return eval_string(mrb, self);
+  argv[0] = mrb_str_new(mrb, line + 1, end - line - 1);
+  argv[3] = mrb_int_value(mrb, 1);
+  return eval_string(mrb, self);
+}
+
+static mrb_value
+marshal_singleton_p(mrb_state *mrb, mrb_value self)
+{
+  mrb_value object = mrb_get_arg1(mrb);
+  return mrb_bool_value(!mrb_immediate_p(object) && !mrb_float_p(object) && mrb_obj_ptr(object)->c->tt == MRB_TT_SCLASS);
+}
+
 void
 mrb_picoruby_core_gaps_gem_init(mrb_state *mrb)
 {
@@ -303,7 +364,11 @@ mrb_picoruby_core_gaps_gem_init(mrb_state *mrb)
   mrb_define_method_id(mrb, array, MRB_SYM(grep), array_grep, MRB_ARGS_REQ(1) | MRB_ARGS_BLOCK());
   downcase_string = core_gaps_replace_function(mrb, mrb->string_class, MRB_SYM(downcase), string_downcase, MRB_ARGS_OPT(1));
   upcase_string = core_gaps_replace_function(mrb, mrb->string_class, MRB_SYM(upcase), string_upcase, MRB_ARGS_OPT(1));
+  add_string = core_gaps_replace_function(mrb, mrb->string_class, MRB_OPSYM(add), string_add, MRB_ARGS_REQ(1));
   append_string = core_gaps_replace_function(mrb, mrb->string_class, MRB_OPSYM(lshift), string_append, MRB_ARGS_REQ(1));
+  mrb_define_private_method(mrb, mrb_singleton_class_ptr(mrb, mrb_obj_value(mrb_define_module(mrb, "Marshal"))), "__singleton?", marshal_singleton_p, MRB_ARGS_REQ(1));
+  eval_string = core_gaps_replace_function(mrb, mrb->kernel_module, MRB_SYM(eval), kernel_eval, MRB_ARGS_ARG(1, 3));
+  mrb_define_private_method_id(mrb, mrb->kernel_module, MRB_SYM(eval), kernel_eval, MRB_ARGS_ARG(1, 3));
   core_gaps_script_visibility_init(mrb);
   core_gaps_match_scope_init(mrb);
   core_gaps_global_alias_init(mrb);

@@ -162,6 +162,15 @@ posix_native_fcntl(mrb_state *mrb, mrb_value self)
 }
 
 static mrb_value
+posix_native_dup2(mrb_state *mrb, mrb_value self)
+{
+  mrb_int from, to;
+  mrb_get_args(mrb, "ii", &from, &to);
+  if (dup2((int)from, (int)to) == -1) mrb_sys_fail(mrb, NULL);
+  return mrb_int_value(mrb, to);
+}
+
+static mrb_value
 posix_native_lseek(mrb_state *mrb, mrb_value self)
 {
   mrb_int fd, offset, whence;
@@ -551,6 +560,7 @@ mrb_picoruby_posix_native_gem_init(mrb_state *mrb)
   mrb_define_module_function(mrb, module, "lstat", posix_native_lstat, MRB_ARGS_REQ(1));
   mrb_define_module_function(mrb, module, "fstat", posix_native_fstat, MRB_ARGS_REQ(1));
   mrb_define_module_function(mrb, module, "fcntl", posix_native_fcntl, MRB_ARGS_REQ(3));
+  mrb_define_module_function(mrb, module, "dup2", posix_native_dup2, MRB_ARGS_REQ(2));
   mrb_define_module_function(mrb, module, "lseek", posix_native_lseek, MRB_ARGS_REQ(3));
   mrb_define_module_function(mrb, module, "read_pending", posix_native_read_pending, MRB_ARGS_REQ(1));
   mrb_define_module_function(mrb, module, "setpgid", posix_native_setpgid, MRB_ARGS_REQ(2));

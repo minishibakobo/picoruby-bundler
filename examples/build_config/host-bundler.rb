@@ -12,6 +12,7 @@ MRuby.targets["host"].instance_eval do
   cc.defines << "MRB_CONST_CACHE_SIZE=4096"
   cc.defines << "MRB_USE_C_STACK_CHECK"
   cc.defines << "MRB_REGEXP_STACK_LIMIT=1000000"
+  cc.defines << "MRB_REGEXP_STEP_LIMIT=100000000"
   cc.defines << %(MBEDTLS_USER_CONFIG_FILE='"#{mrbgems}/picoruby-openssl-ssl/include/tls_user_config.h"')
   %w[
     picoruby-logger
@@ -41,6 +42,7 @@ MRuby.targets["host"].instance_eval do
     picoruby-picoline
     picoruby-bin-r2p2
     mruby-io-stat
+    picoruby-marshal
   ].each { |name| gems.delete name }
   %w[cruby-core cruby-posix rails gems].each { |name| gembox "#{mrbgems}/#{name}" }
 end

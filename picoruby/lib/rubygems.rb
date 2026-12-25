@@ -33,6 +33,8 @@ module Gem
 
   def self.default_dir = @default_dir
 
+  def self.user_home = Dir.home
+
   def self.default_specifications_dir
     @default_specifications_dir ||= File.join(Gem.default_dir, "specifications", "default")
   end

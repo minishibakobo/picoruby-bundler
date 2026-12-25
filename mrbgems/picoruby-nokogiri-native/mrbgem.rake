@@ -9,12 +9,12 @@ MRuby::Gem::Specification.new('picoruby-nokogiri-native') do |spec|
 
   spec.add_dependency 'picoruby-cruby-api', gemdir: File.expand_path('../picoruby-cruby-api', __dir__)
 
-  version = '1.19.7'
+  version = '1.19.8'
   libraries = [
     ['libxml2', '2.13.9', 'libxml2.la', %w[--without-python --without-readline --with-c14n --with-debug --with-threads --with-http --without-zlib --without-lzma]],
     ['libxslt', '1.1.43', 'all', %w[--without-python --without-crypto --with-debug]]
   ]
-  sources = CRubyExtension.unpack(spec, 'nokogiri', version, 'abe94507c54cb18f872777b16bdca4aad32b1abdc4c52fe843f1c80fbdf992b8')
+  sources = CRubyExtension.unpack(spec, 'nokogiri', version, 'b0ad8493e2cadfa57aa0491661e163290e1620666d696b3ef046e1cf8e9c3f00')
 
   run = lambda do |*command, chdir:|
     log = "#{build_dir}/libraries.log"

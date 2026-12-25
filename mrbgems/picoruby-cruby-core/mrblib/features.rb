@@ -26,11 +26,14 @@ module CRubyFeatures
   end
 
   def self.load_extension(extension, name, version)
-    unless version == extension::VERSION
-      raise LoadError, "#{name} #{version} needs a PicoRuby built with its extension, and this one has the extension of #{name} #{extension::VERSION}"
+    built = extension::VERSION
+    unless version == built || series(version) == series(built)
+      raise LoadError, "#{name} #{version} needs a PicoRuby built with its extension, and this one has the extension of #{name} #{built}#{" for #{series(built)}.x" if series(built)}"
     end
     extension.load
   end
+
+  def self.series(version) = version.start_with?("0.") ? nil : version[/\A\d+\.\d+/]
 
   def self.file(name) = $LOAD_PATH.map { File.join(it, "#{name}.rb") }.find { File.file?(it) }
 end
