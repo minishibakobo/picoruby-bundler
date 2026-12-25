@@ -4,6 +4,7 @@ require "fileutils"
 require "json"
 require "open3"
 require "rbconfig"
+require "rubygems/package"
 require "shellwords"
 
 module Bundler
@@ -20,6 +21,9 @@ module Bundler
     BUILD_RULES = Dir[File.expand_path("../../{examples/build_config/*.rb,mrbgems/*.gembox,mrbgems/*/*.{rake,rb}}", __dir__)].sort.freeze
     PICORUBY_REPOSITORY = "https://github.com/picoruby/picoruby.git".freeze
     PICORUBY_REVISION = "9ac66c5331ae190e65ebe9051c4c80fd7b3fc84a".freeze
+    PRISM_VERSION = "2.1.0".freeze
+    PRISM_SHA256 = "1c0a7c6dea0e93183390fb123f007564dbe663198e2f86ad87204151147601f3".freeze
+    DOWNLOADS = File.join(ENV["XDG_CACHE_HOME"] || File.join(Dir.home, ".cache"), "picoruby-bundler").freeze
     PICORUBY_SUBMODULES = %w[mrbgems/picoruby-mruby/lib/mruby mrbgems/mruby-compiler mrbgems/mruby-bin-mrbc mrbgems/picoruby-machine/lib/estalloc].freeze
     STDLIB_KEYS = %w[sitelibdir sitearchdir sitedir vendorlibdir vendorarchdir vendordir rubylibdir rubyarchdir].freeze
     PREFIX_KEYS = { "PATH" => File::PATH_SEPARATOR, "RUBYLIB" => File::PATH_SEPARATOR, "RUBYOPT" => " " }.freeze
@@ -188,6 +192,10 @@ module Bundler
       polyfills = Bundler.definition.specs.select { it.metadata["picoruby_load_path"] }.map(&:full_name)
       checks << [true, "gems with picoruby_load_path: #{polyfills.empty? ? "none" : polyfills.join(", ")}"]
 
+      prism = prism_dir(dir)
+      checks << [File.directory?(prism), "Ruby files of the Prism in PicoRuby: #{prism} #{File.directory?(prism) ? "exists" : "missing (run bundle install)"}"]
+      refusing_prism(Bundler.definition.specs).each { |name, requirement| checks << [false, "#{name} needs prism #{requirement}, and PicoRuby has #{PRISM_VERSION}"] }
+
       lock = Bundler.default_lockfile.to_s
       gemfile = Bundler.default_gemfile.to_s
       generated = HOME_FILES.map { File.join(dir, it) } + BUNDLE_FILES.map { File.join(bundle_dir(dir, gemfile), it) }
@@ -211,7 +219,36 @@ module Bundler
       write_bundle(dir, gemfile, dependencies, specs)
     end
 
+    def self.prism_dir(dir) = File.join(dir, "prism-#{PRISM_VERSION}")
+
+    def self.refusing_prism(specs)
+      specs.flat_map do |spec|
+        spec.runtime_dependencies.select { it.name == "prism" && !it.requirement.satisfied_by?(Gem::Version.new(PRISM_VERSION)) }.map { [spec.full_name, it.requirement.to_s] }
+      end
+    end
+
+    def self.unpack_prism(dir)
+      return if File.directory?(prism_dir(dir))
+      archive = fetch_prism or return warn("picoruby: cannot fetch prism #{PRISM_VERSION}, whose Ruby files the Prism in PicoRuby needs; run bundle install again to retry")
+      temporary = "#{prism_dir(dir)}.#{Process.pid}"
+      Gem::Package.new(archive).extract_files(temporary, "lib/*")
+      File.rename(temporary, prism_dir(dir))
+    rescue Errno::ENOTEMPTY, Errno::EEXIST
+      FileUtils.rm_rf(temporary)
+    end
+
+    def self.fetch_prism
+      archive = File.join(DOWNLOADS, "prism-#{PRISM_VERSION}.gem")
+      return archive if prism_archive?(archive)
+      FileUtils.mkdir_p(DOWNLOADS)
+      Bundler.with_unbundled_env { system(RbConfig.ruby, "-S", "gem", "fetch", "prism", "--version", PRISM_VERSION, "--platform", "ruby", chdir: DOWNLOADS, out: File::NULL) }
+      archive if prism_archive?(archive)
+    end
+
+    def self.prism_archive?(path) = File.file?(path) && ::Digest::SHA256.file(path).hexdigest == PRISM_SHA256
+
     def self.write_home(dir, specs)
+      unpack_prism(dir)
       write_file(File.join(dir, "rbconfig.literals"), rbconfig_literals(dir))
       write_file(File.join(dir, "rubygems.literals"), rubygems_literals([]))
       write_file(File.join(dir, "bin", "ruby"), ruby_command_source(dir), 0o755)
@@ -382,6 +419,7 @@ module Bundler
         module PicorubyBundler
           eval(File.read(#{File.join(dir, "boot.literals").inspect})).each { |name, value| const_set(name, value) }
         end
+        $LOAD_PATH.unshift(File.join(PicorubyBundler::HOME, "prism-\#{Prism::VERSION}", "lib")) if defined?(Prism::VERSION)
         $LOAD_PATH.unshift(*PicorubyBundler::LIBS)
         $LOAD_PATH.concat(PicorubyBundler::STDLIB)
         #{(picoruby_requires(specs) + %w[rubygems]).map { "require #{it.inspect}" }.join("\n")}
