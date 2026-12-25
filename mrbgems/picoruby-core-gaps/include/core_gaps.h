@@ -34,6 +34,8 @@ void core_gaps_set_encoding_name(mrb_state *mrb, struct RString *string, mrb_val
 mrb_bool core_gaps_ascii_compatible_p(mrb_value name);
 mrb_value core_gaps_join(mrb_state *mrb, struct RString *to, struct RString *head, struct RString *tail);
 
+mrb_value core_gaps_frozen_text(mrb_state *mrb, const mrb_irep_pool *literal);
+
 mrb_bool core_gaps_missing_p(mrb_state *mrb, mrb_value object);
 
 mrb_func_t core_gaps_replace_function(mrb_state *mrb, struct RClass *owner, mrb_sym name, mrb_func_t function, mrb_aspec aspec);

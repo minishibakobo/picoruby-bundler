@@ -22,6 +22,9 @@ CORE_GAPS_CORRECTIONS = {
     '"%Y cannot be converted to Array", ary' => '"no implicit conversion of %Y into Array", ary',
     '"%Y cannot be converted to Hash", hash' => '"no implicit conversion of %Y into Hash", hash'
   },
+  error: {
+    '"can\'t modify frozen %T", v));' => 'mrb_string_p(v) || mrb_array_p(v) || mrb_hash_p(v) || mrb_type(v) == MRB_TT_CLASS || mrb_type(v) == MRB_TT_MODULE ? "can\'t modify frozen %T: %!v" : "can\'t modify frozen %T", v, v));'
+  },
   string: {
     "  RSTR_ENC_CR_COPY_FOR_SUBSTR(s, orig);\n  return mrb_obj_value(s);" => "  RSTR_ENC_CR_COPY_FOR_SUBSTR(s, orig);\n  CORE_GAPS_COPY_ENCODING_NAME(s, orig);\n  return mrb_obj_value(s);",
     "  if (shared) str_decref(mrb, shared);\n  mrb_free(mrb, buf);\n\n  return mrb_obj_value(s1);" => "  if (shared) str_decref(mrb, shared);\n  mrb_free(mrb, buf);\n  CORE_GAPS_COPY_ENCODING_NAME(s1, s2);\n\n  return mrb_obj_value(s1);",
@@ -58,6 +61,69 @@ CORE_GAPS_CORRECTIONS = {
     C
   },
   codegen: {
+    "/* Leave an answer at cursp() as a frozen string, which is what CRuby" => <<~'C'.chomp,
+      static mrc_bool
+      text_size(mrc_node *tree, mrc_int *size)
+      {
+        if (nint(tree) == PM_STRING_NODE) {
+          *size += (mrc_int)((pm_string_node_t *)tree)->unescaped.length;
+          return *size <= UINT16_MAX;
+        }
+        if (nint(tree) != PM_INTERPOLATED_STRING_NODE) return FALSE;
+        pm_interpolated_string_node_t *joined = (pm_interpolated_string_node_t *)tree;
+        for (size_t i = 0; i < joined->parts.size; i++) {
+          if (!text_size((mrc_node *)joined->parts.nodes[i], size)) return FALSE;
+        }
+        return TRUE;
+      }
+
+      static char *
+      copy_text(mrc_node *tree, char *to)
+      {
+        if (nint(tree) == PM_STRING_NODE) {
+          pm_string_node_t *text = (pm_string_node_t *)tree;
+          if (text->unescaped.length) memcpy(to, text->unescaped.source, text->unescaped.length);
+          return to + text->unescaped.length;
+        }
+        pm_interpolated_string_node_t *joined = (pm_interpolated_string_node_t *)tree;
+        for (size_t i = 0; i < joined->parts.size; i++) to = copy_text((mrc_node *)joined->parts.nodes[i], to);
+        return to;
+      }
+
+      static mrc_bool
+      gen_frozen_text(mrc_codegen_scope *s, mrc_node *tree)
+      {
+        mrc_int size = 0;
+        if (!(tree->flags & PM_INTERPOLATED_STRING_NODE_FLAGS_FROZEN) || !text_size(tree, &size)) return FALSE;
+        char *text = (char *)mrc_malloc(s->c, size + 1);
+        copy_text(tree, text);
+        genop_2(s, OP_LOADL, cursp(), new_lit_str(s, text, size));
+        mrc_free(s->c, text);
+        push();
+        return TRUE;
+      }
+
+      static void
+      gen_part(mrc_codegen_scope *s, mrc_node *tree)
+      {
+        if (nint(tree) == PM_STRING_NODE) {
+          pm_string_node_t *text = (pm_string_node_t *)tree;
+          genop_2(s, OP_STRING, cursp(), new_lit_str(s, (char *)text->unescaped.source, text->unescaped.length));
+          push();
+        }
+        else {
+          codegen(s, tree, VAL);
+        }
+      }
+
+      /* Leave an answer at cursp() as a frozen string, which is what CRuby
+    C
+    "      if (val) {\n        CAST(string);\n        char *p = (char *)cast->unescaped.source;\n        mrc_int len = cast->unescaped.length;\n        int off = new_lit_str(s, p, len);\n\n        genop_2(s, OP_STRING, cursp(), off);" => "      if (val) {\n        CAST(string);\n        char *p = (char *)cast->unescaped.source;\n        mrc_int len = cast->unescaped.length;\n        int off = new_lit_str(s, p, len);\n\n        genop_2(s, cast->base.flags & PM_STRING_FLAGS_FROZEN ? OP_LOADL : OP_STRING, cursp(), off);",
+    "        mrc_int len = cast->filepath.length;\n        int off = new_lit_str(s, p, len);\n        genop_2(s, OP_STRING, cursp(), off);" => "        mrc_int len = cast->filepath.length;\n        int off = new_lit_str(s, p, len);\n        genop_2(s, cast->base.flags & PM_STRING_FLAGS_FROZEN ? OP_LOADL : OP_STRING, cursp(), off);",
+    "      mrc_bool str_begin = FALSE;\n      if (val) {\n" => "      mrc_bool str_begin = FALSE;\n      if (val && nt == PM_INTERPOLATED_STRING_NODE && gen_frozen_text(s, tree)) break;\n      if (val) {\n",
+    "          codegen(s, cast->parts.nodes[i], VAL);\n          pop();\n          if (str_begin || 0 < i) {" => "          gen_part(s, cast->parts.nodes[i]);\n          pop();\n          if (str_begin || 0 < i) {",
+    "          codegen(s, nodes[i], VAL);\n          pop();\n          if (str_begin || 0 < i) {" => "          gen_part(s, nodes[i]);\n          pop();\n          if (str_begin || 0 < i) {",
+    "        codegen(s, (mrc_node *)cast->parts.nodes[i], VAL);\n        pop();\n        if (str_begin || 0 < i) {" => "        gen_part(s, (mrc_node *)cast->parts.nodes[i]);\n        pop();\n        if (str_begin || 0 < i) {",
     'if (limit == 0) limit = GEN_LIT_ARY_MAX;' => "int literal = limit == 0;\n  if (literal) limit = GEN_LIT_ARY_MAX;",
     'if (nint(t) == PM_KEYWORD_HASH_NODE) break;' => 'if (nint(t) == PM_KEYWORD_HASH_NODE && !literal) break;',
     'MRC_SYM_2(nil_p)' => 'MRC_SYM_2(errinfo)',
@@ -92,6 +158,7 @@ CORE_GAPS_CORRECTIONS = {
     C
   },
   vm: {
+    "        /* should not happen (tt:string) */\n        regs[a] = mrb_nil_value();\n" => "        {\n          mrb_value text = core_gaps_frozen_text(mrb, &irep->pool[b]);\n          regs[a] = text;\n          mrb_gc_arena_restore(mrb, ai);\n        }\n",
     "    for (const mrb_callinfo *ci = c->ci; ci > c->cibase; ci--) {\n      if (ci->cci > 0) return TRUE;\n    }" => <<~C.chomp,
           static ptrdiff_t boundary;
           ptrdiff_t top = c->ci - c->cibase;
