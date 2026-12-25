@@ -24,7 +24,34 @@ CORE_GAPS_CORRECTIONS = {
   codegen: {
     'if (limit == 0) limit = GEN_LIT_ARY_MAX;' => "int literal = limit == 0;\n  if (literal) limit = GEN_LIT_ARY_MAX;",
     'if (nint(t) == PM_KEYWORD_HASH_NODE) break;' => 'if (nint(t) == PM_KEYWORD_HASH_NODE && !literal) break;',
-    'MRC_SYM_2(nil_p)' => 'MRC_SYM_2(errinfo)'
+    'MRC_SYM_2(nil_p)' => 'MRC_SYM_2(errinfo)',
+    'if (ma > 0x1f || oa > 0x1f || pa > 0x1f || ka > 0x1f) {' => 'if (ma > 0x1f || oa > 0x1f || pa > 0x1f) {',
+    '      | MRC_ARGS_KEY(ka, kd)' => '      | MRC_ARGS_KEY(ka > 0x1f ? 0x1f : ka, kd)',
+    "  if (ka > 0 && mscope_lvar_name(s, m, kw_reg) == 0) return FALSE;\n" => "  if (ka == 0x1f) codegen_error(s, \"super without arguments in a method of more than 30 keywords\");\n  if (ka > 0 && mscope_lvar_name(s, m, kw_reg) == 0) return FALSE;\n",
+    "    case PM_POST_EXECUTION_NODE:\n    {" => <<~C.chomp
+          case PM_PRE_EXECUTION_NODE:
+          {
+            CAST(pre_execution);
+            codegen(s, (mrc_node *)cast->statements, val);
+            break;
+          }
+          case PM_ALIAS_GLOBAL_VARIABLE_NODE:
+          {
+            CAST(alias_global_variable);
+            push();
+            genop_2(s, OP_LOADSYM, cursp(), new_sym(s, ((pm_global_variable_read_node_t *)cast->new_name)->name));
+            push();
+            genop_2(s, OP_LOADSYM, cursp(), new_sym(s, ((pm_global_variable_read_node_t *)cast->old_name)->name));
+            push();
+            push();
+            pop_n(4);
+            genop_3(s, OP_SSEND, cursp(), new_sym(s, pm_constant_pool_insert_constant(&s->c->p->metadata_arena, &s->c->p->constant_pool, (const uint8_t *)"__alias_global_variable", 23)), 2);
+            if (val) push();
+            break;
+          }
+          case PM_POST_EXECUTION_NODE:
+          {
+    C
   },
   vm: {
     "    for (const mrb_callinfo *ci = c->ci; ci > c->cibase; ci--) {\n      if (ci->cci > 0) return TRUE;\n    }" => <<~C.chomp,

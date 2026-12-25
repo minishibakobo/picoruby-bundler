@@ -37,4 +37,13 @@ check("IO.select of a TCPServer with a client", true) do
 end
 server.close
 
+listener = TCPServer.new("127.0.0.1", 0)
+answering = Thread.new { 2.times { peer = listener.accept; peer.write(peer.gets.upcase); peer.close } }
+check("Socket.tcp", ["HI\n", true, true]) { socket = Socket.tcp("127.0.0.1", listener.addr[1], connect_timeout: 5); socket.write("hi\n"); answer = socket.gets; socket.close; [answer, socket.closed?, Socket === socket] }
+check("Socket.tcp with a block", "YO\n") { Socket.tcp("127.0.0.1", listener.addr[1]) { |socket| socket.write("yo\n"); socket.gets } }
+answering.join
+closed = listener.addr[1]
+listener.close
+check_raises("Socket.tcp to a closed port", Errno::ECONNREFUSED) { Socket.tcp("127.0.0.1", closed, connect_timeout: 5) }
+
 check_finish

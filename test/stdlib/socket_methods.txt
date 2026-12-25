@@ -6,3 +6,4 @@ TCPServer
 Socket
 IPSocket.getaddress
 IO.select
+Socket.tcp

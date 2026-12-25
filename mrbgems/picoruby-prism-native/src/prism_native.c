@@ -68,75 +68,11 @@ prism_native_parse_errors_format(mrb_state *mrb, mrb_value self)
   return result;
 }
 
-struct global_variables {
-  mrb_state *mrb;
-  mrb_value found;
-  const char *source;
-  const uint8_t *alias;
-  mrb_sym next_role;
-};
-
-static void
-global_variables_token(pm_parser_t *parser, pm_token_t *token, void *data)
-{
-  struct global_variables *variables = (struct global_variables *)data;
-  mrb_state *mrb = variables->mrb;
-  mrb_sym role = variables->next_role;
-  variables->next_role = MRB_SYM(variable);
-  switch (token->type) {
-  case PM_TOKEN_KEYWORD_ALIAS:
-    variables->alias = token->start;
-    variables->next_role = MRB_SYM(alias);
-    break;
-  case PM_TOKEN_SYMBOL_BEGIN:
-    variables->next_role = MRB_SYM(symbol);
-    break;
-  case PM_TOKEN_GLOBAL_VARIABLE:
-  case PM_TOKEN_BACK_REFERENCE: {
-    int arena = mrb_gc_arena_save(mrb);
-    const uint8_t *start = role == MRB_SYM(alias) ? variables->alias : token->start;
-    mrb_value entry[4] = {
-      mrb_symbol_value(role),
-      mrb_str_new(mrb, (const char *)token->start, token->end - token->start),
-      mrb_fixnum_value((const char *)start - variables->source),
-      mrb_fixnum_value((const char *)token->end - variables->source)
-    };
-    mrb_ary_push(mrb, variables->found, mrb_ary_new_from_values(mrb, 4, entry));
-    mrb_gc_arena_restore(mrb, arena);
-    if (role == MRB_SYM(alias)) variables->next_role = MRB_SYM(original);
-    break;
-  }
-  default:
-    break;
-  }
-}
-
-static mrb_value
-prism_native_global_variable_tokens(mrb_state *mrb, mrb_value self)
-{
-  mrb_value source;
-  mrb_get_args(mrb, "S", &source);
-  source = terminated_copy(mrb, source);
-  struct global_variables variables = { mrb, mrb_ary_new(mrb), RSTRING_PTR(source), NULL, MRB_SYM(variable) };
-
-  mrb_state *saved = global_mrb;
-  global_mrb = mrb;
-  pm_arena_t *arena = pm_arena_new();
-  pm_parser_t *parser = pm_parser_new(arena, (const uint8_t *)RSTRING_PTR(source), (size_t)RSTRING_LEN(source), NULL);
-  pm_parser_lex_callback_set(parser, global_variables_token, &variables);
-  pm_parse(parser);
-  pm_parser_free(parser);
-  pm_arena_free(arena);
-  global_mrb = saved;
-  return variables.found;
-}
-
 void
 mrb_picoruby_prism_native_gem_init(mrb_state *mrb)
 {
   struct RClass *module = mrb_define_module(mrb, "PrismNative");
   mrb_define_module_function(mrb, module, "parse_errors_format", prism_native_parse_errors_format, MRB_ARGS_REQ(3));
-  mrb_define_module_function(mrb, module, "global_variable_tokens", prism_native_global_variable_tokens, MRB_ARGS_REQ(1));
 }
 
 void

@@ -306,6 +306,7 @@ mrb_picoruby_core_gaps_gem_init(mrb_state *mrb)
   append_string = core_gaps_replace_function(mrb, mrb->string_class, MRB_OPSYM(lshift), string_append, MRB_ARGS_REQ(1));
   core_gaps_script_visibility_init(mrb);
   core_gaps_match_scope_init(mrb);
+  core_gaps_global_alias_init(mrb);
   mrb_define_private_method_id(mrb, mrb->module_class, MRB_SYM(initialize_copy), module_initialize_copy, MRB_ARGS_REQ(1));
   mrb_define_private_method_id(mrb, mrb->module_class, MRB_SYM(ruby2_keywords), module_ruby2_keywords, MRB_ARGS_ANY());
   mrb_define_class_method_id(mrb, mrb->hash_class, MRB_SYM(ruby2_keywords_hash), hash_ruby2_keywords_hash, MRB_ARGS_REQ(1));

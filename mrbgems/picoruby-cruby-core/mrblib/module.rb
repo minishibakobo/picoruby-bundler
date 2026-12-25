@@ -37,3 +37,21 @@ class Module
     [mod, path]
   end
 end
+
+module CRubyCoreModuleSubclass
+  INITIALIZE = Module.instance_method(:initialize)
+
+  def new(...)
+    mod = allocate
+    INITIALIZE.bind_call(mod)
+    mod.__send__(:initialize, ...)
+    mod
+  end
+end
+
+class Module
+  def self.inherited(subclass)
+    super
+    subclass.extend(CRubyCoreModuleSubclass) if subclass.superclass == Module
+  end
+end

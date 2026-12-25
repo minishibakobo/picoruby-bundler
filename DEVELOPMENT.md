@@ -21,7 +21,7 @@ This repository is the Bundler plugin gem `bundler-picoruby`. The gem ships `plu
 | `mrbgems/picoruby-prism-native` | PicoRuby build | Yes | The mrbgem that defines `PrismNative`, `SyntaxError` with CRuby's message and `Ripper` |
 | `mrbgems/picoruby-strscan-mruby-regexp` | PicoRuby build | Yes | The mrbgem that runs PicoRuby's `StringScanner` on `mruby-regexp` |
 | `mrbgems/picoruby-ffi-native` | PicoRuby build | Yes | The mrbgem that builds the C extension of the ffi gem |
-| `mrbgems/picoruby-gem-engines` | PicoRuby build | Yes | The mrbgem that has concurrent-ruby and nio4r, which ask for `RUBY_ENGINE`, take the Ruby code they have |
+| `mrbgems/picoruby-gem-engines` | PicoRuby build | Yes | The mrbgem that has gems which ask for `RUBY_ENGINE` or expect `Ractor` take the code that runs on PicoRuby: concurrent-ruby, nio4r, thread_safe and sidekiq |
 | `mrbgems/hal-task-poll` | PicoRuby build | Yes | The port of `mruby-task` whose scheduler waits for file descriptors, and `IOWatch`, by which `IO.select` names them |
 | `mrbgems/picoruby-posix-native` | PicoRuby build | Yes | The mrbgem that defines `PosixNative` |
 | `mrbgems/picoruby-scale` | PicoRuby build | Yes | The mrbgem that keeps the symbol lookup, `Class#subclasses`, the search of `require` and the GC fast in a program of the size of a Rails app |
@@ -94,6 +94,8 @@ A file time that goes backward, as when an older `Gemfile.lock` is restored with
 
 ### Building PicoRuby
 
+`plugins.rb` takes the registration of an older version of the plugin away. Bundler registers a plugin under the directory of its version, and refuses the command `picoruby` when the same plugin comes from another directory.
+
 `bundle picoruby build` builds PicoRuby in `.bundle/picoruby/src` of the app. It clones `PICORUBY_REPOSITORY` there with `--filter=blob:none` when the directory is not a git checkout, fetches when `PICORUBY_REVISION` is missing, checks out `PICORUBY_REVISION`, and initializes the submodules in `PICORUBY_SUBMODULES` and theirs with `--depth 1`: the ones the host build compiles (`picoruby-mruby/lib/mruby`, `mruby-compiler` with its Prism, `mruby-bin-mrbc` and `picoruby-machine/lib/estalloc`). It then runs `rake -m -j <processors> -C <source> MRUBY_CONFIG=examples/build_config/host-bundler.rb` with the CRuby that runs Bundler, outside the bundle's environment, so the binary is `<source>/build/host/bin/picoruby`. rake does not see every change that asks for a new object file: a define, or a header of another revision. So `<source>/build` holds the digest of `PICORUBY_REVISION`, the build configs, the gemboxes and the Ruby files at the top of each mrbgem in `build_rules.sha256`, and is removed when the digest differs. With `ccache` on `PATH` the compiler runs through it, and what is compiled again is only what differs. The sources of the gems and libraries are downloaded once into `~/.cache/picoruby-bundler`, or `$XDG_CACHE_HOME/picoruby-bundler`, and their SHA256 is checked on each use. `Bundler::Picoruby.binary`, which `bundle picoruby exec` and `bundle picoruby doctor` run, is the binary in `PICORUBY`, else that built binary when it exists, else `picoruby` on `PATH`.
 
 | Build | Directory in `<source>` | Command |
@@ -124,11 +126,9 @@ The socket library of the build is `mruby-socket`, from the same directory, in p
 
 `PrismNative.parse_errors_format(source, options, format)` calls `pm_serialize_parse_errors_format` and returns `[level, buffer]`, from which `syntax_error.rb` makes the message of a `SyntaxError`. `options` is the String that `Prism.dump_options` of the gem builds. The Prism takes memory from `global_mrb` of `mruby-compiler`, so the function sets it to the calling `mrb_state` for the call and restores it afterwards.
 
-`PrismNative.global_variable_tokens`, which the prism gem does not have, gives `global_alias.rb` the global variables of a source with their positions, so that `Sandbox#compile` can rewrite the aliased ones without reading every token in Ruby.
-
 `syntax_error.rb` makes `Sandbox#compile`, and so `require` and `load`, raise `SyntaxError` with CRuby's message for a file that does not parse, where PicoRuby raises `RuntimeError` ("compile failed").
 
-`global_alias.rb` makes `alias $new $old` work on a PicoRuby that defines `PrismNative`. PicoRuby's compiler has no code for the node, so `Sandbox#compile`, which `require`, `load` and `eval` of a file go through, gets a source in which the `alias` is `nil` and each use of `$new` is `$old`. The places come from `PrismNative.global_variable_tokens`, and only a source that contains `alias $` or a known alias is lexed. The names stay as they are in symbols and in strings without interpolation, and line numbers do not change. The main script and the code of `-e` are compiled by the `picoruby` command itself, not by `Sandbox#compile`, so an `alias` of global variables written there still raises `Not implemented: PM_ALIAS_GLOBAL_VARIABLE_NODE` (bash0C7/picoruby-polyfill#10).
+`alias $new $old` compiles to a call of `Kernel#__alias_global_variable`, a correction of the compiler, which has no code for the node. `global_alias.c` of `picoruby-core-gaps` makes `$new` a virtual global variable of mruby, the kind `$~` is, whose getter and setter go to `$old`. Such a getter does not learn the name it is called for, so there is a fixed number of them, 128, and one more alias raises. An alias of `$&` and the like asks the `$~` of the method that reads it.
 
 `PosixNative` has the POSIX functions that no built-in gem of the host build hands to Ruby. `picoruby-posix-native` depends on `mruby-io`, reads `struct mrb_io` and the `MRB_O_*` values from its `include/mruby/io.h`, and defines these module functions. Each raises the `SystemCallError` of `errno` when the call fails.
 
@@ -172,9 +172,13 @@ An argument that CRuby converts with `to_str`, `to_int` or `to_hash` goes throug
 
 `Regexp#initialize` replaces each `\X` outside a character class by `CRubyCoreGraphemeBreak::SOURCE`, which `grapheme_break.rb` defines, and `Regexp#source`, `to_s` and `inspect` still show `\X`. `tools/gen_grapheme_break.rb` writes `grapheme_break.rb` from the running CRuby: the code point ranges of `\p{Grapheme_Cluster_Break=...}`, `Extended_Pictographic`, `Regional_Indicator` and `InCB=...`, arranged as `node_extended_grapheme_cluster` of CRuby 4.0.5's `regparse.c` arranges them. The file is required on the first `\X`.
 
+`Hash#fetch` reads the element without calling `[]`, which a subclass may define with `fetch`. `Kernel#warn` prints nothing while `$VERBOSE` is `nil`.
+
 `stringio.rb` makes `StringIO#read` with a length return a BINARY string, as CRuby's does. The rest of `StringIO` is the built-in `mruby-stringio`.
 
 `module.rb` lets a module whose `append_features` calls `super` be included into a singleton class, which `Module#append_features` of mruby refuses, and makes `const_get` and `const_defined?` take a class path that starts with `::` and refuse a malformed path with CRuby's message.
+
+A subclass of `Module` gets a `new` that calls `Module#initialize` first, also when its own `initialize` calls no `super`. A module of mruby has no table of methods before that call, and a class that included it did not see the methods defined later.
 
 `copy.rb` makes `dup` call `initialize_dup` and `clone` call `initialize_clone`, with `freeze:` when it is given, and takes `clone(freeze:)`. mruby's `dup` and `clone` call an `initialize_copy` that a class defines before these run, so in a class that defines `initialize_copy` and `initialize_dup` or `initialize_clone`, `initialize_copy` runs first. A frozen object copied by `clone(freeze: false)`, or by a `clone` whose `initialize_clone` the class defines, does not keep its singleton methods.
 
@@ -199,6 +203,9 @@ An argument that CRuby converts with `to_str`, `to_int` or `to_hash` goes throug
 - `Array#grep` is in C, so that the `$~` of its match is the one of the method that calls it, and the block reads `$1`. In the Ruby version of mruby the match belongs to `grep`.
 - `String#encode` converts to and from UTF-16 and UTF-32, which psych does when it is loaded and json to sort keys for RFC 8785. A String of mruby is in UTF-8 or BINARY only, so the result is in BINARY. `mruby-encoding-transcode` has no conversion for them, and they need no table.
 - A `Regexp` has up to 254 groups, where `mruby-regexp` stops at 31. One with `\g`, or with `\k<name>` of a group past the 31st, keeps that limit, since those hold the groups in a mask of 32 bits. `\p{XID_Start}`, `\p{XID_Continue}`, `\p{ID_Start}` and `\p{ID_Continue}` are read as the general categories they are made of, which leaves about 20 characters such as `·` out or in. `\p{Alphabetic}`, `\p{Uppercase}`, `\p{Lowercase}` and `\p{White_Space}` are read as the POSIX classes. The limit is in a header, so all of `mruby-regexp` is compiled with the corrected copy of it.
+- A method takes more than 31 keywords. The count has 5 bits in the compiled code, and only whether it is 0 matters to a call. `Method#parameters` lists the first 31, and `super` without arguments in such a method is an error of the compiler.
+- `BEGIN { }` runs where it stands, which is the start of the program in the code that pry checks a line with. CRuby also moves one from further down to the start.
+- `String#encode` converts to and from ISO-8859-1 and Windows-1252. As with UTF-16, the bytes come in BINARY.
 - `String#<<` calls `to_str`, and an ASCII-only string takes the encoding of what is appended to it.
 - `string.to_enum(:scan, regexp).map { $~ }` reads the match in the block. mruby keeps `$~` for each method, and `scan` is called by the methods of `Enumerator`, so `match_scope.c` hands the match on to the method that called them.
 - `if x.nil?` calls the `nil?` of the class of `x`. The compiler makes of it a jump that asks only whether `x` is `nil`, so Active Record wrote `= NULL` for `where(x: nil)`. The Ruby code compiled into the binary keeps the jump.
@@ -217,6 +224,8 @@ An argument that CRuby converts with `to_str`, `to_int` or `to_hash` goes throug
 - `GC.interval_ratio` starts at 108. mruby starts at 200, where the heap fills before a generational collection is due, and each time it fills mruby runs a full GC once a tenth of the heap may be garbage.
 
 `rake picoruby` at a revision of PicoRuby whose `symbol.c` does not call `mrb_byte_hash(name, len)` in a function with the parameter `mrb` fails to compile, and one where `symbol.c` has another object path aborts with the path.
+
+`thread_safe.rb` and `sidekiq.rb` of `picoruby-gem-engines` define a constant in the module of the gem before its file is loaded, and the file finds it there first: a `RUBY_ENGINE` of `"ruby"`, and a `Ractor` that has only `current` and `main`. `Ractor` itself stays undefined, since Rails and other gems freeze their objects for it when it is there.
 
 `nio4r.rb` of `picoruby-gem-engines` empties the pipe that wakes `NIO::Selector#select`. The Ruby code of nio4r reads as many bytes as `stat.size` says, which is 0 for a pipe on Linux, so `select` returned at once from the first wakeup on and the event loop of Action Cable took a whole CPU.
 

@@ -35,17 +35,34 @@ class BasicObject
 end
 
 class Hash
+  alias __element []
+  alias __element? key?
+
   def fetch(*args)
     unless args.size == 1 || args.size == 2
       raise ArgumentError, "wrong number of arguments (given #{args.size}, expected 1..2)"
     end
     key = args[0]
-    return self[key] if key?(key)
+    return __element(key) if __element?(key)
     if block_given?
       warn("#{caller(0, 1).first.to_s[/\A.*?:\d+/]}: warning: block supersedes default value argument") if args.size == 2
       return yield(key)
     end
     return args[1] if args.size == 2
     raise KeyError.new("key not found: #{key.inspect}", receiver: self, key:)
+  end
+end
+
+module Kernel
+  alias __warn warn
+
+  module_function def warn(*messages, uplevel: nil, category: nil)
+    return if $VERBOSE.nil?
+    if uplevel
+      raise ArgumentError, "negative level (#{uplevel})" if uplevel.to_int < 0
+      location = caller(uplevel.to_int, 1)&.first
+      messages = ["#{location[/\A.*?:\d+/]}: warning: #{messages.flatten.join("\n")}"] if location && !messages.empty?
+    end
+    __warn(*messages, category:)
   end
 end
