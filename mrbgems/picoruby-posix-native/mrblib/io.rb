@@ -150,6 +150,7 @@ module CRubyCoreLines
     io.instance_variable_set(:@__writable, writable)
     io.instance_variable_set(:@__external, external)
     io.instance_variable_set(:@__internal, internal)
+    CRubyCoreTranscodedIO.attach(io) if external
   end
 
   def self.copy_source(source, offset)
@@ -282,6 +283,7 @@ class IO
     @__external = CRubyCoreLines.encoding_of(external)
     @__internal = CRubyCoreLines.encoding_of(internal)
     @__internal = nil if @__internal && @__internal == @__external
+    CRubyCoreTranscodedIO.attach(self)
     self
   end
 

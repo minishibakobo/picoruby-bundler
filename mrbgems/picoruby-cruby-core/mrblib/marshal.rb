@@ -25,6 +25,7 @@ module Marshal
 
   module Text
     def self.binary?(string) = string.encoding == Encoding::BINARY
+    def self.common?(string) = [Encoding::UTF_8, Encoding::BINARY].include?(string.encoding)
   end
 
   class Dumper
@@ -220,7 +221,7 @@ module Marshal
     def plain(object, klass, limit)
       if klass == String
         remember(object)
-        return described_string(object, limit) unless object.instance_variables.empty?
+        return described_string(object, limit) unless object.instance_variables.empty? && Text.common?(object)
         return bytes_of_binary(object) if Text.binary?(object)
         @out << 'I"'
         bytes(object)
@@ -301,7 +302,11 @@ module Marshal
       write(parts, limit)
     end
 
-    def encoding_mark(string) = Text.binary?(string) ? [] : [[:E, true]]
+    def encoding_mark(string)
+      return [] if Text.binary?(string)
+      return [[:E, string.encoding == Encoding::UTF_8]] if [Encoding::UTF_8, Encoding::US_ASCII].include?(string.encoding)
+      [[:encoding, string.encoding.to_s.b]]
+    end
 
     def with_variables(object, marks, limit)
       names = object.instance_variables.empty? ? marks : marks + variables(object)

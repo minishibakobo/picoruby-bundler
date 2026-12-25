@@ -1243,7 +1243,9 @@ rb_enc_get_index(VALUE string)
   mrb_value text = from_value(string);
   if (!mrb_string_p(text)) return -1;
   if (strcmp(mrb_obj_classname(state, text), "Encoding::Name") == 0) return rb_enc_find_index(cruby_api_string_pointer(string));
-  return RSTR_BINARY_P(mrb_str_ptr(text)) ? ASCII8BIT_INDEX : UTF8_INDEX;
+  if (!RSTR_BINARY_P(mrb_str_ptr(text))) return UTF8_INDEX;
+  mrb_value name = mrb_iv_get(state, text, mrb_intern_lit(state, "__encoding_name"));
+  return mrb_nil_p(name) ? ASCII8BIT_INDEX : rb_enc_find_index(RSTRING_PTR(name));
 }
 
 rb_encoding *
@@ -1252,7 +1254,7 @@ rb_enc_get(VALUE string)
   switch (rb_enc_get_index(string)) {
     case ASCII8BIT_INDEX: return rb_ascii8bit_encoding();
     case UTF8_INDEX: return rb_utf8_encoding();
-    default: return NULL;
+    default: return RB_TYPE_P(string, T_STRING) ? rb_to_encoding(rb_funcall(string, rb_intern("encoding"), 0)) : NULL;
   }
 }
 

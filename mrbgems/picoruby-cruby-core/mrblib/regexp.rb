@@ -148,6 +148,7 @@ class Regexp
       raise ArgumentError, "unknown regexp option: #{option}" if option.is_a?(String) && option.chars.any? { !"imxunes".include?(it) }
       if args.size.between?(1, 2) && !source.is_a?(Regexp)
         source = CRubyCoreConvert.string(source).dup
+        source.force_encoding("BINARY") if !source.valid_encoding? && (Integer === option ? option.anybits?(NOENCODING) : String === option && option.include?("n"))
         expanded = Regexp.__expand(source)
         unless expanded == source
           original = source.freeze

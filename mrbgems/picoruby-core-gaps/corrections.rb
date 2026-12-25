@@ -23,6 +23,10 @@ CORE_GAPS_CORRECTIONS = {
     '"%Y cannot be converted to Hash", hash' => '"no implicit conversion of %Y into Hash", hash'
   },
   string: {
+    "  RSTR_ENC_CR_COPY_FOR_SUBSTR(s, orig);\n  return mrb_obj_value(s);" => "  RSTR_ENC_CR_COPY_FOR_SUBSTR(s, orig);\n  CORE_GAPS_COPY_ENCODING_NAME(s, orig);\n  return mrb_obj_value(s);",
+    "  if (shared) str_decref(mrb, shared);\n  mrb_free(mrb, buf);\n\n  return mrb_obj_value(s1);" => "  if (shared) str_decref(mrb, shared);\n  mrb_free(mrb, buf);\n  CORE_GAPS_COPY_ENCODING_NAME(s1, s2);\n\n  return mrb_obj_value(s1);",
+    "  t = str_new(mrb, 0, slen + s2len);\n  char *pt = RSTR_PTR(t);" => "  if (CORE_GAPS_ENCODING_NAMED(s, s2)) return core_gaps_join(mrb, str_new(mrb, 0, 0), s, s2);\n  t = str_new(mrb, 0, slen + s2len);\n  char *pt = RSTR_PTR(t);",
+    "  if (s == s2) {\n    mrb_str_modify(mrb, s);\n  }\n  /* Appended" => "  if (CORE_GAPS_ENCODING_NAMED(s, s2)) return core_gaps_join(mrb, s, s, s2);\n  if (s == s2) {\n    mrb_str_modify(mrb, s);\n  }\n  /* Appended",
     'return mrb_bool_value(mrb_str_equal(mrb, str1, str2));' => 'return mrb_bool_value(core_gaps_str_equal_p(mrb, str1, str2));'
   },
   class: {

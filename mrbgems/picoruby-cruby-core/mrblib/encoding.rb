@@ -29,7 +29,7 @@ module Encoding
   def self.locale_charmap = UTF_8
 
   def self.find(name)
-    key = name.to_s
+    key = CRubyCoreConvert.string(name)
     lowered = key.downcase
     return locale_charmap if lowered == "locale"
     return default_external if lowered == "external" || lowered == "filesystem"

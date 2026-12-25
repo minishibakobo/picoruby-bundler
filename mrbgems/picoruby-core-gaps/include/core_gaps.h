@@ -24,6 +24,16 @@ core_gaps_argument_p(mrb_value value, enum mrb_vtype type)
   return type == MRB_TT_INTEGER ? mrb_type(value) == type || mrb_type(value) == MRB_TT_FLOAT || mrb_type(value) == MRB_TT_BIGINT || mrb_nil_p(value) : mrb_type(value) == type;
 }
 
+#define CORE_GAPS_ENCODING_NAMED(s1, s2) (((s1)->flags | (s2)->flags) & MRB_FL_HAS_GIV)
+#define CORE_GAPS_COPY_ENCODING_NAME(to, from) do { if (CORE_GAPS_ENCODING_NAMED(to, from)) core_gaps_set_encoding_name(mrb, to, core_gaps_encoding_name(mrb, from)); } while (0)
+
+struct RString;
+
+mrb_value core_gaps_encoding_name(mrb_state *mrb, struct RString *string);
+void core_gaps_set_encoding_name(mrb_state *mrb, struct RString *string, mrb_value name);
+mrb_bool core_gaps_ascii_compatible_p(mrb_value name);
+mrb_value core_gaps_join(mrb_state *mrb, struct RString *to, struct RString *head, struct RString *tail);
+
 mrb_bool core_gaps_missing_p(mrb_state *mrb, mrb_value object);
 
 mrb_func_t core_gaps_replace_function(mrb_state *mrb, struct RClass *owner, mrb_sym name, mrb_func_t function, mrb_aspec aspec);

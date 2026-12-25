@@ -6,6 +6,7 @@ MRuby::GemBox.new do |conf|
   conf.gem gemdir: "picoruby-prism-native"
   conf.gem gemdir: "picoruby-scale"
   conf.gem gemdir: "picoruby-core-gaps"
+  conf.gem gemdir: "picoruby-encoding-iconv"
   conf.gem gemdir: "picoruby-frame-native"
   conf.gem gemdir: "picoruby-date-native"
   conf.gem gemdir: "picoruby-json-native"

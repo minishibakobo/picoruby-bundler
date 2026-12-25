@@ -14,8 +14,7 @@ MRuby::Gem::Specification.new('picoruby-core-gaps') do |spec|
   spec.add_dependency 'mruby-compiler'
   spec.add_dependency 'mruby-regexp'
   spec.add_dependency 'mruby-string-ext'
-  spec.add_dependency 'mruby-encoding-transcode'
-  spec.summary = "What CRuby's core does and mruby's does not, in places that Ruby code cannot reach: **nil, to_ary in the operators of Array, $~ in the block of grep, ruby2_keywords, String#encode for UTF-16 and UTF-32, and a nil? that a class defines in the condition of if"
+  spec.summary = "What CRuby's core does and mruby's does not, in places that Ruby code cannot reach: **nil, to_ary in the operators of Array, $~ in the block of grep, ruby2_keywords, and a nil? that a class defines in the condition of if"
 
   mruby = "#{MRUBY_ROOT}/mrbgems/picoruby-mruby/lib/mruby"
   compiler = build.gems['mruby-compiler']
