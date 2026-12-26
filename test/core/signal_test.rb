@@ -97,4 +97,19 @@ check("a child process has the PIPE of the system", 13) do
   $?.termsig
 end
 
+check("Signal.trap of INT in a program that was started with INT ignored", [["handler\n", 0], ["went on\n", 0]]) do
+  interpreter = RUBY_ENGINE == "ruby" ? RbConfig.ruby : ENV.fetch("PICORUBY", "picoruby")
+  ['trap(:INT) { print "handler\n"; $stdout.flush; exit 0 }; ', ""].map do |start|
+    program = "#{start}$stdout.sync = true; print %(ready\n); sleep 1; print %(went on\n)"
+    reader, writer = IO.pipe
+    pid = spawn("sh", "-c", "trap '' INT; exec \"$@\"", "sh", interpreter, "-e", program, out: writer)
+    writer.close
+    reader.gets
+    Process.kill(:INT, pid)
+    rest = reader.read
+    Process.wait(pid)
+    [rest, $?.exitstatus]
+  end
+end
+
 check_finish

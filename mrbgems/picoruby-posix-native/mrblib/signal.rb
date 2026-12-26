@@ -27,7 +27,8 @@ module Signal
       number = __number(signal)
       command = command.to_s if Symbol === command
       command = "DEFAULT" if command == "-"
-      return __trap_interrupt(signal, command, &block) if number == list["INT"] || number == 0
+      return __trap_interrupt(signal, command, &block) if number == 0
+      return __trap_inherited_interrupt(command || block, __trap_interrupt(signal, command, &block)) if number == list["INT"]
       name = signame(number)
       Kernel.raise ArgumentError, "can't trap reserved signal: SIG#{name}" if RESERVED.include?(name)
       Kernel.raise Errno::EINVAL, "SIG#{name}" if UNCATCHABLE.include?(name)
@@ -39,6 +40,13 @@ module Signal
       previous = HANDLERS.fetch(number) { "DEFAULT" unless number == BROKEN_PIPE }
       HANDLERS[number] = default && number == BROKEN_PIPE ? nil : handler
       PosixNative.trap(number, mode)
+      previous
+    end
+
+    def __trap_inherited_interrupt(handler, previous)
+      return previous if __sigint_mode(handler) != true || Machine.__trap_sigint(true)
+      PosixNative.trap(list["INT"], false)
+      Machine.__trap_sigint(true)
       previous
     end
 
