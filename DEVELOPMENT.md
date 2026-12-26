@@ -228,13 +228,16 @@ The task prints `PASS sinatra` when the outputs match. Otherwise it prints `FAIL
 
 ## Not checked yet
 
-Everything here is checked on Linux x86_64 with gcc. On macOS these remain:
+| | macOS 27 on arm64, clang | Linux x86_64, gcc |
+| --- | --- | --- |
+| `bundle picoruby build`, with the OpenSSL of Homebrew on macOS | Checked | Checked |
+| `bundle picoruby install` into the versions of rbenv, then `bundle install`, `bin/rails db:prepare`, `server` and `test` in the example app | Checked | Checked without rbenv |
+| `rake test` and `rake picoruby:verify` | Checked | Checked up to `d8669c8` |
 
-1. `bundle picoruby build`, with the OpenSSL of Homebrew.
-2. `bundle picoruby install "$(rbenv root)/versions/picoruby-4.1.0-gems"`, then in the example app `export RBENV_VERSION=picoruby-4.1.0-gems`, `ruby -v`, `bundle install`, `bin/rails server` and `bin/rails test`.
-3. `rake test`, whose failures are the differences between the two systems.
+Not checked:
 
-When a step fails, its command and whole output are enough to go on.
+- Linux, for the changes after `d8669c8`: the wait for a child in `system`, the limit of open files that `mruby-io` asks for, the check of a refused `Socket#connect`, GB18030 past U+FFFF, and the real path in `bundle picoruby install`.
+- macOS on x86_64.
 
 ## Tools
 
