@@ -18,9 +18,19 @@ PROGRAM = <<~RUBY
   require "rack"
   puts JSON.generate(engine: RUBY_ENGINE, status: Rack::MockRequest.new(->(_) { [200, {}, ["ok"]] }).get("/").status)
 RUBY
+PLUGIN = "plugin \"bundler-picoruby\", path: #{File.expand_path("../..", __dir__).inspect}\n"
+UNPACK = <<~RUBY
+  require #{File.expand_path("../../mrbgems/picoruby-cruby-api/extension.rb", __dir__).inspect}
+  sources = CRubyExtension.unpack(Struct.new(:name, :build_dir).new("probe", Dir.pwd), "racc", "1.8.1", "4a7f6929691dbec8b5209a0b373bc2614882b55fc5d2e447a21aaa691303d62f")
+  puts File.file?(File.join(sources, "ext/racc/cparse/cparse.c"))
+RUBY
 
-def run(directory, *command)
-  output, status = Open3.capture2e(ENVIRONMENT, "timeout", "-s", "KILL", LIMIT.to_s, *command, chdir: directory, unsetenv_others: true)
+def files(directory)
+  Dir.glob("**/*", base: directory).select { File.file?(File.join(directory, it)) }.to_h { [it, File.binread(File.join(directory, it)).gsub(directory.b, "PREFIX".b)] }
+end
+
+def run(directory, *command, environment: {})
+  output, status = Open3.capture2e(ENVIRONMENT.merge(environment), "timeout", "-s", "KILL", LIMIT.to_s, *command, chdir: directory, unsetenv_others: true)
   [output.strip, status.exitstatus]
 end
 
@@ -47,6 +57,10 @@ results = Dir.mktmpdir do |root|
   File.write(File.join(root, "other", "kept.txt"), "")
   other = Bundler::Picoruby.install([File.join(root, "other")])
   real = File.realpath(prefix)
+  made = files(real)
+  maker, again = File.join(root, "maker"), File.join(File.realpath(root), "again")
+  FileUtils.mkdir_p(maker)
+  File.write(File.join(maker, "Gemfile"), "source \"https://rubygems.org\"\n#{PLUGIN}")
   version = File.join(real, "lib/ruby/gems", RbConfig::CONFIG.fetch("ruby_version"))
 
   [
@@ -64,7 +78,13 @@ results = Dir.mktmpdir do |root|
     check("ruby with bundler/setup", '{"engine":"mruby","status":200}', run(app, "ruby", "program.rb")),
     check("bundle exec ruby", '{"engine":"mruby","status":200}', run(app, "bundle", "exec", "ruby", "program.rb")),
     check("bundle exec with a command of a gem", /\ARack \d/, run(app, "bundle", "exec", "rackup", "--version")),
-    check("a C extension that is not built in", /C extension of bcrypt_pbkdf-1\.1\.1 is not built into PicoRuby/, run(app, "gem", "install", "bcrypt_pbkdf", "-v", "1.1.1"))
+    check("a C extension that is not built in", /C extension of bcrypt_pbkdf-1\.1\.1 is not built into PicoRuby/, run(app, "gem", "install", "bcrypt_pbkdf", "-v", "1.1.1")),
+    check("bundle install with the plugin", /Bundle complete!/, run(maker, "bundle", "install")),
+    check("bundle picoruby install", /#{Regexp.escape(again)}\z/, run(maker, "bundle", "picoruby", "install", again, environment: { "PICORUBY" => File.expand_path(ENV.fetch("PICORUBY")) })),
+    check("the files are those that CRuby installs", "[]", [(made.to_a - files(again).to_a | files(again).to_a - made.to_a).map(&:first).uniq.inspect, 0]),
+    check("gem install in what PicoRuby installed", /Successfully installed rake-13\.3\.0/, run(app, "gem", "install", "rake", "-v", "13.3.0", environment: { "PATH" => [File.join(again, "bin"), cruby, "/usr/bin", "/bin"].join(":") })),
+    check("unpack the sources of an extension", "true", run(maker, "ruby", "-e", UNPACK)),
+    check("no index of all gems is read", "[]", [Dir.glob(File.join(root, "home", "**", "specs.4.8*"), File::FNM_DOTMATCH).inspect, 0])
   ]
 end
 puts results.all? ? "PASS prefix" : "FAIL prefix"

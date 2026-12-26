@@ -212,11 +212,14 @@ module Bundler
     end
 
     def self.fetch_prism
+      require "open-uri"
       archive = File.join(DOWNLOADS, "prism-#{PRISM_VERSION}.gem")
       return archive if prism_archive?(archive)
       FileUtils.mkdir_p(DOWNLOADS)
-      Bundler.with_unbundled_env { system(RbConfig.ruby, "-S", "gem", "fetch", "prism", "--version", PRISM_VERSION, "--platform", "ruby", chdir: DOWNLOADS, out: File::NULL) }
+      File.binwrite(archive, URI.open("https://rubygems.org/downloads/prism-#{PRISM_VERSION}.gem", "rb", &:read))
       archive if prism_archive?(archive)
+    rescue OpenURI::HTTPError, SocketError, SystemCallError, Timeout::Error, OpenSSL::SSL::SSLError => error
+      warn "picoruby: #{error.message} (#{error.class})"
     end
 
     def self.prism_archive?(path) = File.file?(path) && ::Digest::SHA256.file(path).hexdigest == PRISM_SHA256
