@@ -231,7 +231,7 @@ The task prints `PASS sinatra` when the outputs match. Otherwise it prints `FAIL
 Everything here is checked on Linux x86_64 with gcc. On macOS these remain:
 
 1. `bundle picoruby build`, with the OpenSSL of Homebrew.
-2. `bundle picoruby install "$(rbenv root)/versions/picoruby-4.1.0-gems"`, then in the example app `rbenv local picoruby-4.1.0-gems`, `ruby -v`, `bundle install`, `bin/rails server` and `bin/rails test`.
+2. `bundle picoruby install "$(rbenv root)/versions/picoruby-4.1.0-gems"`, then in the example app `export RBENV_VERSION=picoruby-4.1.0-gems`, `ruby -v`, `bundle install`, `bin/rails server` and `bin/rails test`.
 3. `rake test`, whose failures are the differences between the two systems.
 
 When a step fails, its command and whole output are enough to go on.
