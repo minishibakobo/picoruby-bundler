@@ -179,7 +179,7 @@ ruby test/frameworks/run.rb <framework> [<framework>...]
 | `<name>_methods.txt` | The names of the methods and classes checked, one per line. CRuby's output needs an `ok` line whose label starts with that name as its first word. A list of a CRuby library's API is written by `dump_methods.rb`; a list of the behaviors one fix changes is written with its test |
 | `<name>_unsupported.txt` | Names from `<name>_methods.txt` that PicoRuby cannot match, as `<name>: <reason>`. These names need no `ok` line |
 
-Values that vary by OS or machine are printed rather than written as expected values. `run.rb` compares CRuby's and PicoRuby's output line by line.
+The tests expect UTF-8, so `run.rb` starts both in `C.UTF-8` when the locale is another one. Values that vary by OS or machine are printed rather than written as expected values. `run.rb` compares CRuby's and PicoRuby's output line by line.
 
 `ruby test/stdlib/dump_methods.rb [<dir>]` writes `rubygems_methods.txt`, `specification_methods.txt`, `rubygems_constants_methods.txt` and `rbconfig_methods.txt` from the running CRuby into `test/stdlib`, or into `<dir>`.
 
@@ -232,12 +232,9 @@ The task prints `PASS sinatra` when the outputs match. Otherwise it prints `FAIL
 | --- | --- | --- |
 | `bundle picoruby build`, with the OpenSSL of Homebrew on macOS | Checked | Checked |
 | `bundle picoruby install` into the versions of rbenv, then `bundle install`, `bin/rails db:prepare`, `server` and `test` in the example app | Checked | Checked without rbenv |
-| `rake test` and `rake picoruby:verify` | Checked | Checked up to `d8669c8` |
+| `rake test` and `rake picoruby:verify` | Checked | Checked, also without `LANG` and right after a clone |
 
-Not checked:
-
-- Linux, for the changes after `d8669c8`: the wait for a child in `system`, the limit of open files that `mruby-io` asks for, the check of a refused `Socket#connect`, GB18030 past U+FFFF, the real path in `bundle picoruby install`, `Marshal.load` of a subclass of `Array`, `chdir:` of `system`, and `RUBY_PLATFORM`.
-- macOS on x86_64.
+Not checked: macOS on x86_64, Linux on arm64, and the example app on Linux after `d8669c8`.
 
 ## Tools
 
