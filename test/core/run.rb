@@ -15,6 +15,7 @@ REQUIRED_CONSTANTS = {
 }
 
 SETUP_DIR = File.join(ROOT, "test/generated/core")
+Dir.mkdir(File.join(ROOT, "tmp")) unless Dir.exist?(File.join(ROOT, "tmp"))
 
 require "bundler"
 GEMFILE = File.join(DIR, "Gemfile")

@@ -18,7 +18,7 @@ check("Time.rfc822 parses an RFC 2822 date", t.to_i) { Time.rfc822("Sun, 06 Dec 
 check("Time.xmlschema parses an XML Schema date", t.to_i) { Time.xmlschema("2026-12-06T11:22:33Z").to_i }
 check("Time.strptime parses with a format", t.to_i) { Time.strptime("2026-12-06 20:22:33 +0900", "%Y-%m-%d %H:%M:%S %z").to_i }
 check_raises("Time.strptime raises on a string the format does not match", ArgumentError, "invalid date or strptime format - 'nope' '%Y'") { Time.strptime("nope", "%Y") }
-check("Time.zone_offset reads zone names and offsets", [32400, 19800, 0, nil]) { %w[JST +0530 UTC XYZ].map { |zone| Time.zone_offset(zone) } }
+check("Time.zone_offset reads zone names and offsets", [-18000, 19800, 0, nil]) { %w[EST +0530 UTC XYZ].map { |zone| Time.zone_offset(zone) } }
 
 check("Kernel.require exists as a module function", [true, true]) do
   [Kernel.respond_to?(:require), Kernel.private_method_defined?(:require)]
