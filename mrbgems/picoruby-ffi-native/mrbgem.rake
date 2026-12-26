@@ -25,6 +25,7 @@ MRuby::Gem::Specification.new('picoruby-ffi-native') do |spec|
     cc.flags.concat(flags.shellsplit)
     cc.defines << %(FFI_NATIVE_VERSION=\\"#{version}\\")
     cc.defines << 'HAVE_FFI_PREP_CIF_VAR' << 'HAVE_RAW_API' << 'HAVE_RB_GC_MARK_MOVABLE'
+    cc.defines << 'USE_FFI_ALLOC' if RUBY_PLATFORM.match?(/arm64.*darwin/)
     build.linker.flags_after_libraries.concat(libraries.shellsplit)
     build.linker.flags_after_libraries << '-ldl' unless RUBY_PLATFORM.include?('darwin')
 
