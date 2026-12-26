@@ -232,12 +232,9 @@ The task prints `PASS sinatra` when the outputs match. Otherwise it prints `FAIL
 | --- | --- | --- |
 | `bundle picoruby build`, with the OpenSSL of Homebrew on macOS | Checked | Checked |
 | `bundle picoruby install` into the versions of rbenv, then `bundle install`, `bin/rails db:prepare`, `server` and `test` in the example app | Checked | Checked without rbenv |
-| `rake test` and `rake picoruby:verify` | Checked | Checked up to `d8669c8` |
+| `rake test` and `rake picoruby:verify` | Checked | Checked, also without `LANG` and right after a clone |
 
-Not checked:
-
-- Linux, for the changes after `d8669c8`: the wait for a child in `system`, the limit of open files that `mruby-io` asks for, the check of a refused `Socket#connect`, GB18030 past U+FFFF, the real path in `bundle picoruby install`, `Marshal.load` of a subclass of `Array`, `chdir:` of `system`, and `RUBY_PLATFORM`.
-- macOS on x86_64.
+Not checked: macOS on x86_64, Linux on arm64, and the example app on Linux after `d8669c8`.
 
 ## Tools
 
