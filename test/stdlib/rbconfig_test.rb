@@ -60,4 +60,7 @@ end
 
 check("CROSS_COMPILING", [true, nil]) { [Object.const_defined?(:CROSS_COMPILING), CROSS_COMPILING] }
 
+check("RbConfig::CONFIG arch is RUBY_PLATFORM", RUBY_PLATFORM) { RbConfig::CONFIG["arch"] }
+puts RUBY_PLATFORM
+
 check_finish

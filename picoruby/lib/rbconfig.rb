@@ -43,4 +43,6 @@ module RbConfig
   def self.ruby = File.join(CONFIG["bindir"], CONFIG["ruby_install_name"] + CONFIG["EXEEXT"])
 end
 
+Object.__send__(:remove_const, :RUBY_PLATFORM)
+RUBY_PLATFORM = RbConfig::CONFIG["arch"]
 CROSS_COMPILING = nil unless defined? CROSS_COMPILING

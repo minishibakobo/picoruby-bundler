@@ -236,7 +236,7 @@ The task prints `PASS sinatra` when the outputs match. Otherwise it prints `FAIL
 
 Not checked:
 
-- Linux, for the changes after `d8669c8`: the wait for a child in `system`, the limit of open files that `mruby-io` asks for, the check of a refused `Socket#connect`, GB18030 past U+FFFF, and the real path in `bundle picoruby install`.
+- Linux, for the changes after `d8669c8`: the wait for a child in `system`, the limit of open files that `mruby-io` asks for, the check of a refused `Socket#connect`, GB18030 past U+FFFF, the real path in `bundle picoruby install`, `Marshal.load` of a subclass of `Array`, `chdir:` of `system`, and `RUBY_PLATFORM`.
 - macOS on x86_64.
 
 ## Tools
