@@ -38,21 +38,25 @@ task :picoruby_binary do
   ENV["PICORUBY"] = PICORUBY_BINARY
 end
 
+def install_bundle(gemfile)
+  Bundler.with_unbundled_env { sh({ "BUNDLE_GEMFILE" => File.join(__dir__, gemfile) }, "bundle", "install", "--quiet") }
+end
+
 task test: ["test:core", "test:stdlib", "test:frameworks", "test:sinatra", "test:prefix"]
 
 namespace :test do
   task core: :picoruby_binary do
-    sh({ "BUNDLE_GEMFILE" => File.join(__dir__, "test/core/Gemfile") }, "bundle", "install", "--quiet")
+    install_bundle("test/core/Gemfile")
     ruby File.join(__dir__, "test/core/run.rb")
   end
 
   task stdlib: :picoruby_binary do
-    sh({ "BUNDLE_GEMFILE" => File.join(__dir__, "test/stdlib/bundler_require_fixtures/Gemfile") }, "bundle", "install", "--quiet")
+    install_bundle("test/stdlib/bundler_require_fixtures/Gemfile")
     ruby File.join(__dir__, "test/stdlib/run.rb")
   end
 
   task frameworks: :picoruby_binary do
-    sh({ "BUNDLE_GEMFILE" => File.join(__dir__, "test/frameworks/Gemfile") }, "bundle", "install", "--quiet")
+    install_bundle("test/frameworks/Gemfile")
     ruby File.join(__dir__, "test/frameworks/run.rb")
   end
 
@@ -61,7 +65,7 @@ namespace :test do
   end
 
   task sinatra: :picoruby_binary do
-    sh({ "BUNDLE_GEMFILE" => File.join(__dir__, "test/sinatra/Gemfile") }, "bundle", "install", "--quiet")
+    install_bundle("test/sinatra/Gemfile")
     ruby File.join(__dir__, "test/sinatra/run.rb")
   end
 end
