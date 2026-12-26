@@ -1,1 +1,1 @@
-String#hash(non-ASCII bytes in different encodings): mrb_str_hash (src/string.c) hashes only the bytes, where CRuby's str_do_hash mixes in the encoding of a string that is not ASCII only (bash0C7/picoruby-polyfill#19)
+String#hash(non-ASCII bytes in different encodings): mrb_str_hash (src/string.c) hashes only the bytes, where CRuby's str_do_hash mixes in the encoding of a string that is not ASCII only
