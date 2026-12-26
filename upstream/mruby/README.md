@@ -2,18 +2,17 @@
 
 Fixes for [mruby](https://github.com/mruby/mruby) that are kept here and have not been proposed to it. None is applied to a build of this repository: the builds here take `mrbgems/picoruby-core-gaps/corrections.rb` and the mrbgems, as listed below. The owner of this repository decides when to propose one, and sends it.
 
-Each patch is one commit on mruby `f8cfa8d8` (2026-12-26) with its tests. Its message is the text of the pull request. The author is a placeholder: set your own with `git commit --amend --reset-author`.
+Each patch is one commit with its tests, and applies to mruby `2565ac4` (2026-12-26). Its message is the text of the pull request. The author is a placeholder: set your own with `git commit --amend --reset-author`.
 
 ## In what order
 
-At most two at once, the next when one is merged. None depends on another, and all six apply together.
+At most two at once, the next when one is merged. None depends on another, and all five apply together.
 
-Check first that it is still needed: on 2026-12-26 mruby got the fixes of three patches that were kept here, from other people, within hours. `ruby tools/upstream_patches.rb` tells whether a patch still applies, and its script in `repro` whether the difference is still there.
+Check first that it is still needed: on 2026-12-26 mruby got the fixes of four patches that were kept here, from other people, within hours. `ruby tools/upstream_patches.rb` tells whether a patch still applies, and its script in `repro` whether the difference is still there.
 
 | Step | Patch | What it fixes | Code size | What does it here |
 | --- | --- | --- | --- | --- |
 | 1 | `dup-prepended` | A change of the `dup` of a class with a prepended module changes the original | +48 | `Module#initialize_copy` in `core_gaps.c` |
-| 1 | `array-literal-hash` | `[1, a: 2]` gives `[1]`: the hash is dropped without an error | +376 | `codegen` in `corrections.rb` |
 | 2 | `symbol-hash` | `[:a].hash == [:b].hash`, and a Hash with such keys is slow | +16 | `__update_hash` in `core_gaps.c` |
 | 2 | `khash-deleted` | A `Set` that elements enter and leave becomes slow, and so does the GC | +856 | `Set` on a `Hash` in `picoruby-cruby-core`, `variable` in `corrections.rb` |
 | 3 | `task-c-boundary` | Code in a block that a C function calls is slow below a deep stack | -416 | `vm` in `corrections.rb` |
@@ -31,12 +30,6 @@ The habits below are from about 40 pull requests merged in December 2026: one fi
 
 - **Who sees a change?** Only a program that changes the copy of a prepended class or module and wanted the original changed too.
 - **Why the write barriers?** The copied chain was thrown away before. Now it is reachable from the copy, which the GC may have marked already.
-
-### array-literal-hash
-
-- **Who sees a change?** `[1, a: 2]` has one more element. A program that has such a literal lost data in silence.
-- **Bytecode?** No new instruction. An `.mrb` file keeps the old result until it is compiled again.
-- **A real case:** Rails' `params.expect(post: [:title, files: []])` dropped the uploaded files.
 
 ### symbol-hash
 
@@ -83,10 +76,28 @@ When a patch is merged and PicoRuby has that mruby, remove the patch, its script
 | `0219a3a4` | `f(1, **{})` raised "given 1, expected 1" | `vm` in `corrections.rb` |
 | `bc4da619` | `f(**nil)` raised `TypeError` | `hash` in `corrections.rb` |
 | `3a70c718` | A call that visibility refuses did not go to `method_missing` | `vm` in `corrections.rb` |
+| `00dfb80`, `98b9cd8` | `[1, a: 2]` gave `[1]`: the hash was dropped without an error | The entries of `gen_values_upto` and `only_splats` in `codegen` of `corrections.rb` |
 
 ## Checked on 2026-12-26
 
-All six together pass mruby's own tests on `f8cfa8d8`, on Linux x86_64, each from a clean build: gcc with word boxing, NaN boxing, no boxing, `MRB_INT32` and `MRB_NO_FLOAT`, `MRB_GC_STRESS`, and clang with the C++ ABI. Each alone passes them with gcc and word boxing. Not tried: a 32-bit target, a microcontroller, macOS, Windows.
+| | Linux x86_64 | macOS 27 arm64 |
+| --- | --- | --- |
+| mruby | `f8cfa8d8` | `2565ac4` |
+| Patches | These five and the one merged as `00dfb80` | These five |
+| All together pass mruby's own tests | gcc with word boxing, NaN boxing, no boxing, `MRB_INT32` and `MRB_NO_FLOAT`, `MRB_GC_STRESS`, and clang with the C++ ABI | Apple clang 21 with word boxing: 4378 tests, 0 failures. Without the patches 4370, 0 failures |
+| Each alone passes them | gcc with word boxing | Not tried |
+| The scripts in `repro` | | Each shows the difference without the patches, and CRuby's result or the shorter time with them |
+
+The times in the messages of the patches are those of Linux. On the Mac, without and with the patches:
+
+| | Before | After |
+| --- | --- | --- |
+| `symbol-hash`: 3000 keys of the form `[:sym]`, stored and found | 882 ms | 11 ms |
+| `khash-deleted`: add one, delete one, 700 in the set, 100,000 times | 594 ms | 28 ms |
+| `task-c-boundary`: `fib(29)` under a C function, 400 frames above it | 742 ms | 76 ms |
+| `fib(29)` in a task, with no C function below | 61.8 ms | 61.3 ms |
+
+Not tried: a 32-bit target, a microcontroller, Windows.
 
 ## Not to be proposed
 

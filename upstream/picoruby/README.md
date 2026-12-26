@@ -18,3 +18,5 @@ It can be sent at any time. `repro/env-terminated.rb` prints 40 twice on CRuby a
 ## Checked on 2026-12-26
 
 On `0a80e0e` (4.1.1), Linux x86_64: `rake 'test:gems:picoruby[picoruby-env]'` and the same with `femtoruby` pass, and the new test fails without the change to `env.c`. The script was run with the default build with and without it. Steep, the 32-bit build and a board were not tried.
+
+On macOS 27 arm64, with the default build of the same revision: the script prints 40 and 48 without the patch and 40 twice with it, and `rake 'test:gems:picoruby[picoruby-env]'` passes.
