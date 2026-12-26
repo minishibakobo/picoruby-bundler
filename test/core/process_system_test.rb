@@ -126,6 +126,20 @@ check("Kernel#system and Kernel#` close the files of the parent", ["", ""]) do
 ensure
   files.each(&:close)
 end
+check("Kernel#system with a program relative to chdir:", [[true, true, true], "1\n2\n3\n", nil, nil]) do
+  directory = File.join(Dir.pwd, "process_system_chdir.tmp")
+  Dir.mkdir(directory)
+  program = File.join(directory, "in_directory")
+  File.write(program, "#!/bin/sh\necho $1\n")
+  File.chmod(0o755, program)
+  reader, writer = IO.pipe
+  started = [system("./in_directory", "1", chdir: directory, out: writer), system("./in_directory 2", chdir: directory, out: writer), system(["./in_directory", "x"], "3", chdir: directory, out: writer)]
+  writer.close
+  [started, reader.read, system("./in_directory", "4"), system("./in_directory", "4", chdir: File.join(directory, "missing"))]
+ensure
+  File.delete(program)
+  Dir.rmdir(directory)
+end
 check("Kernel#system is private", false) { Object.new.respond_to?(:system) }
 
 check("IO.popen with a command string", "a b\n") { IO.popen("echo 'a b'") { |io| io.read } }

@@ -13,9 +13,10 @@ module CRubyCoreProcess
     end
   end
 
-  def self.failure_for(program)
+  def self.failure_for(program, directory)
     return Errno::ENOENT if program.empty?
     if program.include?("/")
+      program = File.expand_path(program, directory) if directory
       return Errno::ENOENT unless File.exist?(program)
       Errno::EACCES unless File.file?(program) && File.executable?(program)
     else
@@ -23,9 +24,9 @@ module CRubyCoreProcess
     end
   end
 
-  def self.check(program)
+  def self.check(program, directory = nil)
     return if program.nil?
-    failure = failure_for(program)
+    failure = failure_for(program, directory)
     return unless failure
     `exit 127`
     raise failure.new(program)
@@ -36,8 +37,8 @@ module CRubyCoreProcess
     !SHELL_WORDS.include?(command.split(" ").first)
   end
 
-  def self.check_string(command)
-    check(command.split(" ").first || "") if plain_string?(command)
+  def self.check_string(command, directory = nil)
+    check(command.split(" ").first || "", directory) if plain_string?(command)
   end
 
   def self.env_prefix(env)
@@ -123,14 +124,14 @@ module CRubyCoreProcess
     command = command_line(args)
     string = args.size == 1 && String === args[0]
     program = Array === args.first ? args.first.first : args.first
-    if string
-      check_string(command)
-    elsif String === program
-      check(program)
-    end
-    env = ENV.keys.to_h { [it, nil] }.merge(env) if options[:unsetenv_others]
     directory = options[:chdir]
     raise Errno::ENOENT, directory.to_s if directory && !File.directory?(directory)
+    if string
+      check_string(command, directory)
+    elsif String === program
+      check(program, directory)
+    end
+    env = ENV.keys.to_h { [it, nil] }.merge(env) if options[:unsetenv_others]
     group = pgroup(options[:pgroup])
     opened = []
     STDOUT.flush
