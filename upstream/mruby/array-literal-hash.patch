@@ -1,24 +1,54 @@
-From b2d00ffa397eba21258573f36c46961a7925d9ef Mon Sep 17 00:00:00 2001
-From: draft <draft@example.invalid>
-Date: Thu, 24 Dec 2026 14:28:12 +0900
-Subject: [PATCH] mruby-compiler: keep a brace-less hash at the end of an array
+From e2494460814d38c600120364f7b08c5d6e7e7802 Mon Sep 17 00:00:00 2001
+From: picoruby-bundler <noreply@example.invalid>
+Date: Sat, 26 Dec 2026 06:50:33 +0900
+Subject: [PATCH] mruby-compiler: keep a hash without braces in an array
  literal
 
-`[1, a: 2]` gave `[1]`, `[a: 1]` gave `[]` and `return 1, a: 2` gave
-`[1]`: the pairs were dropped, without an error. gen_values() stops at a
-keyword hash, since the arguments of a call pass it apart from the others.
-An array literal and the values of `return` have no keywords, and there
-the hash is the last element.
----
- mrbgems/mruby-compiler/src/codegen.c |  7 +++++--
- test/t/codegen.rb                    | 15 +++++++++++++++
- 2 files changed, 20 insertions(+), 2 deletions(-)
+`[1, a: 2]` gave [1], and `return 1, a: 2` did the same. CRuby gives
+[1, {a: 2}]. gen_values() stops at a keyword hash because a call passes
+keywords separately, but here there is no call.
 
+A hash made only of `**` adds nothing when it is empty, as in CRuby, so
+`def f(*a, **k) = [*a, **k]` still gives [1] for f(1).
+
+Co-Authored-By: Claude <noreply@anthropic.com>
+---
+ mrbgems/mruby-compiler/include/mrc_presym.inc |  1 +
+ mrbgems/mruby-compiler/src/codegen.c          | 34 ++++++++++++++++---
+ test/t/codegen.rb                             | 31 +++++++++++++++++
+ 3 files changed, 62 insertions(+), 4 deletions(-)
+
+diff --git a/mrbgems/mruby-compiler/include/mrc_presym.inc b/mrbgems/mruby-compiler/include/mrc_presym.inc
+index c114a66c..5b056281 100644
+--- a/mrbgems/mruby-compiler/include/mrc_presym.inc
++++ b/mrbgems/mruby-compiler/include/mrc_presym.inc
+@@ -56,3 +56,4 @@ MRC_SYM_2(errinfo,      $!, 54)
+ MRC_SYM_1(freeze,       55)
+ MRC_SYM_2(respond_to_p, respond_to?, 56)
+ MRC_SYM_1(Exception,    57)
++MRC_SYM_2(empty_p, empty?, 58)
 diff --git a/mrbgems/mruby-compiler/src/codegen.c b/mrbgems/mruby-compiler/src/codegen.c
-index 6a18017f..a5f5868b 100644
+index 9824f91b..2bf2d937 100644
 --- a/mrbgems/mruby-compiler/src/codegen.c
 +++ b/mrbgems/mruby-compiler/src/codegen.c
-@@ -2214,7 +2214,10 @@ gen_values_upto(mrc_codegen_scope *s, mrc_node *tree, int val, int limit, size_t
+@@ -2199,6 +2199,16 @@ gen_anon_splat(mrc_codegen_scope *s, mrc_sym sym)
+   push();
+ }
+ 
++static mrc_bool
++kwhash_all_splat_p(mrc_node *t)
++{
++  pm_keyword_hash_node_t *h = (pm_keyword_hash_node_t*)t;
++  for (size_t i = 0; i < h->elements.size; i++) {
++    if (nint(h->elements.nodes[i]) != PM_ASSOC_SPLAT_NODE) return FALSE;
++  }
++  return TRUE;
++}
++
+ /* The first `upto` of the arguments, which is all of them for gen_values()
+    below.  An attribute write asks for one fewer: the last of its arguments
+    is the value being assigned, which it has to hold on to rather than let
+@@ -2214,7 +2224,10 @@ gen_values_upto(mrc_codegen_scope *s, mrc_node *tree, int val, int limit, size_t
    int first = 1;
    int slimit = GEN_VAL_STACK_MAX;
  
@@ -30,7 +60,7 @@ index 6a18017f..a5f5868b 100644
    if (cursp() >= slimit) slimit = INT16_MAX;
  
    if (!val) {
-@@ -2228,7 +2231,7 @@ gen_values_upto(mrc_codegen_scope *s, mrc_node *tree, int val, int limit, size_t
+@@ -2228,14 +2241,15 @@ gen_values_upto(mrc_codegen_scope *s, mrc_node *tree, int val, int limit, size_t
  
    for (size_t i = 0; i < upto; i++) {
      t = (mrc_node *)cast->arguments.nodes[i];
@@ -38,12 +68,41 @@ index 6a18017f..a5f5868b 100644
 +    if (nint(t) == PM_KEYWORD_HASH_NODE && !literal) break;
      int is_splat = nint(t) == PM_SPLAT_NODE;
      int is_forwarding = nint(t) == PM_FORWARDING_ARGUMENTS_NODE;
++    int is_kwsplat = nint(t) == PM_KEYWORD_HASH_NODE && kwhash_all_splat_p(t);
  
+-    if (is_splat || is_forwarding || cursp() >= slimit) { /* flush stack */
++    if (is_splat || is_forwarding || is_kwsplat || cursp() >= slimit) { /* flush stack */
+       pop_n(n);
+       if (first) {
+-        if (n == 0) {
++        if (n == 0 && !is_kwsplat) {
+           genop_1(s, OP_LOADNIL, cursp());
+         }
+         else {
+@@ -2266,6 +2280,18 @@ gen_values_upto(mrc_codegen_scope *s, mrc_node *tree, int val, int limit, size_t
+       genop_1(s, OP_ARYCAT, cursp());
+       push();
+     }
++    else if (is_kwsplat) {      /* `[1, **h]` adds nothing when h is empty */
++      int32_t skip;
++      codegen(s, t, val);
++      gen_move(s, cursp(), cursp()-1, 1);
++      push(); push(); pop(); pop();
++      genop_3(s, OP_SEND, cursp(), new_sym(s, MRC_SYM_2(empty_p)), 0);
++      skip = genjmp2_0(s, OP_JMPIF, cursp(), val);
++      pop(); pop();
++      genop_2(s, OP_ARYPUSH, cursp(), 1);
++      push();
++      dispatch(s, skip);
++    }
+     else if (is_forwarding) {
+       /* ARYCAT rest args (*) into the flushed array */
+       gen_forward_arg(s, MRC_OPSYM_2(mul), val);
 diff --git a/test/t/codegen.rb b/test/t/codegen.rb
-index e4bd8ab1..78ec2a76 100644
+index e4bd8ab1..ae3c354c 100644
 --- a/test/t/codegen.rb
 +++ b/test/t/codegen.rb
-@@ -689,3 +689,18 @@ assert('nil&.x = v and nil&.x op= v leave nil where the result goes') do
+@@ -689,3 +689,34 @@ assert('nil&.x = v and nil&.x op= v leave nil where the result goes') do
    assert_equal [5], codegen_safe_args(*[5], &(o&.a ||= 1))
    assert_equal [5], codegen_safe_args(*[5], &(o&.a &&= 1))
  end
@@ -58,9 +117,25 @@ index e4bd8ab1..78ec2a76 100644
 +  assert_equal [{"k" => 1, a: 2}], ["k" => 1, a: 2]
 +end
 +
-+assert('a hash without braces at the end of the values of return') do
++assert('an array literal that ends with ** of an empty hash') do
++  def self.codegen_forwarded(*a, **k) = [*a, **k]
++  none = {}
++  assert_equal [1], codegen_forwarded(1)
++  assert_equal [1, {a: 2}], codegen_forwarded(1, a: 2)
++  assert_equal [1], [1, **none]
++  assert_equal [1], [1, **none, **none]
++  assert_equal [], [**none]
++  assert_equal [1], [1, **nil]
++  assert_equal [1, {b: 1}], [1, **none, b: 1]
++  # braces make it an element, empty or not
++  assert_equal [1, {}], [1, {**none}]
++end
++
++assert('a hash without braces at the end of the values of return, break and next') do
 +  def self.codegen_return_hash = (return 1, a: 2)
 +  assert_equal [1, {a: 2}], codegen_return_hash
++  assert_equal [1, {a: 2}], [0].each { break 1, a: 2 }
++  assert_equal [[1, {a: 2}]], [0].map { next 1, a: 2 }
 +end
 -- 
 2.43.0

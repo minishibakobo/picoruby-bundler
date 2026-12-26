@@ -1,32 +1,51 @@
-From 3627743366207e3eefdd3f170faab4aaa2a7a9af Mon Sep 17 00:00:00 2001
-From: draft <draft@example.invalid>
-Date: Thu, 24 Dec 2026 14:28:13 +0900
-Subject: [PATCH] class.c: keep the prepended modules of a copy its own
+From 9aa40f2a5e9328542cafb77d3f35998b972d0bfd Mon Sep 17 00:00:00 2001
+From: picoruby-bundler <noreply@example.invalid>
+Date: Sat, 26 Dec 2026 06:50:47 +0900
+Subject: [PATCH] class.c: keep the chain that the dup of a prepended class
+ copies
 
-Module#dup and #clone copied the chain of a class with a prepended module
-and then put the chain of the original back in its place, so the two
-shared the origin that holds their methods. A method defined, redefined or
-undefined in the copy changed the original as well.
+Changing the copy of a class with a prepended module changed the original:
+
+  module P; end
+  class A; prepend P; def hi = "A"; end
+  A.dup.class_eval { def hi = "B" }
+  A.new.hi               # "B", CRuby: "A"
+
+copy_class() copied the iclasses down to the origin and then set dc->super
+back to the chain of the original, so both had one method table. The copy
+is now kept, and the origin in it points to the new class, as
+mrb_prepend_module() has it.
+
+Co-Authored-By: Claude <noreply@anthropic.com>
 ---
- src/class.c      |  4 +++-
- test/t/module.rb | 21 +++++++++++++++++++++
- 2 files changed, 24 insertions(+), 1 deletion(-)
+ src/class.c      |  8 +++++++-
+ test/t/module.rb | 35 +++++++++++++++++++++++++++++++++++
+ 2 files changed, 42 insertions(+), 1 deletion(-)
 
 diff --git a/src/class.c b/src/class.c
-index 76c71279..a19a0eb5 100644
+index 3c0e8a8e..65cf796e 100644
 --- a/src/class.c
 +++ b/src/class.c
-@@ -5262,6 +5262,9 @@ copy_class(mrb_state *mrb, mrb_value dst, mrb_value src)
+@@ -5266,11 +5266,18 @@ copy_class(mrb_state *mrb, mrb_value dst, mrb_value src)
+     /* copy prepended iclasses */
+     while (!(c0->flags & MRB_FL_CLASS_IS_ORIGIN)) {
+       c1->super = mrb_class_ptr(mrb_obj_dup(mrb, mrb_obj_value(c0)));
++      mrb_field_write_barrier(mrb, (struct RBasic*)c1, (struct RBasic*)c1->super);
+       c1 = c1->super;
+       c0 = c0->super;
+     }
      c1->super = mrb_class_ptr(mrb_obj_dup(mrb, mrb_obj_value(c0)));
++    mrb_field_write_barrier(mrb, (struct RBasic*)c1, (struct RBasic*)c1->super);
      c1->super->flags |= MRB_FL_CLASS_IS_ORIGIN;
-   }
++    c1->super->c = dc;  /* as mrb_prepend_module() makes it */
++    mrb_field_write_barrier(mrb, (struct RBasic*)c1->super, (struct RBasic*)dc);
++  }
 +  else {
 +    dc->super = sc->super;
-+  }
+   }
    if (sc->mt) {
      if (sc->tt == MRB_TT_ICLASS && !(sc->flags & MRB_FL_CLASS_IS_ORIGIN)) {
-       dc->mt = sc->mt;
-@@ -5270,7 +5273,6 @@ copy_class(mrb_state *mrb, mrb_value dst, mrb_value src)
+@@ -5280,7 +5287,6 @@ copy_class(mrb_state *mrb, mrb_value dst, mrb_value src)
        dc->mt = mt_copy(mrb, sc->mt);
      }
    }
@@ -35,10 +54,10 @@ index 76c71279..a19a0eb5 100644
    dc->frozen = 0;
  }
 diff --git a/test/t/module.rb b/test/t/module.rb
-index 9510135e..f342d5e8 100644
+index 6cb11417..03dcaadb 100644
 --- a/test/t/module.rb
 +++ b/test/t/module.rb
-@@ -2185,3 +2185,24 @@ assert('a module whose initialize does not call super') do
+@@ -2223,3 +2223,38 @@ assert('a module whose initialize does not call super') do
    m.define_method(:a) { :ok }
    assert_equal :ok, included.new.a
  end
@@ -62,6 +81,20 @@ index 9510135e..f342d5e8 100644
 +    assert_raise(NoMethodError) { copy.new.gone }
 +    assert_false original.method_defined?(:added)
 +  end
++end
++
++assert('Module#dup of a module with a prepended module') do
++  original = Module.new do
++    prepend Module.new
++    def name = "original"
++  end
++  copy = original.dup
++  copy.module_eval { def name = "copy" }
++
++  assert_equal "copy", Class.new { include copy }.new.name
++  assert_equal "original", Class.new { include original }.new.name
++  assert_true copy.ancestors.include?(copy)
++  assert_false copy.ancestors.include?(original)
 +end
 -- 
 2.43.0

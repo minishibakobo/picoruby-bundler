@@ -1,39 +1,41 @@
-From d4855b5f6dda28998a70e29a33b7d3436f773efa Mon Sep 17 00:00:00 2001
-From: draft <draft@example.invalid>
-Date: Sat, 26 Dec 2026 02:03:58 +0900
-Subject: [PATCH] khash.h: rebuild a table whose probes meet many deleted 
- buckets
+From 9660cd1d0d94349a62241f1a1e9c0acc05e1950c Mon Sep 17 00:00:00 2001
+From: picoruby-bundler <noreply@example.invalid>
+Date: Sat, 26 Dec 2026 09:46:40 +0900
+Subject: [PATCH] khash.h: rebuild a table that deleted buckets have filled
 
-A search for a key that is not there ends at an empty bucket. A deleted
-bucket does not end it, and kh_put() takes a deleted bucket before an
-empty one but never makes one empty again. A table that takes and drops
-keys at a steady size comes to have no empty bucket, and each such search
-then goes round the whole table.
+A Set became slow when elements were added and deleted at a steady size:
 
-The table of instance variables of objects without a slot is one: once a
-Proc has had an instance variable the GC looks up every Proc in it. After
-many Strings with an instance variable had come and gone, a GC with
-200,000 Procs took 7 times as long.
+                                          before     after
+  add one, delete one, 700 in the set     700 ms     28 ms   (100,000 times)
+  include? of a missing element, 12,000  3987 ms     31 ms   (40,000 times)
 
-Rebuild at the same size when kh_put() has passed 8 deleted buckets. The
-rebuilt table has none, so it takes many deletions to get there again.
+A search for a missing key ends at an empty bucket. kh_del() leaves a
+deleted one, and only growing the table made those empty again.
+
+kh_put() now rebuilds the table at the same size when its search has
+passed deleted buckets that are 1/32 of the table (8 for a table under
+256). Each of them comes from one kh_del(), so the cost is spread over the
+deletions. The structure has no new field, but a rebuild needs a second
+table for a moment, as growing does.
+
+Co-Authored-By: Claude <noreply@anthropic.com>
 ---
  include/mruby/khash.h         | 18 +++++++++++++++---
- mrbgems/mruby-set/test/set.rb | 12 ++++++++++++
- 2 files changed, 27 insertions(+), 3 deletions(-)
+ mrbgems/mruby-set/test/set.rb | 32 ++++++++++++++++++++++++++++++++
+ 2 files changed, 47 insertions(+), 3 deletions(-)
 
 diff --git a/include/mruby/khash.h b/include/mruby/khash.h
-index 612642b..96363a1 100644
+index 612642b6..d35c6fd9 100644
 --- a/include/mruby/khash.h
 +++ b/include/mruby/khash.h
 @@ -61,6 +61,10 @@ static const uint8_t __m_either[] = {0x03, 0x0c, 0x30, 0xc0};
    v++;\
  } while (0)
  #define khash_mask(h) ((h)->n_buckets-1)
-+/* Deleted buckets kh_put() passes before it rebuilds the table */
-+#ifndef KHASH_DELETED_MAX
-+# define KHASH_DELETED_MAX 8
-+#endif
++/* How many deleted buckets kh_put() passes before it rebuilds the table. Each
++   of them took a kh_del(), so a rebuild moves no more than 32 buckets for each
++   deletion since the last one, however badly the keys collide. */
++#define khash_deleted_max(h) ((h)->n_buckets < 256 ? 8 : (h)->n_buckets / 32)
  #define khash_upper_bound(h) (KH_UPPER_BOUND((h)->n_buckets))
  
  /*
@@ -65,7 +67,7 @@ index 612642b..96363a1 100644
        }                                                                 \
        k = kh__next_probe_##name(k, &step, h);                           \
      }                                                                   \
-+    if (passed >= KHASH_DELETED_MAX) {                                  \
++    if (passed >= khash_deleted_max(h)) {                               \
 +      /* Deleted buckets do not end the search for a key that is not    \
 +         there, and only a rebuild makes them empty again. */           \
 +      kh_resize_##name(mrb, h, h->n_buckets);                           \
@@ -75,10 +77,10 @@ index 612642b..96363a1 100644
        /* put at del */                                                  \
        kh__insert_key_##name(h, del_k, key);                             \
 diff --git a/mrbgems/mruby-set/test/set.rb b/mrbgems/mruby-set/test/set.rb
-index ab3e830..3ef0bc6 100644
+index ab3e830d..0d157b42 100644
 --- a/mrbgems/mruby-set/test/set.rb
 +++ b/mrbgems/mruby-set/test/set.rb
-@@ -1200,3 +1200,15 @@ assert('Set#compare_by_identity called by the #hash of an element') do
+@@ -1200,3 +1200,35 @@ assert('Set#compare_by_identity called by the #hash of an element') do
    assert_true s.include?(o)
    assert_true s.include?(5)
  end
@@ -94,3 +96,26 @@ index ab3e830..3ef0bc6 100644
 +  assert_false s.include?(1979)
 +  assert_true s.include?(1980)
 +end
++
++assert("Set finds that an element is missing after many have left") do
++  compared = 0
++  element = Class.new do
++    attr_reader :n
++    define_method(:initialize) {|n| @n = n }
++    define_method(:hash) { @n }
++    define_method(:eql?) {|other| compared += 1; @n == other.n }
++  end
++  members = (0...4300).map {|n| element.new(n) }
++  s = Set.new(members[0, 300])
++  compared = 0
++  4000.times do |i|
++    s << members[300 + i]
++    s.delete(members[i])
++  end
++  assert_equal 300, s.size
++  # 811,000 when nothing makes the deleted buckets empty again
++  assert_true compared < 40_000
++end
+-- 
+2.43.0
+

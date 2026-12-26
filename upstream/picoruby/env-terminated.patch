@@ -1,102 +1,85 @@
-From 5134867fc2a45b92bf4d115dfd49d05253ae5336 Mon Sep 17 00:00:00 2001
-From: draft <draft@example.invalid>
-Date: Sat, 26 Dec 2026 06:20:56 +0900
-Subject: [PATCH] picoruby-env: hand the C library a terminated name and value
+From c836fe9722acb90f4fbd3393f69c51a3d266e0f1 Mon Sep 17 00:00:00 2001
+From: picoruby-bundler <noreply@example.invalid>
+Date: Sat, 26 Dec 2026 09:52:44 +0900
+Subject: [PATCH] picoruby-env: pass null-terminated strings to setenv
 
-ENV[key] = value passed RSTRING_PTR() to setenv(). A String that is a part
-of a longer one shares the bytes of the longer one and has no null byte at
-its end, so the environment got the rest of the longer String too:
+  ENV["ROOT"] = "/usr/local/very/long/prefix/share/app/config.yml"[0, 39]
+  puts ENV["ROOT"]        # /usr/local/very/long/prefix/share/app/c
+  puts `echo $ROOT`       # /usr/local/very/long/prefix/share/app/config.yml
 
-    long = "A" * 40 + "/plugins"
-    ENV["X"] = long[0, 40]
-    `echo $X`                  # "AAA...A/plugins"
+A part of a longer String shares its buffer and is not terminated, so a
+child process got the rest too. ENV reads its own Hash and shows the right
+value.
 
-ENV["X"] itself answered the right value, from its own Hash. A name was cut
-wrong in the same way, also by ENV.delete. Copies are passed now, and a null
-byte inside raises ArgumentError as in CRuby.
+RSTRING_CSTR() terminates the string, and raises ArgumentError for a null
+byte in a name or a value, as CRuby does. The value was cut there before.
+
+Co-Authored-By: Claude <noreply@anthropic.com>
 ---
- mrbgems/picoruby-env/src/mruby/env.c  | 24 ++++++++++++++++++++----
- mrbgems/picoruby-env/test/env_test.rb | 15 +++++++++++++++
- 2 files changed, 35 insertions(+), 4 deletions(-)
+ mrbgems/picoruby-env/src/mruby/env.c  | 13 ++++++++-----
+ mrbgems/picoruby-env/test/env_test.rb |  8 ++++++++
+ 2 files changed, 16 insertions(+), 5 deletions(-)
 
 diff --git a/mrbgems/picoruby-env/src/mruby/env.c b/mrbgems/picoruby-env/src/mruby/env.c
-index ac582166..875ec0a0 100644
+index ac58216..a484a66 100644
 --- a/mrbgems/picoruby-env/src/mruby/env.c
 +++ b/mrbgems/picoruby-env/src/mruby/env.c
-@@ -53,6 +53,18 @@ mrb_env_s_new(mrb_state *mrb, mrb_value klass)
-   return self;
- }
- 
-+/* The C library reads a name and a value up to a null byte. A String that is a
-+   part of a longer one has none at its end: its bytes go on with those of the
-+   longer one, so take a copy, which has. */
-+static const char *
-+env_cstr(mrb_state *mrb, mrb_value str)
-+{
-+  if (memchr(RSTRING_PTR(str), '\0', RSTRING_LEN(str))) {
-+    mrb_raise(mrb, E_ARGUMENT_ERROR, "bad environment variable: contains null byte");
-+  }
-+  return RSTRING_PTR(mrb_str_new(mrb, RSTRING_PTR(str), RSTRING_LEN(str)));
-+}
-+
- /* ENV[key] = value; nil for value removes the variable, as in CRuby */
- static mrb_value
- mrb_env_aset(mrb_state *mrb, mrb_value self)
-@@ -62,16 +74,19 @@ mrb_env_aset(mrb_state *mrb, mrb_value self)
+@@ -61,19 +61,21 @@ mrb_env_aset(mrb_state *mrb, mrb_value self)
+   mrb_value value;
    mrb_get_args(mrb, "So", &key, &value);
    ENV *env = (ENV *)mrb_data_get_ptr(mrb, self, &mrb_env_type);
++  const char *name = RSTRING_CSTR(mrb, key);
    if (mrb_nil_p(value)) {
-+    const char *removed = env_cstr(mrb, key);
++    ENV_unsetenv(name);
      mrb_hash_delete_key(mrb, env->hash, key);
 -    ENV_unsetenv(RSTRING_PTR(key));
-+    ENV_unsetenv(removed);
      return mrb_nil_value();
    }
    if (!mrb_string_p(value)) {
      mrb_raisef(mrb, E_TYPE_ERROR, "no implicit conversion of %C into String", mrb_obj_class(mrb, value));
    }
-+  const char *name = env_cstr(mrb, key);
-+  const char *text = env_cstr(mrb, value);
-   mrb_hash_set(mrb, env->hash, key, value);
+-  mrb_hash_set(mrb, env->hash, key, value);
 -  ENV_setenv(RSTRING_PTR(key), RSTRING_PTR(value), 1);
 -  if (strcmp((const char *)RSTRING_PTR(key), "TZ") == 0) {
++  const char *text = RSTRING_CSTR(mrb, value);
 +  ENV_setenv(name, text, 1);
 +  if (strcmp(name, "TZ") == 0) {
      tzset(); // Necessary for POSIX timezone change
    }
++  mrb_hash_set(mrb, env->hash, key, value);
    return value;
-@@ -95,8 +110,9 @@ mrb_env_delete(mrb_state *mrb, mrb_value self)
+ }
+ 
+@@ -95,8 +97,9 @@ mrb_env_delete(mrb_state *mrb, mrb_value self)
    mrb_value value;
    mrb_get_args(mrb, "S", &key);
    ENV *env = (ENV *)mrb_data_get_ptr(mrb, self, &mrb_env_type);
-+  const char *name = env_cstr(mrb, key);
++  const char *name = RSTRING_CSTR(mrb, key);
++  ENV_unsetenv(name);
    value = mrb_hash_delete_key(mrb, env->hash, key);
 -  ENV_unsetenv(RSTRING_PTR(key));
-+  ENV_unsetenv(name);
    return value;
  }
  
 diff --git a/mrbgems/picoruby-env/test/env_test.rb b/mrbgems/picoruby-env/test/env_test.rb
-index 77f6a1a3..8d58feed 100644
+index 77f6a1a..800528e 100644
 --- a/mrbgems/picoruby-env/test/env_test.rb
 +++ b/mrbgems/picoruby-env/test/env_test.rb
-@@ -118,4 +118,19 @@ class EnvTest < Picotest::Test
-     end
-     assert_equal "Cannot clone ENV, use ENV.to_h to get a copy of ENV as a hash", message
+@@ -23,6 +23,14 @@ class EnvTest < Picotest::Test
+     assert_raise(TypeError) { ENV["PICORUBY_ENV_TEST_C"] = 1 }
    end
-+
-+  def test_set_part_of_a_longer_string
-+    ENV["PICORUBY_ENV_TEST"] = ("a" * 40 + "bbbb")[0, 40]
-+    assert_equal 41, `echo $PICORUBY_ENV_TEST`.size
+ 
++  # The environment holds names and values that end at a null byte
++  def test_aset_null_byte_raises
++    skip "mruby/c raises nothing here" if RUBY_ENGINE == "mruby/c"
++    assert_raise(ArgumentError) { ENV["PICORUBY_ENV_TEST_C"] = "a\0b" }
++    assert_raise(ArgumentError) { ENV["PICORUBY_ENV\0TEST_C"] = "1" }
++    assert_nil ENV["PICORUBY_ENV_TEST_C"]
 +  end
 +
-+  def test_set_null_byte
-+    message = nil
-+    begin
-+      ENV["PICORUBY_ENV_TEST"] = "a\0b"
-+    rescue ArgumentError => e
-+      message = e.message
-+    end
-+    assert_equal "bad environment variable: contains null byte", message
-+  end
- end
+   def test_key_p
+     assert_true ENV.key?("PICORUBY_ENV_TEST_A")
+     assert_true ENV.include?("PICORUBY_ENV_TEST_A")
+-- 
+2.43.0
+

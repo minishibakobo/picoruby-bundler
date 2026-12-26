@@ -1,20 +1,67 @@
 # Patches for mruby
 
-Fixes for [mruby](https://github.com/mruby/mruby) that are kept here and have not been proposed to it. None is applied to a build of this repository: the builds here take `mrbgems/picoruby-core-gaps/corrections.rb` and the mrbgems, as listed below. When and whether to propose one is decided by the owner of this repository.
+Fixes for [mruby](https://github.com/mruby/mruby) that are kept here and have not been proposed to it. None is applied to a build of this repository: the builds here take `mrbgems/picoruby-core-gaps/corrections.rb` and the mrbgems, as listed below. The owner of this repository decides when to propose one, and sends it.
 
-Each patch is one commit with its tests, made on mruby `3998a144` (2026-12-24) or `f55abed6` (2026-12-25), and all apply to the latter, the mruby of PicoRuby 4.1.0. The author of the commits is a placeholder.
+Each patch is one commit on mruby `f8cfa8d8` (2026-12-26) with its tests. Its message is the text of the pull request. The author is a placeholder: set your own with `git commit --amend --reset-author`.
 
-| Patch | What it fixes | What does it here | Verdict |
-| --- | --- | --- | --- |
-| `array-literal-hash` | `[1, a: 2]` gives `[1]`: the hash is dropped without an error | `codegen` in `corrections.rb` | Propose first |
-| `symbol-hash` | `[:a].hash == [:b].hash` under 64-bit word boxing, the default of PicoRuby since 4.1.0 | `__update_hash` in `core_gaps.c` of `picoruby-core-gaps` | Propose first |
-| `dup-prepended` | A change of the `dup` of a class with a prepended module changes the original | `Module#initialize_copy` in `core_gaps.c` of `picoruby-core-gaps` | Propose |
-| `khash-deleted` | A `Set` that elements enter and leave becomes slow, and so does the GC | `Set` on a `Hash` in `picoruby-cruby-core`, `variable` in `corrections.rb` for the GC | Propose |
-| `task-c-boundary` | Code in a block that a C function calls is slow below a deep stack | `vm` in `corrections.rb` | Propose, with the numbers |
-| `server-backlog` | A server listens with a backlog of 5 | `server_backlog.rb` of `picoruby-posix-native` | Propose |
-| `rescue-eqq` | `rescue M` does not call the `===` that `M` defines | `vm` in `corrections.rb` | Ask first |
-| `private-method-missing` | A call that visibility refuses does not go to `method_missing` | `vm` in `corrections.rb` | Ask first |
-| `double-splat-nil` | `f(**nil)` raises `TypeError` | `hash` in `corrections.rb` | Ask first |
+## In what order
+
+At most two at once, the next when one is merged. None depends on another, and all six apply together.
+
+Check first that it is still needed: on 2026-12-26 mruby got the fixes of three patches that were kept here, from other people, within hours. `ruby tools/upstream_patches.rb` tells whether a patch still applies, and its script in `repro` whether the difference is still there.
+
+| Step | Patch | What it fixes | Code size | What does it here |
+| --- | --- | --- | --- | --- |
+| 1 | `dup-prepended` | A change of the `dup` of a class with a prepended module changes the original | +48 | `Module#initialize_copy` in `core_gaps.c` |
+| 1 | `array-literal-hash` | `[1, a: 2]` gives `[1]`: the hash is dropped without an error | +376 | `codegen` in `corrections.rb` |
+| 2 | `symbol-hash` | `[:a].hash == [:b].hash`, and a Hash with such keys is slow | +16 | `__update_hash` in `core_gaps.c` |
+| 2 | `khash-deleted` | A `Set` that elements enter and leave becomes slow, and so does the GC | +856 | `Set` on a `Hash` in `picoruby-cruby-core`, `variable` in `corrections.rb` |
+| 3 | `task-c-boundary` | Code in a block that a C function calls is slow below a deep stack | -416 | `vm` in `corrections.rb` |
+| 3 | `rescue-eqq` | `rescue M` does not call the `===` that `M` defines | +136 | `vm` in `corrections.rb` |
+
+Code size is the change of `text` in `bin/mruby` with the gembox `full-core`, gcc on x86_64. It was 2248735 bytes.
+
+The patch for PicoRuby is in [upstream/picoruby](../picoruby/README.md). It depends on none of these.
+
+## What a committer may ask
+
+The habits below are from about 40 pull requests merged in December 2026: one fix in each, its tests in the same commit, no entry in NEWS.md, a subject like `file.c: ...` under 72 characters, a body of two to six lines. 27 of the 40 have a `Co-Authored-By` line of an AI.
+
+### dup-prepended
+
+- **Who sees a change?** Only a program that changes the copy of a prepended class or module and wanted the original changed too.
+- **Why the write barriers?** The copied chain was thrown away before. Now it is reachable from the copy, which the GC may have marked already.
+
+### array-literal-hash
+
+- **Who sees a change?** `[1, a: 2]` has one more element. A program that has such a literal lost data in silence.
+- **Bytecode?** No new instruction. An `.mrb` file keeps the old result until it is compiled again.
+- **A real case:** Rails' `params.expect(post: [:title, files: []])` dropped the uploaded files.
+
+### symbol-hash
+
+- **Who sees a change?** The hash values of all Arrays and Structs change. mruby does not promise them from one version to the next.
+- **Speed?** `hash` of an Array with 1,000 Integers took 184 to 192 ms before and 180 to 191 ms after, for 1,000 times.
+- **Which configurations?** Word boxing with `MRB_INT64`. NaN boxing and no boxing do not have the bug. With `MRB_INT32` on a 64-bit host every Symbol has one `object_id`. That is another bug: the patch leaves it, and its test skips there.
+
+### khash-deleted
+
+- **Memory?** No new field. A rebuild has two tables for a moment, as growing does, so `Set#add` at a steady size can now raise `NoMemoryError` on a full heap.
+- **Exceptions?** The hash of an element can be asked for in an add that did not grow the table, so an error raised there comes from that add.
+- **Why 1/32?** 1/8 left a queue of 12,000 at 97 ms where 1/32 gives 38 ms. A fixed 8 made keys that all collide 30 times slower, and 1/32 does not change them.
+- **Callbacks?** A rebuild calls `#hash` of the elements again. The check for a callback that changes the table covers it, as when growing.
+
+### task-c-boundary
+
+- **Who sees a change?** Nobody: a switch happens where it did.
+- **ABI?** The answer is in a local variable. `mrb_state` does not change.
+- **Without `mruby-task`?** Nothing is compiled.
+
+### rescue-eqq
+
+- **Entering the VM from C?** Only where `===` is overridden. CONTRIBUTING.md allows it where dispatch is the specification. `Fiber.yield` in such a `===` raises `FiberError`, as `rescue *[M]` does already.
+- **`ensure`?** It never asks. A test holds that.
+- **Speed?** 300,000 rescues took 158 to 162 ms before and 161 to 165 ms after.
 
 ## Using them
 
@@ -24,110 +71,22 @@ Each patch is one commit with its tests, made on mruby `3998a144` (2026-12-24) o
 cd tmp/upstream/mruby && rake -m test MRUBY_CONFIG=../../../upstream/mruby/build_config.rb
 ```
 
-`repro` has a script for each patch that shows the difference. Run it with CRuby, with `bin/mruby` of an unpatched build and with that of a patched one. `khash-deleted-gc.rb` takes the argument `proc`. The two of `server-backlog` take a port: start the server on mruby, then the client on CRuby. The last line of `private-method-missing.rb` differs with the patch too: it is the `[object].map(&:name)` of the last section.
+`repro` has a script for each patch that shows the difference. Run it with CRuby, with `bin/mruby` of an unpatched build and with that of a patched one. `khash-deleted-gc.rb` takes the argument `proc`.
 
 When a patch is merged and PicoRuby has that mruby, remove the patch, its script and what does it here.
 
+## Merged in mruby, not in PicoRuby yet
+
+| mruby | What it fixes | What can go here |
+| --- | --- | --- |
+| `1ad11f48` | A server listens with `SOMAXCONN` | `server_backlog.rb` of `picoruby-posix-native` |
+| `0219a3a4` | `f(1, **{})` raised "given 1, expected 1" | `vm` in `corrections.rb` |
+| `bc4da619` | `f(**nil)` raised `TypeError` | `hash` in `corrections.rb` |
+| `3a70c718` | A call that visibility refuses did not go to `method_missing` | `vm` in `corrections.rb` |
+
 ## Checked on 2026-12-26
 
-All nine together pass mruby's `rake test` on `f55abed6`, built with gcc on Linux x86_64.
-
-## Checked on 2026-12-24
-
-Built with gcc on Linux x86_64, without PicoRuby and without the mrbgems of this repository.
-
-- Each patch alone passes mruby's `rake test`. The eight without `symbol-hash` together pass it with AddressSanitizer and UndefinedBehaviorSanitizer, leak detection off.
-- The tests of `array-literal-hash` and `dup-prepended` fail without the patch. Those of `khash-deleted` pass either way, since the patch changes the speed only. `task-c-boundary` and `server-backlog` add no test.
-
-## Text for the proposals
-
-### array-literal-hash
-
-```ruby
-p [1, a: 2]                 # [1]      CRuby: [1, {a: 2}]
-p [a: 1]                    # []       CRuby: [{a: 1}]
-def r = (return 1, a: 2)
-p r                         # [1]      CRuby: [1, {a: 2}]
-```
-
-The pairs are dropped without an error. `gen_values()` stops at a keyword hash because the arguments of a call pass it apart from the others. An array literal and the values of `return` have no keywords, so there the hash is the last element. Both ask `gen_values()` with no limit, which is how the patch tells them from a call.
-
-The compiler is in the tree of mruby. `picoruby/mruby-compiler2` is synchronized from it, so the patch goes to mruby.
-
-### symbol-hash
-
-```ruby
-p [:a].hash == [:b].hash          # true   CRuby: false
-p({a: 1}.hash == {b: 1}.hash)     # true   CRuby: false
-```
-
-The hash of a Symbol is its object id. Under 64-bit word boxing that has the number of the symbol in the upper 32 bits, and `__update_hash()` in `enum.c` keeps the lower ones. A `Hash` with such keys still finds the right one, since it compares with `eql?`, but a program that takes the hash itself as a key gets the value of another: dry-schema returned the errors of one field for another.
-
-### dup-prepended
-
-```ruby
-module P; end
-class A
-  prepend P
-  def hi = "A"
-end
-A.dup.class_eval { def hi = "B" }
-p A.new.hi                  # "B"      CRuby: "A"
-```
-
-`copy_class()` copies the chain down to the origin and then sets `dc->super = sc->super`, which puts the original's chain back. The two classes share one method table.
-
-### khash-deleted
-
-A set that takes and drops elements at a steady size becomes slow, both for adding and for asking for an element that is not there.
-
-| 100,000 times, about 700 elements | before | after |
-| --- | --- | --- |
-| add one, delete one | 674 ms | 23 ms |
-| `include?` of a missing element | 676 ms | 13 ms |
-| only add, to a new set | 14 ms | 13 ms |
-
-A search for a missing key ends at an empty bucket. Deleting leaves a deleted bucket and nothing makes it empty again, so in the end the table has no empty bucket and each such search goes round all of it. The patch rebuilds at the same size when `kh_put()` has passed 8 deleted buckets.
-
-The table of instance variables of objects without a slot has the same trouble: a GC with 200,000 Procs went from about 65 ms to between 450 and 1,190 ms.
-
-Likely objection: 8 has no theory behind it. `KHASH_DELETED_MAX` changes it. The code of `mruby` grows by 568 bytes.
-
-### task-c-boundary
-
-A switch that is due while a C function is on the stack stays pending, and each check until then walks the frames down to the nearest C function. `fib(29)` in a block that a C function calls, with N frames between them:
-
-| frames | before | after |
-| --- | --- | --- |
-| 0 | 96 ms | 75 ms |
-| 100 | 248 ms | 73 ms |
-| 400 | 608 ms | 73 ms |
-
-The patch keeps the index of the frame it found. The index is checked against the frames of the moment, so an old one is never believed.
-
-Likely objection: `mrb_task_state` grows by a `ptrdiff_t`, and the code by 1,088 bytes.
-
-### server-backlog
-
-`TCPServer.new` and `UNIXServer.new` listen with a backlog of 5. With 20 clients connecting at once before the first accept, they were not all served in 50 s; with SOMAXCONN, which CRuby uses, they were as soon as the server accepted.
-
-### rescue-eqq
-
-`rescue *[M]` asks `M.===` and `rescue M` does not. The patch asks it only where M has a `===` of its own; the builtin is answered in C as before. 300,000 rescues took 158 to 162 ms before and 161 to 165 ms after.
-
-Likely objection: mruby avoids entering the VM from C. Its CONTRIBUTING.md allows it where dispatch is itself the specification, as it is here.
-
-### private-method-missing
-
-An object that answers by `method_missing` gets a NoMethodError for each name that Kernel has as a private method, such as `x.puts`. CRuby calls `method_missing`. Where `method_missing` is the default the error is as before.
-
-A test of mruby holds that a call of a private `method_missing` by its own name raises. CRuby calls it. The patch leaves that as mruby has it. The code grows by 1,392 bytes.
-
-### double-splat-nil
-
-`f(**nil)` and `{**nil}` raise TypeError. CRuby takes them as an empty hash since 3.4.
-
-Likely objection: mruby follows ISO/IEC 30170:2012, which does not have it.
+All six together pass mruby's own tests on `f8cfa8d8`, on Linux x86_64, each from a clean build: gcc with word boxing, NaN boxing, no boxing, `MRB_INT32` and `MRB_NO_FLOAT`, `MRB_GC_STRESS`, and clang with the C++ ABI. Each alone passes them with gcc and word boxing. Not tried: a 32-bit target, a microcontroller, macOS, Windows.
 
 ## Not to be proposed
 
