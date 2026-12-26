@@ -9,10 +9,13 @@ CONFIG = YAML.safe_load_file(File.join(__dir__, "linux_verify.yml"))
 WORK = File.join(ROOT, "tmp/linux_verify")
 RUBY_VERSION_WANTED = CONFIG["ruby"]["version"]
 PREFIX = File.join(WORK, "ruby-#{RUBY_VERSION_WANTED}")
-ENVIRONMENT = CONFIG["unset"].to_h { |name| [name, nil] }.merge("PATH" => "#{PREFIX}/bin:#{ENV["PATH"]}")
+RUBY_ARCHIVE = "#{PREFIX}.tar"
+HOME = File.join(WORK, "home")
+CHECKOUT = File.join(WORK, "checkout")
+ENVIRONMENT = ENV.slice(*CONFIG["pass"]).merge("HOME" => HOME, "PATH" => ["#{PREFIX}/bin", *CONFIG["path"]].join(":"))
 
 def capture(*command, chdir: ROOT)
-  out, status = Open3.capture2e(ENVIRONMENT, *command, chdir: chdir)
+  out, status = Open3.capture2e(ENVIRONMENT, *command, chdir: chdir, unsetenv_others: true)
   [out.scrub.strip, status.exitstatus]
 end
 
@@ -22,8 +25,14 @@ def capture!(*command, chdir: ROOT)
   out
 end
 
+def git!(*arguments)
+  out, status = Open3.capture2e("git", *arguments, chdir: ROOT)
+  status.success? or abort("linux_verify: git #{arguments.join(" ")} exited #{status.exitstatus}\n#{out}")
+  out.strip
+end
+
 def logged(log, *command, chdir:)
-  system(ENVIRONMENT, *command, chdir: chdir, out: log, err: [:child, :out])
+  system(ENVIRONMENT, *command, chdir: chdir, out: log, err: [:child, :out], unsetenv_others: true)
   $?.exitstatus || "signal #{$?.termsig}"
 end
 
@@ -33,17 +42,16 @@ def logged!(log, *command, chdir:)
 end
 
 def check_requirements
-  missing = CONFIG["commands"].reject { |name| ENV["PATH"].split(":").any? { |dir| File.executable?(File.join(dir, name)) } }
+  missing = CONFIG["commands"].reject { |name| CONFIG["path"].any? { |dir| File.executable?(File.join(dir, name)) } }
   if missing.empty?
     missing = CONFIG["headers"].reject do |header|
-      Open3.capture2e("gcc", "-E", "-x", "c", "-", stdin_data: "#include <#{header}>\n").last.success?
+      Open3.capture2e(ENVIRONMENT, "gcc", "-E", "-x", "c", "-", stdin_data: "#include <#{header}>\n", unsetenv_others: true).last.success?
     end
   end
   missing.empty? or abort("linux_verify: missing #{missing.join(", ")} (README.md, Requirements)")
 end
 
-def install_ruby
-  return if File.executable?(File.join(PREFIX, "bin/ruby")) && File.exist?(File.join(PREFIX, "complete"))
+def build_ruby
   source = File.join(WORK, "source")
   FileUtils.rm_rf([PREFIX, source])
   FileUtils.mkdir_p(source)
@@ -56,19 +64,33 @@ def install_ruby
   logged!(log, "make", "-j#{Etc.nprocessors}", chdir: source)
   logged!(log, "make", "install", chdir: source)
   capture!("ruby", "-ropenssl", "-rpsych", "-rzlib", "-e", "exit(RUBY_VERSION == ARGV[0])", RUBY_VERSION_WANTED)
-  FileUtils.touch(File.join(PREFIX, "complete"))
+  capture!("tar", "cf", "#{RUBY_ARCHIVE}.part", "-C", WORK, File.basename(PREFIX))
+  File.rename("#{RUBY_ARCHIVE}.part", RUBY_ARCHIVE)
   FileUtils.rm_rf(source)
+end
+
+def install_ruby
+  build_ruby unless File.file?(RUBY_ARCHIVE)
+  FileUtils.rm_rf(PREFIX)
+  capture!("tar", "xf", RUBY_ARCHIVE, "-C", WORK)
+end
+
+def remove_checkout
+  FileUtils.rm_rf(CHECKOUT)
+  git!("worktree", "prune")
 end
 
 def checkout(commit)
   return ROOT unless commit
-  sha = capture!("git", "rev-parse", "--verify", "#{commit}^{commit}")
-  directory = File.join(WORK, "checkout")
-  capture("git", "worktree", "remove", "--force", directory)
-  FileUtils.rm_rf(directory)
-  capture!("git", "worktree", "prune")
-  capture!("git", "worktree", "add", "--detach", directory, sha)
-  directory
+  sha = git!("rev-parse", "--verify", "#{commit}^{commit}")
+  remove_checkout
+  git!("worktree", "add", "--detach", CHECKOUT, sha)
+  CHECKOUT
+end
+
+def suites(directory)
+  listed = capture!("rake", "-P", chdir: directory)[/^rake test\n((?: +\S+\n)+)/, 1] or abort("linux_verify: rake -P does not list the suites of rake test")
+  listed.split
 end
 
 def failures(text)
@@ -96,24 +118,27 @@ FileUtils.mkdir_p(WORK)
 lock = File.open(File.join(WORK, "lock"), File::RDWR | File::CREAT)
 lock.flock(File::LOCK_EX | File::LOCK_NB) or abort("linux_verify: another run is in progress")
 
+FileUtils.rm_rf(HOME)
+FileUtils.mkdir_p(HOME)
 check_requirements
 install_ruby
 directory = checkout(ARGV[0])
+steps = ["picoruby", *suites(directory), "picoruby:verify"]
 
 puts capture!("uname", "-srm"), File.read("/etc/os-release")[/^PRETTY_NAME="?([^"\n]*)/, 1]
 puts capture!("ruby", "-v"), capture!("gcc", "--version").lines.first, "ulimit -n #{Process.getrlimit(:NOFILE).first}"
-puts "commit #{capture!("git", "rev-parse", "HEAD", chdir: directory)}", "unset #{CONFIG["unset"].join(" ")}"
+puts "commit #{git!("-C", directory, "rev-parse", "HEAD")}", "environment #{ENVIRONMENT.keys.join(" ")}", "steps #{steps.join(" ")}"
 
 logs = File.join(WORK, "logs")
 FileUtils.rm_rf(logs)
 FileUtils.mkdir_p(logs)
 passed = true
-CONFIG["steps"].each do |name, task|
-  log = File.join(logs, "#{name}.log")
+steps.each do |task|
+  log = File.join(logs, "#{task.tr(":", "_")}.log")
   status = logged(log, "rake", task, chdir: directory)
-  report_step(name, status, log)
+  report_step(task, status, log)
   passed &&= status == 0
-  break if name == "build" && status != 0
+  break if task == "picoruby" && status != 0
 end
 
 binary = Dir.glob(File.join(directory, "test/cache/picoruby/*/build/host/bin/picoruby")).max_by { |path| File.mtime(path) }
@@ -123,7 +148,8 @@ if binary
   puts out, "constants #{CONFIG["constants"].join(", ")} exit #{status}"
   passed &&= status == 0
 end
-changes = capture!("git", "status", "--short", chdir: directory)
+changes = git!("-C", directory, "status", "--short")
+remove_checkout if passed && directory == CHECKOUT
 puts "git status --short: #{changes.empty? ? "clean" : "\n#{changes}"}"
 puts "logs #{logs}", passed ? "PASS linux_verify" : "FAIL linux_verify"
 exit(passed ? 0 : 1)

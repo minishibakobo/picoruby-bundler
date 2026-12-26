@@ -10,9 +10,9 @@ git fetch origin
 ruby tools/linux_verify.rb <commit>
 ```
 
-Without `<commit>` it checks the working tree as it is. Any Ruby from 3.1 starts it. It exits 0 and ends with `PASS linux_verify` only when the build, the five test tasks and `picoruby:verify` all exit 0 and `FiddleNative` and `FFINative` are defined.
+Without `<commit>` it checks the working tree as it is. Any Ruby from 3.1 starts it. It exits 0 and ends with `PASS linux_verify` only when the build, every suite that `rake test` has in the Rakefile and `picoruby:verify` all exit 0 and `FiddleNative` and `FFINative` are defined.
 
-It writes only below `tmp/`, `test/cache`, `test/generated` and the cache of downloads that the build keeps. Run it once in the background with its output in a file, wait for it to end, and start no second one.
+It writes only below `tmp/linux_verify`, or also below `test/cache`, `test/generated` and `.bundle` of the tests without `<commit>`. Every run starts with an empty `HOME` and a CRuby without gems, and downloads what it needs. When a commit passes, its checkout is removed; after a failure it stays in `tmp/linux_verify/checkout` for a look, until the next run. The logs stay. Run it once in the background with its output in a file, wait for it to end, and start no second one.
 
 ## What is fixed, and why
 
@@ -20,8 +20,8 @@ It writes only below `tmp/`, `test/cache`, `test/generated` and the cache of dow
 
 | Entry | Why |
 | --- | --- |
-| `ruby` | One version of CRuby, checked by its SHA256 and built below `tmp/linux_verify`, so that the CRuby of the machine makes no difference |
-| `unset` | Variables of the caller that change the locale, the time zone, or which Ruby, gems or binary the tests take. Without `LANG` the run is that of a fresh container, where a build or a test that depends on the locale fails |
+| `ruby` | One version of CRuby, checked by its SHA256 and built below `tmp/linux_verify`, so that the CRuby of the machine makes no difference. The tests take json 2.18.0 from it as a default gem, which CRuby has up to 4.0.9: 4.0.10 has 2.18.3 |
+| `path`, `pass` | The whole environment of the run, with `HOME`. `pass` names the variables that the network of the machine may need. No other variable is there, so `LANG`, `TZ`, `CFLAGS` or a setting of Bundler in the home directory changes nothing, and the run is that of a fresh container |
 
 Do not work around another failure here. Report it, so that it is fixed in the repository.
 
