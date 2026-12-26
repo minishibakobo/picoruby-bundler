@@ -83,6 +83,49 @@ check("Kernel#system with exception: true", [true, "raised"]) do
   end
   [ok, raised]
 end
+check("Kernel#system while another thread asks for a child that still runs", "[true, false]\n") do
+  program = <<~RUBY
+    #{PRELUDE}
+    running = spawn("sleep 5")
+    asking = Module.new do
+      %i[waitpid waitpid2].each do |name|
+        define_method(name) do |*arguments|
+          super(*arguments).tap { |found| Thread.new { Process.wait(running, Process::WNOHANG) }.join if found && arguments.first != running }
+        end
+      end
+    end
+    Process.singleton_class.prepend(asking)
+    p [system("true"), system("false")]
+    Process.kill(:KILL, running)
+  RUBY
+  IO.popen([INTERPRETER, "-e", program], &:read)
+end
+check("Kernel#system, Kernel#` and IO.popen where a process may open many files", "[true, true, true]\n") do
+  program = <<~RUBY
+    #{PRELUDE}
+    commands = [-> { system("true") }, -> { `true` }, -> { IO.popen("true", &:read) }]
+    fast = commands.map do |command|
+      times = Array.new(5) do
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        command.call
+        Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+      end
+      times.min < 0.1
+    end
+    p fast
+  RUBY
+  IO.popen(["sh", "-c", "ulimit -n 1048576 2>/dev/null; exec \"$@\"", "sh", INTERPRETER, "-e", program], &:read)
+end
+check("Kernel#system and Kernel#` close the files of the parent", ["", ""]) do
+  files = Array.new(20) { File.open(File::NULL) }
+  probe = "for fd in #{files.map(&:fileno).select { it < 10 }.join(" ")}; do (: <&$fd) 2>/dev/null && echo $fd; done; true"
+  reader, writer = IO.pipe
+  system(probe, out: writer)
+  writer.close
+  [reader.read, `#{probe}`]
+ensure
+  files.each(&:close)
+end
 check("Kernel#system is private", false) { Object.new.respond_to?(:system) }
 
 check("IO.popen with a command string", "a b\n") { IO.popen("echo 'a b'") { |io| io.read } }

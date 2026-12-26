@@ -162,8 +162,7 @@ module Kernel
       raise if raising
       return nil
     end
-    Process.waitpid(pid)
-    status = $?
+    _, status = Process.waitpid2(pid)
     success = status.success? || false
     raise RuntimeError, "Command failed with #{CRubyCoreProcess.outcome(status)}: #{args.find { !it.is_a?(Hash) }}" if raising && !success
     success

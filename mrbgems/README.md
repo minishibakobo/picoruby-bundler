@@ -148,6 +148,8 @@ The files in `mrblib` of `picoruby-posix-native` define the methods of `File`, `
 
 `Kernel#system` and `spawn` in `process_system.rb` start the command with `PosixNative.spawn` on the descriptors of the parent, after flushing `STDOUT` and `STDERR`, so the output of the command and of the program keep their order and the command reads the parent's standard input.
 
+A child closes the files of the parent from 3 up before it runs the command. Linux has a call for it. Elsewhere `spawn` here and `IO.popen` of `mruby-io` close each number up to the limit of open files, which can be a million on macOS, so both ask `posix_native_sysconf` for the limit, which answers with the highest number that `/dev/fd` lists. `mrbgem.rake` of `picoruby-posix-native` has `mruby-io` compiled with a define that names it in place of `sysconf`.
+
 `io_transcode.rb` of `picoruby-posix-native` converts on reading and writing. It extends only an `IO` that has such an encoding, so the others do not pay for it.
 
 ## TLS and encryption

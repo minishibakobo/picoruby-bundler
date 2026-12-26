@@ -1,12 +1,14 @@
 #if defined(__linux__)
 #define _GNU_SOURCE
 #endif
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
@@ -310,13 +312,27 @@ posix_native_truncate(mrb_state *mrb, mrb_value self)
   return mrb_fixnum_value(0);
 }
 
+long
+posix_native_sysconf(int name)
+{
+  DIR *descriptors = name == _SC_OPEN_MAX ? opendir("/dev/fd") : NULL;
+  if (descriptors == NULL) return sysconf(name);
+  int highest = 0;
+  for (struct dirent *entry; (entry = readdir(descriptors)) != NULL;) {
+    int fd = atoi(entry->d_name);
+    if (fd > highest) highest = fd;
+  }
+  closedir(descriptors);
+  return highest + 1;
+}
+
 static void
 close_from(int lowfd)
 {
 #if defined(__linux__) && defined(SYS_close_range)
   if (syscall(SYS_close_range, (unsigned int)lowfd, ~0U, 0) == 0) return;
 #endif
-  int max_fd = (int)sysconf(_SC_OPEN_MAX);
+  int max_fd = (int)posix_native_sysconf(_SC_OPEN_MAX);
   if (max_fd == -1) max_fd = 1024;
   for (int i = lowfd; i < max_fd; i++) {
     close(i);

@@ -13,5 +13,6 @@ MRuby::Gem::Specification.new('picoruby-posix-native') do |spec|
 
   spec.rbfiles = %w[glob io file_stat file_ops io_constants io_wait io_watch cooperative_io process_system kernel signal io_nonblock io_reopen io_transcode socket_nonblock socket_tcp server_backlog argf].map { |name| "#{dir}/mrblib/#{name}.rb" }
 
+  build.gems['mruby-io'].cc.defines << 'sysconf=posix_native_sysconf'
   cc.include_paths << "#{MRUBY_ROOT}/mrbgems" << "#{build.gems['mruby-task'].dir}/include"
 end
