@@ -19,6 +19,7 @@ end
 
 task "picoruby:verify" => :picoruby do
   FileUtils.rm_rf(File.join(PICORUBY_SOURCE, "build-clean"))
+  ENV["LC_ALL"] = "C"
   Bundler::Picoruby.build(PICORUBY_SOURCE, "clean") or abort("picoruby: the clean build failed")
   same = FileUtils.compare_file(PICORUBY_BINARY, Bundler::Picoruby.built_binary(PICORUBY_SOURCE, "clean"))
   same or abort("picoruby: #{PICORUBY_BINARY} differs from a clean build")

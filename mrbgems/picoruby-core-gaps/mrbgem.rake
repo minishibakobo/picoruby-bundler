@@ -28,7 +28,7 @@ MRuby::Gem::Specification.new('picoruby-core-gaps') do |spec|
   regexp_sources = Dir.children("#{regexp.dir}/src").filter_map { File.basename(it, '.c').to_sym if it.end_with?('.c') }
 
   correct = lambda do |name, original, corrected, first_line = nil|
-    text = File.read(original)
+    text = File.read(original, encoding: "UTF-8")
     CORE_GAPS_CORRECTIONS.fetch(name, {}).each do |line, correction|
       abort "picoruby-core-gaps: #{original} does not have this once: #{line}" unless text.scan(line).size == 1
       text.sub!(line) { correction }

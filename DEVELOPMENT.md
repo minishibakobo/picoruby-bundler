@@ -118,7 +118,7 @@ A file time that goes backward, as when an older `Gemfile.lock` is restored with
 | --- | --- | --- |
 | release | `build` | `bundle picoruby build`, or `rake picoruby` here |
 | profile | `build-profile` | `bundle picoruby build --profile`, or `rake picoruby:profile` here |
-| clean | `build-clean` | `rake picoruby:verify` here, which builds from the start and checks that the release binary is the same byte for byte |
+| clean | `build-clean` | `rake picoruby:verify` here, which builds from the start in the C locale, as a container without `LANG` does, and checks that the release binary is the same byte for byte |
 
 The profile build differs from the release build in the link only, which keeps the symbols. The machine code is the same, so what is measured on it holds for the release build. The same sources give the same binary in any directory. On macOS the linker ignores `-s` and writes the paths of the object files, so `host-bundler.rb` passes `-S` there.
 
