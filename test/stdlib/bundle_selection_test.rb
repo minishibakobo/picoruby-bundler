@@ -35,7 +35,7 @@ check("bundler/setup.BUNDLE_GEMFILE picks the bundle", ["brqplain", 0]) { child(
 check("bundler/setup.nearest Gemfile above the current directory", ["brqskip", 0]) { child("-rbundler/setup", "-e", LOADED, dir: NESTED) }
 check("bundler/setup.BUNDLE_GEMFILE wins over the nearest Gemfile", ["brqplain", 0]) { child("-rbundler/setup", "-e", LOADED, dir: NESTED, env: first) }
 check("bundler/setup.puts only the gems of the bundle on the load path", ["loaded missing", 0]) { child("-rbundler/setup", "-e", REQUIRE, env: first) }
-check("bundler/setup.sets BUNDLE_GEMFILE for its children", ["#{File.join(SECOND, "Gemfile")}", 0]) { child("-rbundler/setup", "-e", 'print File.realpath(ENV["BUNDLE_GEMFILE"])', dir: NESTED) }
+check("bundler/setup.sets BUNDLE_GEMFILE for its children", [File.realpath(File.join(SECOND, "Gemfile")), 0]) { child("-rbundler/setup", "-e", 'print File.realpath(ENV["BUNDLE_GEMFILE"])', dir: NESTED) }
 check("bundler/setup.its children use the same bundle", ["brqplain", 0]) do
   child("-rbundler/setup", "-e", "require %q(rbconfig); Dir.chdir(%q(/)); exec(RbConfig.ruby, %q(-e), #{LOADED.inspect})", env: first)
 end
