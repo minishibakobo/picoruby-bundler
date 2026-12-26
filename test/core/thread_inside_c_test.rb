@@ -11,8 +11,9 @@ check("Thread#join inside a block that C calls", [6, "no"]) do
   [inside_c { Thread.new { 5.times { Thread.pass }; 6 }.value }, inside_c { failing.join rescue $!.message }]
 end
 check("threads that all wait inside a block that C calls", (0..5).to_a) do
-  threads = Array.new(6) { |index| Thread.new { inside_c { queue = Queue.new; Thread.new { sleep 0.01 * (6 - index); queue << index }; queue.pop } } }
-  inside_c { threads.map(&:value) }
+  start = Queue.new
+  threads = Array.new(6) { |index| Thread.new { start.pop; inside_c { queue = Queue.new; Thread.new { sleep 0.01 * (6 - index); queue << index }; queue.pop } } }
+  inside_c { 6.times { start << true }; threads.map(&:value) }
 end
 check("Mutex#synchronize inside a block that C calls", 250) do
   mutex, count = Mutex.new, 0
