@@ -31,7 +31,9 @@ def check(name, expected, actual)
 end
 
 results = Dir.mktmpdir do |root|
-  prefix, app = File.join(root, "prefix"), File.join(root, "app")
+  FileUtils.mkdir_p(File.join(root, "versions"))
+  File.symlink(File.join(root, "versions"), File.join(root, "link"))
+  prefix, app = File.join(root, "link", "prefix"), File.join(root, "app")
   cruby = File.join(root, "cruby")
   [app, File.join(root, "home"), cruby].each { FileUtils.mkdir_p(it) }
   %w[ruby gem bundle].each { Bundler::Picoruby.write_file(File.join(cruby, it), "#!/bin/sh\necho CRuby was started\nexit 9\n", 0o755) }
@@ -44,13 +46,14 @@ results = Dir.mktmpdir do |root|
   FileUtils.mkdir_p(File.join(root, "other"))
   File.write(File.join(root, "other", "kept.txt"), "")
   other = Bundler::Picoruby.install([File.join(root, "other")])
-  version = File.join(prefix, "lib/ruby/gems", RbConfig::CONFIG.fetch("ruby_version"))
+  real = File.realpath(prefix)
+  version = File.join(real, "lib/ruby/gems", RbConfig::CONFIG.fetch("ruby_version"))
 
   [
     check("install and install again", "[0, 0]", [installed.inspect, 0]),
     check("install into a directory with other files", "[1, true]", [[other, File.file?(File.join(root, "other", "kept.txt"))].inspect, 0]),
     check("ruby -v", /\Apicoruby /, run(app, "ruby", "-v")),
-    check("Gem.dir and RbConfig.ruby", [version, File.join(prefix, "bin/ruby")].inspect, run(app, "ruby", "-e", "p [Gem.dir, RbConfig.ruby]")),
+    check("Gem.dir and RbConfig.ruby", [version, File.join(real, "bin/ruby")].inspect, run(app, "ruby", "-e", "p [Gem.dir, RbConfig.ruby]")),
     check("exit while a thread waits (exit 3)", "", run(app, "ruby", "-e", WAITING_THREAD)),
     check("gem install", /Successfully installed rake-13\.3\.0/, run(app, "gem", "install", "rake", "-v", "13.3.0")),
     check("a command of an installed gem", /13\.3\.0/, run(app, "rake", "--version")),

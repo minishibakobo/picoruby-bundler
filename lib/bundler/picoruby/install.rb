@@ -9,6 +9,8 @@ module Bundler
         unless replaceable?(prefix)
           return Picoruby.fail_with("picoruby: #{prefix} exists and is not a directory that bundle picoruby install made", 1)
         end
+        FileUtils.mkdir_p(prefix)
+        prefix = File.realpath(prefix)
         config = config_of(prefix)
         copy_ruby_files(config)
         home = File.join(prefix, "lib", "picoruby")
