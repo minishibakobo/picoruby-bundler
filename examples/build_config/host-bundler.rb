@@ -5,6 +5,7 @@ MRuby.targets["host"].instance_eval do
   cc.flags.flatten!
   cc.flags.map! { it == "-Os" ? "-O3" : it }
   cc.flags << "-g1"
+  linker.flags << "-Wl,-S" if RUBY_PLATFORM.include?("darwin")
   cc.defines << "MRB_USE_ALL_SYMBOLS"
   cc.defines << "MRB_CALL_LEVEL_MAX=10000"
   cc.defines << "MRB_METHOD_CACHE_SIZE=4096"
