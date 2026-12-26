@@ -614,7 +614,8 @@ module Marshal
       list = extend_with(build(user_class, Array), extensions)
       @objects << list
       index = @objects.size - 1
-      size.times { list << read }
+      push = Array.instance_method(:push)
+      size.times { push.bind_call(list, read) }
       completed(marks, list, index)
     end
 

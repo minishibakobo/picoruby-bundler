@@ -59,4 +59,22 @@ check_raises("Marshal.dump of a Hash with a default proc", TypeError, "can't dum
 check_raises("Marshal.dump of an object with singleton methods", TypeError, "singleton can't be dumped") { Marshal.dump(Object.new.tap { |object| def object.x = 1 }) }
 check_raises("Marshal.dump with a limit", ArgumentError, "exceed depth limit") { Marshal.dump([[[]]], 2) }
 
+class MarshalListed < Array
+  attr_reader :seen
+
+  def initialize(*)
+    super
+    @seen = []
+  end
+
+  def <<(item)
+    @seen << item
+    super
+  end
+end
+check("Marshal.load of a subclass of Array that defines <<", [MarshalListed, ["a", "b"], []]) do
+  copy = Marshal.load(Marshal.dump(MarshalListed.new.push("a", "b")))
+  [copy.class, copy.to_a, copy.seen]
+end
+
 check_finish
