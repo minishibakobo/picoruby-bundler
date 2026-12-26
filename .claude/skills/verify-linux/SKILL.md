@@ -21,8 +21,7 @@ It writes only below `tmp/`, `test/cache`, `test/generated` and the cache of dow
 | Entry | Why |
 | --- | --- |
 | `ruby` | One version of CRuby, checked by its SHA256 and built below `tmp/linux_verify`, so that the CRuby of the machine makes no difference |
-| `LANG`, `LC_ALL` | The tests expect UTF-8. In the C locale CRuby reads files as US-ASCII and prints `\u65E5` where PicoRuby prints the bytes, so `core` and `stdlib` fail. `picoruby:verify` still builds in the C locale |
-| `unset` | Variables of the caller that change which Ruby, gems, time zone or binary the tests take |
+| `unset` | Variables of the caller that change the locale, the time zone, or which Ruby, gems or binary the tests take. Without `LANG` the run is that of a fresh container, where a build or a test that depends on the locale fails |
 
 Do not work around another failure here. Report it, so that it is fixed in the repository.
 

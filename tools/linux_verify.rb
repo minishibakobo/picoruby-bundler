@@ -9,7 +9,7 @@ CONFIG = YAML.safe_load_file(File.join(__dir__, "linux_verify.yml"))
 WORK = File.join(ROOT, "tmp/linux_verify")
 RUBY_VERSION_WANTED = CONFIG["ruby"]["version"]
 PREFIX = File.join(WORK, "ruby-#{RUBY_VERSION_WANTED}")
-ENVIRONMENT = CONFIG["unset"].to_h { |name| [name, nil] }.merge(CONFIG["env"], "PATH" => "#{PREFIX}/bin:#{ENV["PATH"]}")
+ENVIRONMENT = CONFIG["unset"].to_h { |name| [name, nil] }.merge("PATH" => "#{PREFIX}/bin:#{ENV["PATH"]}")
 
 def capture(*command, chdir: ROOT)
   out, status = Open3.capture2e(ENVIRONMENT, *command, chdir: chdir)
@@ -102,7 +102,7 @@ directory = checkout(ARGV[0])
 
 puts capture!("uname", "-srm"), File.read("/etc/os-release")[/^PRETTY_NAME="?([^"\n]*)/, 1]
 puts capture!("ruby", "-v"), capture!("gcc", "--version").lines.first, "ulimit -n #{Process.getrlimit(:NOFILE).first}"
-puts "commit #{capture!("git", "rev-parse", "HEAD", chdir: directory)}", ENVIRONMENT.slice(*CONFIG["env"].keys).map { |pair| pair.join("=") }.join(" ")
+puts "commit #{capture!("git", "rev-parse", "HEAD", chdir: directory)}", "unset #{CONFIG["unset"].join(" ")}"
 
 logs = File.join(WORK, "logs")
 FileUtils.rm_rf(logs)
