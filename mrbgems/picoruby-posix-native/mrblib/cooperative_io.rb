@@ -280,6 +280,8 @@ class Socket
   rescue Errno::EINPROGRESS, Errno::EAGAIN
     raise if @__coio_nowait
     CRubyCoreCoio.wait_writable(self)
+    failure = getsockopt(SOL_SOCKET, SO_ERROR).int
+    raise SystemCallError.new(nil, failure) unless failure == 0
     begin
       __coio_connect(sockaddr)
     rescue Errno::EISCONN

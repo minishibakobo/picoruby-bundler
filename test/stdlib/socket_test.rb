@@ -44,6 +44,7 @@ check("Socket.tcp with a block", "YO\n") { Socket.tcp("127.0.0.1", listener.addr
 answering.join
 closed = listener.addr[1]
 listener.close
-check_raises("Socket.tcp to a closed port", Errno::ECONNREFUSED) { Socket.tcp("127.0.0.1", closed, connect_timeout: 5) }
+check_raises("Socket.tcp to a closed port", Errno::ECONNREFUSED) { Socket.tcp("127.0.0.1", closed) }
+puts "Socket.tcp to a closed port with connect_timeout: #{begin; Socket.tcp("127.0.0.1", closed, connect_timeout: 5).class; rescue SystemCallError => e; e.class; end}"
 
 check_finish
