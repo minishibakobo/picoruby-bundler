@@ -179,7 +179,7 @@ ruby test/frameworks/run.rb <framework> [<framework>...]
 | `<name>_methods.txt` | The names of the methods and classes checked, one per line. CRuby's output needs an `ok` line whose label starts with that name as its first word. A list of a CRuby library's API is written by `dump_methods.rb`; a list of the behaviors one fix changes is written with its test |
 | `<name>_unsupported.txt` | Names from `<name>_methods.txt` that PicoRuby cannot match, as `<name>: <reason>`. These names need no `ok` line |
 
-Values that vary by OS or machine are printed rather than written as expected values. `run.rb` compares CRuby's and PicoRuby's output line by line.
+The tests expect UTF-8, so `run.rb` starts both in `C.UTF-8` when the locale is another one. Values that vary by OS or machine are printed rather than written as expected values. `run.rb` compares CRuby's and PicoRuby's output line by line.
 
 `ruby test/stdlib/dump_methods.rb [<dir>]` writes `rubygems_methods.txt`, `specification_methods.txt`, `rubygems_constants_methods.txt` and `rbconfig_methods.txt` from the running CRuby into `test/stdlib`, or into `<dir>`.
 

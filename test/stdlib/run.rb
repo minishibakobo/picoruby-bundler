@@ -1,6 +1,11 @@
 require "open3"
 require "rbconfig"
 
+unless Encoding.default_external == Encoding::UTF_8
+  ENV["LC_ALL"] = "C.UTF-8"
+  Encoding.default_external = Encoding::UTF_8
+end
+
 DIR = File.expand_path(__dir__)
 ROOT = File.expand_path("../..", DIR)
 PICORUBY = ENV.fetch("PICORUBY", "picoruby")
