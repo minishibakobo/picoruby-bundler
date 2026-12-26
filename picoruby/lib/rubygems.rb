@@ -19,7 +19,7 @@ module Gem
   data, records = read_literals(File.join(PicorubyBundler::HOME, "rubygems.literals"))
   VERSION = data["VERSION"]
   data["constants"].each { |name, value| const_set(name, value) }
-  WIN_PATTERNS = [/bccwin/i, /cygwin/i, /djgpp/i, /mingw/i, /mswin/i, /wince/i].freeze
+  WIN_PATTERNS = data["win_patterns"].map { Regexp.new(it, Regexp::IGNORECASE) }.freeze
   LOADED_SPECS_MUTEX = Thread::Mutex.new
   @ruby_version_string = data["ruby_version"]
   @loaded_specs = {}

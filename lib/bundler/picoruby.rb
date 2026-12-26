@@ -339,7 +339,7 @@ module Bundler
 
     def self.rubygems_literals(specs)
       literals(
-        { "VERSION" => Gem::VERSION, "dir" => Gem.dir, "path" => Gem.path, "default_dir" => Gem.default_dir, "ruby_version" => Gem.ruby_version.to_s, "constants" => GEM_CONSTANTS.to_h { [it, Gem.const_get(it)] } },
+        { "VERSION" => Gem::VERSION, "dir" => Gem.dir, "path" => Gem.path, "default_dir" => Gem.default_dir, "ruby_version" => Gem.ruby_version.to_s, "constants" => GEM_CONSTANTS.to_h { [it, Gem.const_get(it)] }, "win_patterns" => Gem::WIN_PATTERNS.map(&:source) },
         *spec_records(specs)
       )
     end
