@@ -3,7 +3,7 @@ module CRubyCoreTranscoder
     "GB2312" => "EUC-CN", "TIS-620" => "TIS-620", "eucJP-ms" => "EUC-JP-MS", "macRoman" => "MACINTOSH", "macUkraine" => "MAC-UK", "macCyrillic" => "MAC-CYRILLIC"
   }.freeze
   CHARACTERS = {
-    "Shift_JIS" => ["\\\\~—", "¥‾―"], "EUC-JP" => ["—", "―"], "ISO-2022-JP" => ["—", "―"], "GB2312" => ["·—", "・―"], "macRoman" => ["¤\u2126\u2206", "€\u03a9\u0394"]
+    "Shift_JIS" => ["\\\\~—", "¥‾―"], "EUC-JP" => ["—", "―"], "ISO-2022-JP" => ["—", "―"], "GB2312" => ["·—", "・―"], "macRoman" => RUBY_PLATFORM.match?(/darwin/i) ? ["¤\u2126", "€\u03a9"] : ["¤\u2126\u2206", "€\u03a9\u0394"]
   }.freeze
   LEADS = {
     "Shift_JIS" => [0x81..0x9f, 0xe0..0xfc], "Windows-31J" => [0x81..0x9f, 0xe0..0xfc], "EUC-JP" => [0x8e..0x8f, 0xa1..0xfe], "eucJP-ms" => [0x8e..0x8f, 0xa1..0xfe], "CP51932" => [0x8e..0x8e, 0xa1..0xfe],

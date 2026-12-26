@@ -46,6 +46,8 @@ module CRubyCoreTranscoder
     end
     replacement = options[:replace]&.encode("UTF-8") || "\uFFFD"
     result = Encoding.__iconv(bytes, "UTF-8", iconv_name(name)) do |offset, incomplete|
+      character = name == "GB18030" && gb18030_character(bytes.byteslice(offset, 4))
+      next [character, 4, true] if character
       size = character_size(bytes, offset, name)
       if size.nil? || incomplete
         size = incomplete ? bytes.bytesize - offset : [WIDTHS[name] || 1, bytes.bytesize - offset].min
@@ -77,10 +79,25 @@ module CRubyCoreTranscoder
     replaced = CHARACTERS.key?(name) ? text.tr(*CHARACTERS[name]) : text
     result = Encoding.__iconv(replaced, iconv_name(name), "UTF-8") do |offset, _|
       character = replaced.byteslice(offset, 4)[0]
+      next [gb18030_bytes(character.ord), character.bytesize, true] if name == "GB18030" && character.ord > 0xffff
       [unencodable(character, source, name, options), character.bytesize, false]
     end
     missing("UTF-8", name) if result.nil?
     result.force_encoding(name)
+  end
+
+  def gb18030_bytes(code)
+    code, fourth = (code - 0x10000).divmod(10)
+    code, third = code.divmod(126)
+    first, second = code.divmod(10)
+    [0x90 + first, 0x30 + second, 0x81 + third, 0x30 + fourth].pack("C*")
+  end
+
+  def gb18030_character(bytes)
+    first, second, third, fourth = bytes.unpack("C*")
+    return unless fourth && first.between?(0x90, 0xe3) && second.between?(0x30, 0x39) && third.between?(0x81, 0xfe) && fourth.between?(0x30, 0x39)
+    code = 0x10000 + (((first - 0x90) * 10 + second - 0x30) * 126 + third - 0x81) * 10 + fourth - 0x30
+    [code].pack("U") if code <= 0x10ffff
   end
 
   def character_size(bytes, offset, name)
