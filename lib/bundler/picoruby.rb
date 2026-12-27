@@ -97,9 +97,10 @@ module Bundler
     end
 
     def self.build_environment(source, directory)
-      environment = { "MRUBY_BUILD_DIR" => File.join(File.expand_path(source), directory) }
+      real = File.realpath(source)
+      environment = { "MRUBY_BUILD_DIR" => File.join(real, directory) }
       return environment if Bundler.which("ccache").nil? || ENV["CC"].to_s.include?("ccache")
-      environment.merge("CC" => "ccache #{ENV["CC"] || "gcc"}", "CCACHE_BASEDIR" => File.expand_path(source), "CCACHE_NOHASHDIR" => "1", "CCACHE_COMPILERCHECK" => "content")
+      environment.merge("CC" => "ccache #{ENV["CC"] || "gcc"}", "CCACHE_BASEDIR" => real, "CCACHE_NOHASHDIR" => "1", "CCACHE_COMPILERCHECK" => "content")
     end
 
     def self.discard_stale_objects(build, record, inputs)
