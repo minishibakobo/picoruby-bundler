@@ -1,16 +1,15 @@
 require "bundler"
+require "digest"
 require "fileutils"
+require "open3"
 require_relative "lib/bundler/picoruby"
 
 PICORUBY_SOURCE = File.join(__dir__, "test/cache/picoruby", Bundler::Picoruby::PICORUBY_REVISION)
 PICORUBY_BINARY = Bundler::Picoruby.built_binary(PICORUBY_SOURCE)
 
-file PICORUBY_BINARY => [Bundler::Picoruby::BUILD_CONFIG, *FileList[File.join(__dir__, "mrbgems/**/*")].select { |path| File.file?(path) }] do
+task :picoruby do
   Bundler::Picoruby.build(PICORUBY_SOURCE) or abort("picoruby: build of PicoRuby #{Bundler::Picoruby::PICORUBY_REVISION} failed")
-  FileUtils.touch(PICORUBY_BINARY)
 end
-
-task picoruby: PICORUBY_BINARY
 
 task "picoruby:profile" do
   Bundler::Picoruby.build(PICORUBY_SOURCE, "profile") or abort("picoruby: the profile build failed")
@@ -18,11 +17,18 @@ task "picoruby:profile" do
 end
 
 task "picoruby:verify" => :picoruby do
-  FileUtils.rm_rf(File.join(PICORUBY_SOURCE, "build-clean"))
+  record = File.join(File.dirname(Bundler::Picoruby.build_record(PICORUBY_SOURCE, "clean")), "verified.sha256")
+  inputs = Digest::SHA256.hexdigest(File.read(Bundler::Picoruby.build_record(PICORUBY_SOURCE)))
+  if File.file?(record) && File.read(record) == inputs
+    puts "PASS verify: the binary is that of a clean build, compared before with the same inputs"
+    next
+  end
+  FileUtils.rm_rf(File.dirname(record))
   ENV["LC_ALL"] = "C"
   Bundler::Picoruby.build(PICORUBY_SOURCE, "clean") or abort("picoruby: the clean build failed")
   same = FileUtils.compare_file(PICORUBY_BINARY, Bundler::Picoruby.built_binary(PICORUBY_SOURCE, "clean"))
   same or abort("picoruby: #{PICORUBY_BINARY} differs from a clean build")
+  File.write(record, inputs)
   puts "PASS verify: the binary is that of a clean build"
 end
 
@@ -38,35 +44,28 @@ task :picoruby_binary do
   ENV["PICORUBY"] = PICORUBY_BINARY
 end
 
-def install_bundle(gemfile)
-  Bundler.with_unbundled_env { sh({ "BUNDLE_GEMFILE" => File.join(__dir__, gemfile) }, "bundle", "install", "--quiet") }
+GEMFILES = %w[test/core test/core/json_2 test/stdlib/bundler_require_fixtures test/frameworks test/sinatra].map { |directory| File.join(__dir__, directory, "Gemfile") }
+
+def run_suite(name)
+  output, status = Open3.capture2e(RbConfig.ruby, File.join(__dir__, "test", name, "run.rb"))
+  SUITE_OUTPUT.synchronize { $stdout.write(output) }
+  status.success? or raise "test:#{name} failed"
 end
 
-task test: ["test:core", "test:stdlib", "test:frameworks", "test:sinatra", "test:prefix"]
+SUITE_OUTPUT = Mutex.new
+
+multitask test: ["test:build_inputs", "test:core", "test:stdlib", "test:frameworks", "test:sinatra", "test:prefix"]
 
 namespace :test do
-  task core: :picoruby_binary do
-    install_bundle("test/core/Gemfile")
-    install_bundle("test/core/json_2/Gemfile")
-    ruby File.join(__dir__, "test/core/run.rb")
+  task bundles: :picoruby_binary do
+    GEMFILES.each { |gemfile| Bundler.with_unbundled_env { sh({ "BUNDLE_GEMFILE" => gemfile }, "bundle", "install", "--quiet") } }
   end
 
-  task stdlib: :picoruby_binary do
-    install_bundle("test/stdlib/bundler_require_fixtures/Gemfile")
-    ruby File.join(__dir__, "test/stdlib/run.rb")
+  %w[core stdlib frameworks sinatra].each do |name|
+    task(name => :bundles) { run_suite(name) }
   end
 
-  task frameworks: :picoruby_binary do
-    install_bundle("test/frameworks/Gemfile")
-    ruby File.join(__dir__, "test/frameworks/run.rb")
-  end
+  task(prefix: :picoruby_binary) { run_suite("prefix") }
 
-  task prefix: :picoruby_binary do
-    ruby File.join(__dir__, "test/prefix/run.rb")
-  end
-
-  task sinatra: :picoruby_binary do
-    install_bundle("test/sinatra/Gemfile")
-    ruby File.join(__dir__, "test/sinatra/run.rb")
-  end
+  task(:build_inputs) { run_suite("build_inputs") }
 end

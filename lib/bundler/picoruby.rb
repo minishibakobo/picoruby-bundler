@@ -6,6 +6,7 @@ require "open3"
 require "rbconfig"
 require "rubygems/package"
 require "shellwords"
+require_relative "picoruby/build_inputs"
 
 module Bundler
   module Picoruby
@@ -18,7 +19,8 @@ module Bundler
       "profile" => { config: File.expand_path("../../examples/build_config/host-bundler-profile.rb", __dir__), directory: "build-profile" },
       "clean" => { config: BUILD_CONFIG, directory: "build-clean" }
     }.freeze
-    BUILD_RULES = Dir[File.expand_path("../../{examples/build_config/*.rb,mrbgems/*.gembox,mrbgems/*/*.{rake,rb}}", __dir__)].sort.freeze
+    BUILD_FILES = Dir[File.expand_path("../../{examples/build_config/*.rb,mrbgems/**/*}", __dir__)].select { |path| File.file?(path) && !path.end_with?(".md") }.push(File.expand_path(__FILE__)).sort.freeze
+    BUILD_RULES = BUILD_FILES.map { |path| path.delete_prefix("#{File.expand_path("../..", __dir__)}/") }.grep(%r{\Aexamples/|\Alib/|\.gembox\z|\Amrbgems/[^/]+/[^/]+\.(rake|rb)\z}).freeze
     PICORUBY_REPOSITORY = "https://github.com/picoruby/picoruby.git".freeze
     PICORUBY_REVISION = "09dbb9d040f47916896aae265a44b62241381e14".freeze
     PRISM_VERSION = "2.1.0".freeze
@@ -64,6 +66,18 @@ module Bundler
 
     def self.build(source, kind = "release")
       config, directory = BUILDS.fetch(kind).values_at(:config, :directory)
+      build, binary = File.join(source, directory), built_binary(source, kind)
+      record = build_record(source, kind)
+      return true if File.directory?(File.join(source, ".git")) && build_inputs(source).built?(record, binary)
+      return false unless check_out(source)
+      inputs = build_inputs(source)
+      discard_stale_objects(build, record, inputs)
+      return false unless Bundler.with_unbundled_env { system(build_environment(source, directory), RbConfig.ruby, "-S", "rake", "-m", "-j", Etc.nprocessors.to_s, "-C", source, "MRUBY_CONFIG=#{config}") }
+      inputs.write(record, binary)
+      true
+    end
+
+    def self.check_out(source)
       unless File.directory?(File.join(source, ".git"))
         FileUtils.mkdir_p(File.dirname(source))
         return false unless system("git", "clone", "--quiet", "--filter=blob:none", "--no-checkout", PICORUBY_REPOSITORY, source)
@@ -71,24 +85,31 @@ module Bundler
       unless system("git", "-C", source, "cat-file", "-e", "#{PICORUBY_REVISION}^{commit}", err: File::NULL)
         return false unless system("git", "-C", source, "fetch", "--quiet", "origin")
       end
-      discard_objects_of_other_rules(File.join(source, directory))
       system("git", "-C", source, "checkout", "--quiet", PICORUBY_REVISION) &&
-        system("git", "-C", source, "submodule", "update", "--init", "--recursive", "--depth", "1", "--", *PICORUBY_SUBMODULES) &&
-        Bundler.with_unbundled_env { system(build_environment(source, directory), RbConfig.ruby, "-S", "rake", "-m", "-j", Etc.nprocessors.to_s, "-C", source, "MRUBY_CONFIG=#{config}") }
+        system("git", "-C", source, "submodule", "update", "--init", "--recursive", "--depth", "1", "--", *PICORUBY_SUBMODULES)
+    end
+
+    def self.build_record(source, kind = "release") = File.join(source, BUILDS.fetch(kind)[:directory], "build_inputs.json")
+
+    def self.build_inputs(source)
+      root = File.expand_path("../..", __dir__)
+      Bundler.with_unbundled_env { BuildInputs.of(source, PICORUBY_REVISION, BUILD_FILES.to_h { |path| [path.delete_prefix("#{root}/"), path] }) }
     end
 
     def self.build_environment(source, directory)
       environment = { "MRUBY_BUILD_DIR" => File.join(File.expand_path(source), directory) }
       return environment if Bundler.which("ccache").nil? || ENV["CC"].to_s.include?("ccache")
-      environment.merge("CC" => "ccache #{ENV["CC"] || "gcc"}", "CCACHE_BASEDIR" => File.expand_path(source), "CCACHE_NOHASHDIR" => "1")
+      environment.merge("CC" => "ccache #{ENV["CC"] || "gcc"}", "CCACHE_BASEDIR" => File.expand_path(source), "CCACHE_NOHASHDIR" => "1", "CCACHE_COMPILERCHECK" => "content")
     end
 
-    def self.discard_objects_of_other_rules(directory)
-      record = File.join(directory, "build_rules.sha256")
-      digest = ::Digest::SHA256.hexdigest([PICORUBY_REVISION, *BUILD_RULES.map { |file| File.binread(file) }].join("\0"))
-      return if File.file?(record) && File.read(record) == digest
-      FileUtils.rm_rf(directory)
-      write_file(record, digest)
+    def self.discard_stale_objects(build, record, inputs)
+      changed = inputs.changed_files(record)
+      if changed.nil? || changed.intersect?(BUILD_RULES)
+        FileUtils.rm_rf(build)
+      else
+        FileUtils.touch(changed.map { |path| File.expand_path("../../#{path}", __dir__) })
+        BuildInputs.forget_binary(record)
+      end
     end
 
     def self.build_command(args)
