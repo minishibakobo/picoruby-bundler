@@ -2,8 +2,10 @@ require_relative "check"
 require "open3"
 require "rbconfig"
 
-JSON_VERSION = ENV.fetch("JSON_VERSION", "2.18.0")
-CRUBY_PRELUDE = "gem \"json\", \"#{JSON_VERSION}\""
+DEFAULT_VERSION = "3.3.2"
+JSON_VERSION = ENV.fetch("JSON_VERSION", DEFAULT_VERSION)
+JSON_2 = JSON_VERSION.start_with?("2.")
+CRUBY_PRELUDE = JSON_VERSION == DEFAULT_VERSION ? "" : "gem \"json\", \"#{JSON_VERSION}\""
 PICORUBY_PRELUDE = <<~'RUBY'
   load ENV["PICO_SETUP"]
 RUBY
@@ -49,7 +51,7 @@ EXPECTED = [
   'require json/common: true',
   'require json/common again: false',
   'require json/version: false',
-  'JSON::VERSION: "2.18.0"',
+  "JSON::VERSION: #{JSON_VERSION.inspect}",
   'JSON.parser: nil',
   'JSON.generator: nil',
   'JSON.state: nil',
@@ -57,7 +59,7 @@ EXPECTED = [
   'JSON::State: NameError: uninitialized constant JSON::State',
   'JSON.parse: NameError: uninitialized constant JSON::Parser',
   'JSON.generate: NameError: uninitialized constant JSON::State',
-  'JSON.create_id: "json_class"',
+  JSON_2 ? 'JSON.create_id: "json_class"' : "JSON.create_id: NoMethodError: undefined method 'create_id' for module JSON",
   'JSON::ParserError: [JSON::JSONError, JSON::ParserError, JSON::JSONError]',
   'JSON::Fragment: "[1]"',
   'JSON::Coder: "JSON::Coder"',
@@ -90,11 +92,7 @@ lines = out.lines.map(&:chomp)
 check("Kernel#require json/common alone runs the script to the end", true) { status.success? }
 EXPECTED.each_with_index do |expected, i|
   label = "Kernel#require json/common alone prints #{expected[/\A[^:]+/]}"
-  if JSON_VERSION == "2.18.0"
-    check(label, expected) { lines[i] }
-  else
-    observe(label) { lines[i] }
-  end
+  check(label, expected) { lines[i] }
 end
 check("Kernel#require json/common alone prints nothing else", EXPECTED.size) { lines.size }
 

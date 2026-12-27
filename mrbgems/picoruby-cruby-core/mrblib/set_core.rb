@@ -53,9 +53,9 @@ class Set
 
   def to_a = @hash.keys
 
-  def to_set(klass = Set, *args, &block)
-    return self if instance_of?(Set) && klass == Set && block.nil? && args.empty?
-    klass.new(self, *args, &block)
+  def to_set(&block)
+    return self if instance_of?(Set) && block.nil?
+    Set.new(self, &block)
   end
 
   def flatten = self.class.new.__send__(:__flatten_merge, self, [])
@@ -339,13 +339,5 @@ class Set
 end
 
 module Enumerable
-  def to_set(*args, &block)
-    klass = if args.empty?
-      Set
-    else
-      warn "passing arguments to Enumerable#to_set is deprecated"
-      args.shift
-    end
-    klass.new(self, *args, &block)
-  end
+  def to_set(&block) = Set.new(self, &block)
 end

@@ -14,8 +14,8 @@ CORE_GAPS_CORRECTIONS = {
     '  if (obj->tt != MRB_TT_PROC) obj->flags &= ~MRB_FL_HAS_GIV;' => "  if (obj->tt != MRB_TT_PROC) obj->flags &= ~MRB_FL_HAS_GIV;\n  else if (--procs_with_ivars == 0) mrb->gc.giv_proc = FALSE;"
   },
   array: {
-    '"comparison of %T with %T failed", a, b);' => '"comparison of %T with %v failed", a, core_gaps_shown(mrb, b));',
-    'mrb_raise(mrb, E_ARGUMENT_ERROR, "comparison failed");' => 'mrb_raisef(mrb, E_ARGUMENT_ERROR, "comparison of %T with %v failed", a_val, core_gaps_shown(mrb, b_val));'
+    '"comparison of %T with %T failed", a, b);' => '"comparison of %T with %v failed: comparator returned nil", a, core_gaps_shown(mrb, b));',
+    'mrb_raise(mrb, E_ARGUMENT_ERROR, "comparison failed");' => 'mrb_raisef(mrb, E_ARGUMENT_ERROR, "comparison of %T with %v failed: comparator returned nil", a_val, core_gaps_shown(mrb, b_val));'
   },
   eval: {
     'const char *expr, mrb_int exprlen, const char *file)' => 'const char *expr, mrb_int exprlen, const char *file, mrb_int line)',
@@ -27,6 +27,7 @@ CORE_GAPS_CORRECTIONS = {
     "    mrb_value str;\n\n    if (file) {\n      str = mrb_format(mrb, \"file %s line %d: %s\",\n                       file,\n                       p->error_buffer[0].lineno,\n                       p->error_buffer[0].message);\n    }\n    else {\n      str = mrb_format(mrb, \"line %d: %s\",\n                       p->error_buffer[0].lineno,\n                       p->error_buffer[0].message);\n    }\n" => "    mrb_value str;\n\n    str = mrb_format(mrb, \"%s:%d: %s\", file ? file : \"(eval)\", (int)p->error_buffer[0].lineno + line, p->error_buffer[0].message);\n"
   },
   numeric: {
+    '"comparison of %t with %t failed", v1, v2);' => '"comparison of %T with %v failed: coercion was not possible", v1, core_gaps_shown(mrb, v2));',
     "static mrb_noreturn void\nmrb_int_noconv(" => "#define mrb_as_float(mrb, value) core_gaps_operand(mrb, value, *__func__ == 'f' ? \"Float\" : \"Integer\")\n\nstatic mrb_noreturn void\nmrb_int_noconv(",
     '"can\'t convert %Y into Integer", y);' => '"%v can\'t be coerced into Integer", core_gaps_shown(mrb, y));',
     'pow(mrb_as_float(mrb, x), mrb_as_float(mrb, y))' => 'pow(mrb_as_float(mrb, x), core_gaps_operand(mrb, y, mrb_float_p(x) ? "Float" : "Integer"))',
@@ -36,7 +37,7 @@ CORE_GAPS_CORRECTIONS = {
     "    return mrb_str_equal(mrb, obj1, obj2);\n  }\n  struct RClass *c" => "    return core_gaps_str_equal_p(mrb, obj1, obj2);\n  }\n  struct RClass *c"
   },
   error: {
-    '  mrb_value exc = error_va(mrb, c, fmt, ap);' => '  mrb_value exc = error_va(mrb, c, core_gaps_wording(fmt, ap), ap);',
+    '  mrb_value exc = error_va(mrb, c, fmt, ap);' => '  mrb_value exc = error_va(mrb, c, core_gaps_wording(fmt), ap);',
     '"can\'t modify frozen %T", v));' => 'mrb_string_p(v) || mrb_array_p(v) || mrb_hash_p(v) || mrb_type(v) == MRB_TT_CLASS || mrb_type(v) == MRB_TT_MODULE ? "can\'t modify frozen %T: %!v" : "can\'t modify frozen %T", v, v));'
   },
   string: {

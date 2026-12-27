@@ -603,4 +603,12 @@ check("Process.spawn_option_unsetenv_others", "A=1\n") do
   reader.read.lines.grep(/\A(A|HOME|PATH)=/).join
 end
 
+check("Process.argv0", [true, true, true]) do
+  before = Process.argv0
+  program, $0 = $0, "renamed"
+  [before == program, before.frozen?, Process.argv0 == program]
+ensure
+  $0 = program
+end
+
 check_finish

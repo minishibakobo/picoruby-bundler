@@ -12,12 +12,14 @@ PICORUBY = ENV.fetch("PICORUBY", "picoruby")
 ENV["CRUBY"] = RbConfig.ruby
 TIMEOUT = (ENV["RUN_TIMEOUT"] || "120").to_i
 NOFILE = [256, Process.getrlimit(:NOFILE)[1]]
-NAMES = %w[marshal thread_inside_c bundler_needs time_native collections transcode frozen_literal signal racc core_gaps bcrypt fiddle ffi random method_owner syntax_error numeric require_relative nio4r kernel copy module conversion yaml encoding concurrent_engine nokogiri process_system cooperative_io stringio strscan openssl_classes zlib_inflate openssl_ssl mbedtls_binary date syslog time time_kernel exceptions io_file_constants io_wait io_nonblock ruby_constants raise objspace object_space env enumerable errno file_stat io file_ops enumerator messages backtrace exit string_compare ractor sqlite3 json json_common json_add time_core unicode_normalize regexp libll liboga liboga_parse liboga_query liboga_ast prism ripper global_alias herb msgpack ox redcarpet redcloth set skiptrace]
+NAMES = %w[marshal thread_inside_c bundler_needs time_native collections transcode frozen_literal signal racc core_gaps bcrypt fiddle ffi random method_owner syntax_error numeric require_relative nio4r kernel copy module conversion yaml encoding concurrent_engine nokogiri process_system cooperative_io stringio strscan openssl_classes zlib_inflate openssl_ssl mbedtls_binary date syslog time time_kernel exceptions io_file_constants io_wait io_nonblock ruby_constants raise objspace object_space env enumerable errno file_stat io file_ops enumerator messages backtrace exit string_compare ractor sqlite3 json json_common json_2 json_common_2 json_add time_core unicode_normalize regexp libll liboga liboga_parse liboga_query liboga_ast prism ripper global_alias herb msgpack ox redcarpet redcloth set skiptrace]
 
 REQUIRED_CONSTANTS = {
   "fiddle" => ["FiddleNative", "needs a PicoRuby built with examples/build_config/host-bundler.rb and libffi, which defines FiddleNative"],
   "ffi" => ["FFINative", "needs a PicoRuby built with examples/build_config/host-bundler.rb and libffi, which defines FFINative"]
 }
+
+def locked_version(lockfile, name) = File.read(lockfile)[/^    #{name} \((\S+)\)$/, 1]
 
 SETUP_DIR = File.join(ROOT, "test/generated/core")
 Dir.mkdir(File.join(ROOT, "tmp")) unless Dir.exist?(File.join(ROOT, "tmp"))
@@ -31,19 +33,14 @@ ENV.delete("BUNDLE_GEMFILE")
 require_relative "../../lib/bundler/picoruby"
 Bundler::Picoruby.write(SETUP_DIR, GEMFILE, definition.dependencies, specs)
 
-JSON_VERSION = ENV["JSON_VERSION"]
-JSON_MINOR = JSON_VERSION&.split(".")&.first(2)&.join(".")
-if JSON_VERSION
-  json_lib = File.join(RbConfig::CONFIG["rubylibprefix"], "gems", RbConfig::CONFIG["ruby_version"], "gems", "json-#{JSON_VERSION}", "lib")
-  if File.directory?(json_lib)
-    literals = Bundler::Picoruby.bundle_literals(SETUP_DIR, GEMFILE)
-    File.write(File.join(Bundler::Picoruby.bundle_dir(SETUP_DIR, GEMFILE), "bundle.literals"), Bundler::Picoruby.literals(literals.merge("load_path" => [json_lib, *literals["load_path"]])))
-  end
-end
+JSON_2_VERSION = ENV["JSON_2_VERSION"] || locked_version(File.join(DIR, "json_2/Gemfile.lock"), "json")
+JSON_2_TESTS = { "json_2" => "json", "json_common_2" => "json_common", "json_add" => "json_add" }
 
-def versioned_path(name, kind)
-  versioned = File.join(DIR, "#{name}_#{JSON_MINOR}_#{kind}.txt")
-  JSON_MINOR && File.exist?(versioned) ? versioned : File.join(DIR, "#{name}_#{kind}.txt")
+def environment_of(name)
+  return {} unless JSON_2_TESTS.key?(name)
+  lib = File.join(RbConfig::CONFIG["rubylibprefix"], "gems", RbConfig::CONFIG["ruby_version"], "gems", "json-#{JSON_2_VERSION}", "lib")
+  File.directory?(lib) or abort("run.rb: json #{JSON_2_VERSION} is not installed (BUNDLE_GEMFILE=test/core/json_2/Gemfile bundle install)")
+  { "JSON_VERSION" => JSON_2_VERSION, "JSON_LIB" => lib }
 end
 
 def run_interpreter(env, *argv)
@@ -99,12 +96,8 @@ failed = false
 summary = []
 
 names.each do |name|
-  if name == "json_add" && JSON_VERSION && JSON_VERSION.to_i >= 3
-    puts "== #{name}: not run, json #{JSON_VERSION} has no json/add"
-    summary << "N/A #{name}"
-    next
-  end
-  test = File.join(DIR, "#{name}_test.rb")
+  test = File.join(DIR, "#{JSON_2_TESTS.fetch(name, name)}_test.rb")
+  environment = environment_of(name)
   puts "=" * 72
   puts "== #{name}"
   puts "=" * 72
@@ -116,8 +109,8 @@ names.each do |name|
     next
   end
 
-  c_out, c_err, c_status = run_interpreter({}, RbConfig.ruby, test)
-  p_out, p_err, p_status = run_interpreter({"PICO_LOAD_PATH" => $LOAD_PATH.join(":"), "PICO_SETUP" => File.join(DIR, "setup.rb"), "PICORUBY_HEAP_SIZE" => ENV.fetch("PICORUBY_HEAP_SIZE", Bundler::Picoruby::DEFAULT_HEAP_SIZE)}, PICORUBY, test)
+  c_out, c_err, c_status = run_interpreter(environment, RbConfig.ruby, test)
+  p_out, p_err, p_status = run_interpreter({**environment, "PICO_LOAD_PATH" => $LOAD_PATH.join(":"), "PICO_SETUP" => File.join(DIR, "setup.rb"), "PICORUBY_HEAP_SIZE" => ENV.fetch("PICORUBY_HEAP_SIZE", Bundler::Picoruby::DEFAULT_HEAP_SIZE)}, PICORUBY, test)
 
   puts "-- CRuby stdout"
   puts c_out
@@ -142,8 +135,8 @@ names.each do |name|
     puts diffs
   end
 
-  methods = read_tokens(versioned_path(name, "methods"))
-  unsupported = read_unsupported(versioned_path(name, "unsupported"))
+  methods = read_tokens(File.join(DIR, "#{name}_methods.txt"))
+  unsupported = read_unsupported(File.join(DIR, "#{name}_unsupported.txt"))
   covered = c_out.lines.grep(/\Aok /).map { |l| l.split(" ")[1] }.uniq
   stray = unsupported.keys - methods
   problems << "unsupported entries not in the method list: #{stray.join(' ')}" unless stray.empty?

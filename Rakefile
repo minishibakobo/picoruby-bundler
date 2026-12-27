@@ -47,6 +47,7 @@ task test: ["test:core", "test:stdlib", "test:frameworks", "test:sinatra", "test
 namespace :test do
   task core: :picoruby_binary do
     install_bundle("test/core/Gemfile")
+    install_bundle("test/core/json_2/Gemfile")
     ruby File.join(__dir__, "test/core/run.rb")
   end
 

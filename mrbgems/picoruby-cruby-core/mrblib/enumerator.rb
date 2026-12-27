@@ -54,7 +54,7 @@ class EnumeratorSize
   def interval(limit, step)
     unless limit.is_a?(Numeric)
       detail = limit.nil? || limit == true || limit == false || limit.is_a?(Symbol) ? limit.inspect : limit.class
-      raise ArgumentError, "comparison of #{@receiver.class} with #{detail} failed"
+      raise ArgumentError, "comparison of #{@receiver.class} with #{detail} failed: coercion was not possible"
     end
     return Float::INFINITY if step == 0
     return float_interval(@receiver.to_f, limit.to_f, step.to_f) if [@receiver, limit, step].any?(Float)

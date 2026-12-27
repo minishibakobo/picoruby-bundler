@@ -1,6 +1,5 @@
 Gem::Specification#<=>
 Gem::Specification#==
-Gem::Specification#_deprecated_datadir
 Gem::Specification#_dump
 Gem::Specification#abbreviate
 Gem::Specification#activate
@@ -37,7 +36,8 @@ Gem::Specification#cert_chain=
 Gem::Specification#conflicts
 Gem::Specification#conflicts_when_loaded_with?
 Gem::Specification#contains_requirable_file?
-Gem::Specification#datadir
+Gem::Specification#content_address
+Gem::Specification#content_address=
 Gem::Specification#date
 Gem::Specification#date=
 Gem::Specification#default_gem?
@@ -136,6 +136,7 @@ Gem::Specification#requirements
 Gem::Specification#requirements=
 Gem::Specification#reset_nil_attributes_to_default
 Gem::Specification#ri_dir
+Gem::Specification#ruby_abi
 Gem::Specification#rubygems_version
 Gem::Specification#rubygems_version=
 Gem::Specification#runtime_dependencies

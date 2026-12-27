@@ -44,8 +44,11 @@ module Bundler
         FileUtils.rm_rf(defaults)
         Dir.glob(File.join(Gem.default_dir, "specifications", "default", "*.gemspec")).each do |specification|
           copy(specification, File.join(defaults, File.basename(specification)))
-          name = File.basename(specification, ".gemspec")
-          Dir.glob("#{name}/**/*", base: File.join(Gem.default_dir, "gems")).each { copy(File.join(Gem.default_dir, "gems", it), File.join(gems, "gems", it)) if File.file?(File.join(Gem.default_dir, "gems", it)) }
+          default = Gem::Specification.load(specification)
+          default.executables.each do |name|
+            path = File.join("gems", default.full_name, default.bindir, name)
+            copy(File.join(Gem.default_dir, path), File.join(gems, path)) if File.file?(File.join(Gem.default_dir, path))
+          end
         end
       end
 

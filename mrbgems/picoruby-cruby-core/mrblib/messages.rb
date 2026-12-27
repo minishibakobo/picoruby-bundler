@@ -18,7 +18,7 @@ module CRubyCoreMessages
 
   def self.not_comparable(object, other)
     shown = other.nil? || Integer === other || Float === other || Symbol === other || true.equal?(other) || false.equal?(other) ? other.inspect : other.class
-    raise ArgumentError, "comparison of #{object.class} with #{shown} failed"
+    raise ArgumentError, "comparison of #{object.class} with #{shown} failed: comparator returned nil"
   end
 
   def self.defined_for?(object, name)

@@ -1,3 +1,4 @@
+AbstractMethodError
 ArgumentError
 ClosedQueueError
 EOFError

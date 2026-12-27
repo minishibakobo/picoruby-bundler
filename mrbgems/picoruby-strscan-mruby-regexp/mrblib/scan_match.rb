@@ -30,8 +30,6 @@ class StringScanner
   end
 end
 
-ScanError = StringScanner::Error
-
 class Regexp
   def __smatch(string, position, anchored, fixed)
     regexp = anchored ? StringScanner.anchored(self, fixed) : self

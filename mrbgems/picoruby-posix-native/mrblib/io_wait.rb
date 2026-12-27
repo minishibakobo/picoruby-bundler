@@ -90,17 +90,7 @@ class IO
       elsif value.is_a?(Float) || value.respond_to?(:to_int)
         value.to_int
       else
-        name = if value.nil?
-          nil
-        elsif true.equal?(value)
-          "true"
-        elsif false.equal?(value)
-          "false"
-        else
-          value.class
-        end
-        raise TypeError, "no implicit conversion from nil to integer" if name.nil?
-        raise TypeError, "no implicit conversion of #{name} into Integer"
+        raise TypeError, "no implicit conversion of #{CRubyCoreConvert.type_name(value)} into Integer"
       end
     raise RangeError, "integer #{events} too big to convert to 'int'" if events > 2147483647
     raise RangeError, "integer #{events} too small to convert to 'int'" if events < -2147483648
@@ -121,7 +111,7 @@ class IO
         whole, fraction = timeout.divmod(1)
         whole + fraction.to_f
       else
-        raise TypeError, "can't convert #{timeout.class} into time interval"
+        raise TypeError, "can't convert #{CRubyCoreConvert.type_name(timeout)} into time interval"
       end
     raise ArgumentError, "time interval must not be negative" if seconds < 0
     if seconds.is_a?(Float) && seconds >= 9223372036854775808.0

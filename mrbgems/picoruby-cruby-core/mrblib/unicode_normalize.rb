@@ -10,6 +10,12 @@ end
 module CRubyCoreUnicodeNormalize
   FORMS = [:nfc, :nfd, :nfkc, :nfkd].freeze
 
+  module ProcessLocal
+    @values = {}
+
+    def self.store_if_absent(key) = @values.fetch(key) { @values[key] = yield(nil) }
+  end
+
   def self.tables_path = $LOAD_PATH.map { File.join(it, "unicode_normalize/tables.rb") }.find { File.file?(it) }
 
   def self.load_tables(path)
@@ -37,6 +43,10 @@ module CRubyCoreUnicodeNormalize
     unless @required
       path = tables_path
       load_tables(path) if path
+      unless defined?(::Ractor)
+        UnicodeNormalize.const_set(:Ractor, ProcessLocal)
+        UnicodeNormalize.private_constant(:Ractor)
+      end
       require "unicode_normalize/normalize"
       @required = true
     end

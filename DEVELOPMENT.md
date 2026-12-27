@@ -161,7 +161,7 @@ With `PICORUBY` unset, each task first runs `rake picoruby`, which builds PicoRu
 | `rake test:prefix` | Runs `bundle picoruby install` into a temporary directory and `ruby`, `gem` and `bundle` of it, with a `PATH` whose CRuby fails when it is started. It needs the network |
 | `rake test:sinatra` | Starts the Sinatra app in `test/sinatra` on CRuby and on PicoRuby, runs `sinatra_probe.rb` against each, and checks that the two outputs match after the normalization described under "Sinatra" |
 
-Each task runs `bundle install` on its `Gemfile` first. Before running `test/core/run.rb`, `test/stdlib/run.rb`, `test/frameworks/run.rb` or `test/sinatra/run.rb` directly, run `BUNDLE_GEMFILE=<Gemfile> bundle install` with `test/core/Gemfile`, `test/stdlib/bundler_require_fixtures/Gemfile`, `test/frameworks/Gemfile` or `test/sinatra/Gemfile`. Each test in `test/stdlib` is stopped after `RUN_TIMEOUT` seconds (default 120). To run some of them, list their names.
+Each task runs `bundle install` on its `Gemfile` first. Before running `test/core/run.rb`, `test/stdlib/run.rb`, `test/frameworks/run.rb` or `test/sinatra/run.rb` directly, run `BUNDLE_GEMFILE=<Gemfile> bundle install` with `test/core/Gemfile`, `test/core/json_2/Gemfile`, `test/stdlib/bundler_require_fixtures/Gemfile`, `test/frameworks/Gemfile` or `test/sinatra/Gemfile`. Each test in `test/stdlib` is stopped after `RUN_TIMEOUT` seconds (default 120). To run some of them, list their names.
 
 ```
 ruby test/core/run.rb <name> [<name>...]
@@ -187,7 +187,7 @@ The tests expect UTF-8, so `run.rb` starts both in `C.UTF-8` when the locale is 
 
 `json_common` runs its script in a child interpreter (`RbConfig.ruby` on CRuby, `PICORUBY` on PicoRuby), so that `json/common` is the first json file the process requires. `sqlite3` runs the sqlite3 gem 2.11.0 on both.
 
-`JSON_VERSION=3.3.2 PICORUBY=<binary> ruby test/core/run.rb json json_common` runs those tests against json 3.3.2 (`gem install json -v 3.3.2`). On CRuby the tests call `gem "json", <version>`; for PicoRuby `run.rb` puts the gem's `lib` on the load path in the generated `bundle.literals`. Without `JSON_VERSION` the tests run the default gem, 2.18.0. The method lists are `json_methods.txt` for 2.18.0 and `json_3.3_methods.txt`, written by `dump_methods.rb`; `json_add` does not run for json 3, which has no `json/add`.
+`json` and `json_common` run against json 3.3.2, the default gem of CRuby 4.1.0. `json_2`, `json_common_2` and `json_add` run the same files, and `json_add_test.rb`, against the json 2 of `test/core/json_2/Gemfile`, since json 3 has no `json/add` and many apps still lock json 2. On CRuby these call `gem "json", <version>`; on PicoRuby `setup.rb` puts the gem's `lib` in front of the load path. `JSON_2_VERSION=2.21.2 PICORUBY=<binary> ruby test/core/run.rb json_2 json_common_2 json_add` runs them against another installed version. The method lists are `json_methods.txt` for json 3 and `json_2_methods.txt` for json 2, written by `dump_methods.rb`.
 
 `fiddle` and `ffi` run only on a PicoRuby that defines `FiddleNative` and `FFINative`, which need libffi. On any other, `run.rb` prints `SKIP <name>: <reason>` in place of `PASS` or `FAIL`, and the task still exits 0. `REQUIRED_CONSTANTS` in `run.rb` names the constant and the reason.
 

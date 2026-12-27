@@ -19,7 +19,9 @@ class DeprecatedSample
 end
 
 {
+  "Gem::AtomicFileWriter" => Class,
   "Gem::BUNDLED_GEMS" => Module,
+  "Gem::ContentAddress" => Module,
   "Gem::BasicSpecification" => Class,
   "Gem::CIDetector" => Module,
   "Gem::CommandLineError" => Class,
@@ -41,11 +43,9 @@ end
   "Gem::GEM_DEP_FILES" => Array,
   "Gem::GemNotFoundException" => Class,
   "Gem::GemNotInHomeException" => Class,
-  "Gem::ImpossibleDependenciesError" => Class,
   "Gem::InstallError" => Class,
   "Gem::Installer" => Class,
   "Gem::InvalidSpecificationException" => Class,
-  "Gem::List" => Class,
   "Gem::LoadError" => Class,
   "Gem::Licenses" => Class,
   "Gem::MARSHAL_SPEC_DIR" => String,

@@ -32,5 +32,7 @@ module Kernel
 end
 
 module Process
+  def self.argv0 = @argv0 ||= $0.dup.freeze
+
   %i[exit exit! abort].each { |name| define_singleton_method(name) { |*args| Kernel.__send__(name, *args) } }
 end

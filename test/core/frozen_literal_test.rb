@@ -26,4 +26,8 @@ check_raises("Array#<< on a frozen Array", FrozenError, "can't modify frozen Arr
 check_raises("Hash#[]= on a frozen Hash", FrozenError, "can't modify frozen Hash: {a: 1}") { {a: 1}.freeze[:b] = 2 }
 check("a frozen literal among many", [5000, true]) { texts = (1..5000).map { |index| eval("# frozen_string_literal: true\n'text #{index}'") }; GC.start; [texts.each_with_index.count { |text, index| text == "text #{index + 1}" }, literal == "literal"] }
 
+check("Symbol#to_s returns a frozen String", [true, true, "a b", "é"]) { [:a.to_s.frozen?, :"a b".id2name.frozen?, :"a b".to_s, :é.to_s] }
+check_raises("Symbol#to_s cannot be appended to", FrozenError, "can't modify frozen String: \"a\"") { :a.to_s << "b" }
+check("Symbol in a String with interpolation", ["ab", false]) { text = "#{:a}"; [text << "b", text.frozen?] }
+
 check_finish

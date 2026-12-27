@@ -47,7 +47,7 @@ void core_gaps_match_scope_init(mrb_state *mrb);
 void core_gaps_global_alias_init(mrb_state *mrb);
 void core_gaps_messages_init(mrb_state *mrb);
 
-const char *core_gaps_wording(const char *format, va_list arguments);
+const char *core_gaps_wording(const char *format);
 mrb_value core_gaps_shown(mrb_state *mrb, mrb_value object);
 mrb_value core_gaps_described(mrb_state *mrb, mrb_value object);
 mrb_float core_gaps_operand(mrb_state *mrb, mrb_value operand, const char *receiver);

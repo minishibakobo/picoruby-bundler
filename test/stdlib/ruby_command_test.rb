@@ -1,5 +1,6 @@
 require_relative "check"
 require "rbconfig"
+require "tmpdir"
 
 FIXTURES = File.join(__dir__, "ruby_command_fixtures")
 SHOW = File.join(FIXTURES, "show.rb")
@@ -29,6 +30,12 @@ check("RbConfig.ruby runs the script as the main program", '[1, 2, "frames.rb", 
   Dir.chdir(FIXTURES) { child("frames.rb") }
 end
 check("RbConfig.ruby with -e sets $0", '"-e"') { child("-e", "print $0.inspect") }
+check("RbConfig.ruby sets Process.argv0 before -r", ["[\"-e\", \"-e\"]", "[\"show.rb\", true]"]) do
+  Dir.mktmpdir do |dir|
+    File.write(File.join(dir, "argv0.rb"), "print [File.basename(Process.argv0), $0 == Process.argv0 || $0].inspect; exit")
+    [child("-e", "$0 = %q(x); print [Process.argv0, Process.argv0].inspect"), child("-r", File.join(dir, "argv0.rb"), SHOW)]
+  end
+end
 check("RbConfig.ruby with -e and arguments", '["a"]') { child("-e", "print ARGV.inspect", "a") }
 check("RbConfig.ruby with -e and arguments after --", '["-x"]') { child("-e", "print ARGV.inspect", "--", "-x") }
 check("RbConfig.ruby passes no option through the environment", "[]") do

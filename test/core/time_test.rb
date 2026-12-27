@@ -16,6 +16,7 @@ check("Time.parse parses a date string", t.to_i) { Time.parse("2026-12-06 11:22:
 check("Time#rfc822 formats an RFC 2822 date", "Sun, 06 Dec 2026 11:22:33 -0000") { t.rfc822 }
 check("Time.rfc822 parses an RFC 2822 date", t.to_i) { Time.rfc822("Sun, 06 Dec 2026 11:22:33 +0000").to_i }
 check("Time.xmlschema parses an XML Schema date", t.to_i) { Time.xmlschema("2026-12-06T11:22:33Z").to_i }
+check("Time.rfc3339 parses an RFC 3339 date", [t.to_i, ArgumentError]) { [Time.rfc3339("2026-12-06T11:22:33Z").to_i, (Time.rfc3339("2026-12-06") rescue $!.class)] }
 check("Time.strptime parses with a format", t.to_i) { Time.strptime("2026-12-06 20:22:33 +0900", "%Y-%m-%d %H:%M:%S %z").to_i }
 check_raises("Time.strptime raises on a string the format does not match", ArgumentError, "invalid date or strptime format - 'nope' '%Y'") { Time.strptime("nope", "%Y") }
 check("Time.zone_offset reads zone names and offsets", [-18000, 19800, 0, nil]) { %w[EST +0530 UTC XYZ].map { |zone| Time.zone_offset(zone) } }

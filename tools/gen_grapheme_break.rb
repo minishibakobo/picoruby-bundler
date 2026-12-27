@@ -33,17 +33,18 @@ def body(codes) = ranges(codes).map { |first, last| first == last ? escape(first
 def klass(codes) = "[#{body(codes)}]"
 
 sets = PROPERTIES.to_h { |name, property| [name, members(property)] }
-joiner = klass(sets[:conjunct_extend] | sets[:linker])
+conjunct_tail = "#{klass(sets[:conjunct_extend])}*#{klass(sets[:consonant])}"
 not_control = "[^#{body(sets[:control])}\\r\\n]"
 zwj = "\\u200D"
 
 hangul = "(?:#{klass(sets[:l])}*(?:#{klass(sets[:v])}+|#{klass(sets[:lv])}#{klass(sets[:v])}*|#{klass(sets[:lvt])})#{klass(sets[:t])}*|#{klass(sets[:l])}+|#{klass(sets[:t])}+)"
 regional = "#{klass(sets[:regional_indicator])}#{klass(sets[:regional_indicator])}"
 pictographic = "#{klass(sets[:extended_pictographic])}(?:#{klass(sets[:extend])}*#{zwj}#{klass(sets[:extended_pictographic])})*"
-conjunct = "#{klass(sets[:consonant])}(?:#{joiner}*#{klass(sets[:linker])}#{joiner}*#{klass(sets[:consonant])})+"
+conjunct = "#{klass(sets[:linker])}#{conjunct_tail}"
+conjunct_extension = "#{klass(sets[:linker] & sets[:extend])}#{conjunct_tail}"
 core = "(?:#{hangul}|#{regional}|#{pictographic}|#{conjunct}|#{not_control})"
 post_plain = "[#{body(sets[:extend] | sets[:spacing_mark] | [0x200D])}]"
-cluster = "(?-i:(?>\\r\\n|[#{body(sets[:control])}\\r\\n]|#{klass(sets[:prepend])}*#{core}#{post_plain}*|(?m:.)))"
+cluster = "(?-i:(?>\\r\\n|[#{body(sets[:control])}\\r\\n]|#{klass(sets[:prepend])}*#{core}(?:#{conjunct_extension}|#{post_plain})*|(?m:.)))"
 
 File.write(OUTPUT, "module CRubyCoreGraphemeBreak\n  SOURCE = #{cluster.inspect}.freeze\nend\n")
 puts "wrote #{OUTPUT} (#{cluster.size} characters)"

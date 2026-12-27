@@ -32,7 +32,7 @@ class Time
 
     def __exact(value)
       return value if Integer === value || Float === value || Rational === value
-      raise TypeError, "can't convert #{value.class} into an exact number" if value.nil? || String === value || !value.respond_to?(:to_r) && !(Numeric === value) || !value.respond_to?(:to_int) && !(Numeric === value) && !(Time === value)
+      raise TypeError, "can't convert #{CRubyCoreConvert.type_name(value)} into an exact number" if value.nil? || String === value || !value.respond_to?(:to_r) && !(Numeric === value) || !value.respond_to?(:to_int) && !(Numeric === value) && !(Time === value)
       return value.to_r unless Numeric === value && value.method(:to_r).owner == Numeric
       value.to_int
     end
@@ -190,7 +190,7 @@ class Time
     offset = Time.__send__(:__offset, zone)
     return __set(seconds - (offset == true ? 0 : offset), below, offset) if offset
     zone = Time.__send__(:__zone_object, zone)
-    raise TypeError, "can't convert #{zone.class} into an exact number" unless zone.respond_to?(:local_to_utc)
+    raise TypeError, "can't convert #{CRubyCoreConvert.type_name(zone)} into an exact number" unless zone.respond_to?(:local_to_utc)
     utc = zone.local_to_utc(Time.at(seconds + below).utc)
     __set(utc.to_i, below, seconds - utc.to_i)
     __keep_zone(zone)
@@ -217,7 +217,7 @@ class Time
     offset = Time.__send__(:__offset, zone)
     return __set_offset(offset) if offset
     zone = Time.__send__(:__zone_object, zone)
-    raise TypeError, "can't convert #{zone.class} into an exact number" unless zone.respond_to?(:utc_to_local)
+    raise TypeError, "can't convert #{CRubyCoreConvert.type_name(zone)} into an exact number" unless zone.respond_to?(:utc_to_local)
     __set_offset(__offset_in(zone))
     __keep_zone(zone)
     self

@@ -30,6 +30,8 @@ static const char *const wordings[][2] = {
   {"%Y cannot be converted to String", "no implicit conversion of %Y into String"},
   {"%Y cannot be converted to Array", "no implicit conversion of %Y into Array"},
   {"%Y cannot be converted to Hash", "no implicit conversion of %Y into Hash"},
+  {"%Y cannot be converted to Float", "can't convert %Y into Float"},
+  {"comparison of %T with %T failed", "comparison of %T with %T failed: comparator returned nil"},
   {"invalid string for number(%!l)", "invalid value for Integer(): %!l"},
   {"invalid string for float(%!s)", "invalid value for Float(): %!s"},
   {"illegal radix %i", "invalid radix %i"},
@@ -38,16 +40,10 @@ static const char *const wordings[][2] = {
 };
 
 const char *
-core_gaps_wording(const char *format, va_list arguments)
+core_gaps_wording(const char *format)
 {
   for (size_t i = 0; i < sizeof(wordings) / sizeof(*wordings); i++) {
-    if (strcmp(format, wordings[i][0]) != 0) continue;
-    if (i > 0) return wordings[i][1];
-    va_list first;
-    va_copy(first, arguments);
-    mrb_value object = va_arg(first, mrb_value);
-    va_end(first);
-    return mrb_nil_p(object) ? "no implicit conversion from nil to integer" : wordings[i][1];
+    if (strcmp(format, wordings[i][0]) == 0) return wordings[i][1];
   }
   return format;
 }

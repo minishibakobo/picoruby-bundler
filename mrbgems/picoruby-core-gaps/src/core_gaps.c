@@ -219,7 +219,7 @@ core_gaps_convert_argument(mrb_state *mrb, const mrb_value *argv, mrb_int at, en
     mrb_value converted = mrb_funcall_argv(mrb, object, method, 0, NULL);
     if (!core_gaps_argument_p(converted, type) || mrb_nil_p(converted)) {
       const char *name = type == MRB_TT_STRING ? "String" : type == MRB_TT_ARRAY ? "Array" : type == MRB_TT_HASH ? "Hash" : "Integer";
-      mrb_raisef(mrb, E_TYPE_ERROR, "can't convert %T to %s (%T#%n gives %T)", object, name, object, method, converted);
+      mrb_raisef(mrb, E_TYPE_ERROR, "can't convert %T into %s (%T#%n gives %T)", object, name, object, method, converted);
     }
     mrb_gc_protect(mrb, converted);
     if (on_stack) argv = context->stbase + offset;

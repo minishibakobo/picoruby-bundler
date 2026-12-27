@@ -97,7 +97,7 @@ check("Gem::Specification.all is the list each yields", all_names) { Gem::Specif
 check("Gem::Specification.stubs is the list each yields", all_names) { Gem::Specification.stubs.map(&:full_name) }
 check("Gem::Specification._all is the list each yields", all_names) { Gem::Specification._all.map(&:full_name) }
 check("Gem::Specification.all_names", all_names) { Gem::Specification.all_names }
-check("Gem::Specification.dirs", Gem.path.map { |path| File.join(path, "specifications") }) { Gem::Specification.dirs }
+check("Gem::Specification.dirs", Gem.path.flat_map { |path| [File.join(path, "specifications"), File.join(path, "specifications", Gem.ruby_abi)] }) { Gem::Specification.dirs }
 check("Gem::Specification.stubs_for a gem in the bundle", ["brqplain-0.0.1"]) { Gem::Specification.stubs_for("brqplain").map(&:full_name) }
 check("Gem::Specification.stubs_for a gem outside the bundle", []) { Gem::Specification.stubs_for("multi_json") }
 check("Gem::Specification.find_all_by_name a gem in the bundle", ["brqplain-0.0.1"]) { Gem::Specification.find_all_by_name("brqplain").map(&:full_name) }
@@ -281,8 +281,8 @@ all_readers = {
   "cache_file" => File.join(home, "cache", "authored-1.2.3.gem"),
   "doc_dir" => File.join(home, "doc", "authored-1.2.3"),
   "ri_dir" => File.join(home, "ri", "authored-1.2.3"),
-  "datadir" => File.join(authored_dir, "data", "authored"),
-  "_deprecated_datadir" => File.join(authored_dir, "data", "authored"),
+  "content_address" => nil,
+  "ruby_abi" => nil,
   "full_name_with_location" => "authored-1.2.3 in #{home}",
   "lib_dirs_glob" => File.join(authored_dir, "lib"),
   "source_paths" => ["lib"],
@@ -315,7 +315,7 @@ all_readers = {
   "removed_method_calls" => [],
   "sort_obj" => ["authored", Gem::Version.new("1.2.3"), -1],
   "to_s" => "#<Gem::Specification name=authored version=1.2.3>",
-  "hash" => "authored".hash ^ Gem::Version.new("1.2.3").hash,
+  "hash" => ["authored", Gem::Version.new("1.2.3"), "ruby", nil].hash,
   "matches_for_glob_dummy" => nil
 }
 all_readers.delete("matches_for_glob_dummy")
@@ -532,7 +532,7 @@ check("Gem::Specification#conflicts_when_loaded_with?", [false, true]) do
   other.add_dependency "authored", "< 1"
   [authored.conflicts_when_loaded_with?([Gem::Specification.new("x", "1")]), authored.conflicts_when_loaded_with?([other])]
 end
-check("Gem::Specification#dependent_gems", [[], [["net-http-0.9.1", "uri (>= 0.11.1)", ["uri-1.1.1"]], ["open-uri-0.5.0", "uri (>= 0)", ["uri-1.1.1"]]], [["net-http-0.9.1", "uri (>= 0.11.1)", ["uri-1.1.1"]], ["open-uri-0.5.0", "uri (>= 0)", ["uri-1.1.1"]]]]) do
+check("Gem::Specification#dependent_gems", [[], *[[["net-http-0.11.1", "uri (>= 0.11.1)", ["uri-1.1.4"]], ["open-uri-0.5.0", "uri (>= 0)", ["uri-1.1.4"]]]] * 2]) do
   uri = Gem::Specification.find_by_name("uri")
   shape = lambda { |list| list.map { |spec, dep, sats| [spec.full_name, dep.to_s, sats.map(&:full_name)] } }
   [Gem::Specification.new("none", "1").dependent_gems, shape.call(uri.dependent_gems), shape.call(uri.dependent_gems(false))]
@@ -558,6 +558,22 @@ check("Gem::Specification#build_args", [[], ["--with-x=1", "--flag"]]) do
   s.loaded_from = File.join(home, "specifications", "buildinfo-1.0.gemspec")
   [authored.build_args, s.build_args]
 end
+addressed = lambda do |address = "78be552b"|
+  Gem::Specification.new("addressed", "1.0") do |s|
+    s.platform = "x86_64-linux"
+    s.required_ruby_version = "~> 4.1.0"
+    s.content_address = address
+  end
+end
+check("Gem::Specification#content_address= names the gem by its contents", ["78be552b", "4.1", "addressed-1.0-78be552b", "addressed-1.0-x86_64-linux"]) { [addressed.call.content_address, addressed.call.ruby_abi, addressed.call.full_name, addressed.call(nil).full_name] }
+check("Gem::Specification#== compares the content address", [true, false, false]) { [addressed.call == addressed.call, addressed.call == addressed.call(nil), addressed.call.eql?(addressed.call(nil))] }
+check("Gem::Specification#spec_dir of a content addressed spec", [File.join(Gem.dir, "specifications", "4.1"), ["/gems", "/gems/specifications/4.1"]]) do
+  s = addressed.call
+  s.loaded_from = "/gems/specifications/4.1/addressed-1.0-78be552b.gemspec"
+  [addressed.call.spec_dir, [s.base_dir, s.spec_dir]]
+end
+check("Gem::Specification#to_ruby of a content addressed spec", ["# stub: addressed 1.0 78be552b lib", "# stub-target: platform=x86_64-linux", "  s.content_address = \"78be552b\".freeze if s.respond_to? :content_address="]) { addressed.call.to_ruby.lines(chomp: true).grep(/stub|content_address/) }
+check("Gem::Specification#rdoc_options= takes a Hash apart", [["--title", "x", "--main"]]) { [Gem::Specification.new { |s| s.rdoc_options = [{ "--title" => "x" }, "--main"] }.rdoc_options] }
 check("Gem::Specification#to_ruby", File.read(File.join(home, "authored_to_ruby.txt"))) { build.call.to_ruby }
 check("Gem::Specification#to_ruby_for_cache", File.read(File.join(home, "authored_to_ruby_for_cache.txt"))) { build.call.to_ruby_for_cache }
 check("Gem::Specification#pretty_print", File.read(File.join(home, "authored_pretty_print.txt"))) { PP.pp(build.call, +"") }

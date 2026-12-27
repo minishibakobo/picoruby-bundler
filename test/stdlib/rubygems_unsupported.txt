@@ -2,7 +2,6 @@ Gem.activated_gem_paths: rubygems is not run on PicoRuby: Bundler resolved the g
 Gem.add_to_load_path: rubygems is not run on PicoRuby: Bundler resolved the gems in CRuby, so there is no installed-gem database, installer, source or command to back it
 Gem.binary_mode: rubygems is not run on PicoRuby: Bundler resolved the gems in CRuby, so there is no installed-gem database, installer, source or command to back it
 Gem.bindir: rubygems is not run on PicoRuby: Bundler resolved the gems in CRuby, so there is no installed-gem database, installer, source or command to back it
-Gem.cache_home: rubygems is not run on PicoRuby: Bundler resolved the gems in CRuby, so there is no installed-gem database, installer, source or command to back it
 Gem.clear_default_specs: rubygems is not run on PicoRuby: Bundler resolved the gems in CRuby, so there is no installed-gem database, installer, source or command to back it
 Gem.clear_paths: rubygems is not run on PicoRuby: Bundler resolved the gems in CRuby, so there is no installed-gem database, installer, source or command to back it
 Gem.config_file: rubygems is not run on PicoRuby: Bundler resolved the gems in CRuby, so there is no installed-gem database, installer, source or command to back it

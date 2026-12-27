@@ -76,6 +76,18 @@ check("Gem.rubygems_version", Gem::Version.new(Gem::VERSION)) { Gem.rubygems_ver
 check("Gem.try_activate", [true, true, false, false]) { [Gem.try_activate("bigdecimal"), Gem.try_activate("drb/drb"), Gem.try_activate("brqplain"), Gem.try_activate("nonexistent/thing")] }
 puts "ok Gem.try_activate of a default gem out of the bundle #{[Gem.loaded_specs.key?("net-http"), Gem.try_activate("net/http"), Gem.loaded_specs.key?("net-http"), Gem::Specification.find_inactive_by_path("net/http").nil?].inspect}"
 puts "Gem.ruby_version #{Gem.ruby_version}"
+check("Gem.ruby_abi", RbConfig::CONFIG.values_at("MAJOR", "MINOR").join(".")) { Gem.ruby_abi }
+check("Gem.cache_home", ENV["XDG_CACHE_HOME"] || File.join(Dir.home, ".cache")) { Gem.cache_home }
+check("Gem.global_gem_cache_path", File.join(Gem.cache_home, "gem", "gems")) { Gem.global_gem_cache_path }
+check("Gem.use_psych?", false) { Gem.use_psych? }
+check("Gem.bundler_activation_complete?", [false, true]) do
+  loaded = Gem.loaded_specs.dup
+  whole = Gem.bundler_activation_complete?
+  Gem.loaded_specs.keep_if { |name, _| name == "brqplain" }
+  [whole, Gem.bundler_activation_complete?]
+ensure
+  Gem.loaded_specs.replace(loaded)
+end
 check("Gem.ruby_version", [Gem::Version, true]) { [Gem.ruby_version.class, Gem.ruby_version.equal?(Gem.ruby_version)] }
 
 check_finish

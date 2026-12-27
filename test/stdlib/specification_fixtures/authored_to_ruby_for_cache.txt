@@ -27,6 +27,6 @@ Gem::Specification.new do |s|
 
   s.specification_version = 4
 
-  s.add_runtime_dependency(%q<runtime_dep>.freeze, ["~> 1.0".freeze])
-  s.add_development_dependency(%q<dev_dep>.freeze, [">= 2".freeze])
+  s.add_runtime_dependency("runtime_dep".freeze, ["~> 1.0".freeze])
+  s.add_development_dependency("dev_dep".freeze, [">= 2".freeze])
 end

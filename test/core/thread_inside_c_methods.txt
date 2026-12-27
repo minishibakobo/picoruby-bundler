@@ -6,3 +6,5 @@ Queue#pop
 SizedQueue#push
 Thread#join
 Thread#raise
+Thread#thread_variable_set
+Thread::Monitor

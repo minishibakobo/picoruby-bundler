@@ -1,6 +1,7 @@
 require_relative "check"
 
 GRID = <<END_GRID
+AbstractMethodError < ScriptError
 ArgumentError < StandardError
 ClosedQueueError < StopIteration
 EOFError < IOError

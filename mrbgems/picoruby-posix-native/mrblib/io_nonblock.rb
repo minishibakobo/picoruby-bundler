@@ -25,3 +25,4 @@ class IO
 end
 
 CRubyFeatures.register("io/nonblock", "io/wait") {}
+CRubyFeatures::LOADED["io/wait"] = true

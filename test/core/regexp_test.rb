@@ -278,4 +278,11 @@ check("Regexp.new with Default_Ignorable_Code_Point", [1, nil, 0, "[\\p{Cc}[\\p{
 end
 check("Regexp.new with Alphabetic, Uppercase, Lowercase and White_Space", [["a", "é", "日"], ["B"], ["a"], [" "]]) { [["aé1日-", "Alphabetic"], ["aB", "Uppercase"], ["aB", "Lowercase"], ["a b", "White_Space"]].map { |text, name| text.scan(Regexp.new("\\p{#{name}}")) } }
 
+check("Regexp.new returns a frozen Regexp", [true] * 6) { [Regexp.new("a"), Regexp.new("\\X"), Regexp.union("a", /b/), /a/, /#{"a"}/, Regexp.new(/a/)].map(&:frozen?) }
+check("Regexp#dup and clone are frozen", [true, true, true, "a"]) { [/a/.dup.frozen?, /a/.clone.frozen?, /a/.clone(freeze: false).frozen?, "ba"[/a/.dup]] }
+check("Regexp.new of a subclass is not frozen", [false, false, 1]) { regexp = Class.new(Regexp).new("a"); [regexp.frozen?, regexp.dup.frozen?, regexp.instance_variable_set(:@a, 1)] }
+check_raises("Regexp#instance_variable_set", FrozenError) { Regexp.new("a").instance_variable_set(:@a, 1) }
+check_raises("Regexp#initialize again", FrozenError, "can't modify frozen Regexp: /a/") { /a/.send(:initialize, "b") }
+check("Regexp in Marshal and as a key", [true, 1]) { [Marshal.load(Marshal.dump(/a/)).frozen?, { /a/ => 1 }[Regexp.new("a")]] }
+
 check_finish

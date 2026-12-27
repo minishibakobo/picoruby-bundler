@@ -85,4 +85,6 @@ end
 
 check("Module.new of a subclass whose initialize calls no super", :later) { mod = ModuleWithoutSuper.new("m"); host = Class.new { include mod }; mod.add(:later); host.new.later }
 
+check_raises("Class.allocate", TypeError, "allocator undefined for Class") { Class.allocate }
+
 check_finish
