@@ -8,3 +8,4 @@ pass: [http_proxy, https_proxy, no_proxy, HTTP_PROXY, HTTPS_PROXY, NO_PROXY, SSL
 commands: [git, gcc, make, tar, xz, patch, curl, openssl]
 headers: [ffi.h, openssl/ssl.h, yaml.h, zlib.h]
 constants: [FiddleNative, FFINative]
+passes: { test: 100, "picoruby:verify": 1 }

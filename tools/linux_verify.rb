@@ -146,7 +146,7 @@ ruby = ruby_archive
 gems = gems_archive(ruby, directory)
 installed = File.file?(gems)
 install_ruby(ruby, gems)
-steps = ["picoruby", "test:bundles", "test", "picoruby:verify"]
+steps = ["test:static", "picoruby", "test:bundles", "test", "picoruby:verify"]
 
 puts capture!("uname", "-srm"), File.read("/etc/os-release")[/^PRETTY_NAME="?([^"\n]*)/, 1]
 puts capture!("ruby", "-v"), capture!("gcc", "--version").lines.first, "ulimit -n #{Process.getrlimit(:NOFILE).first}"
@@ -160,9 +160,13 @@ steps.each do |task|
   log = File.join(logs, "#{task.tr(":", "_")}.log")
   started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
   status = logged(log, "rake", task, chdir: directory)
+  if CONFIG["passes"].key?(task) && File.read(log, encoding: "UTF-8").scrub.scan(/^PASS /).size < CONFIG["passes"][task]
+    puts "NG #{task} printed fewer than #{CONFIG["passes"][task]} PASS lines"
+    passed = false
+  end
   report_step("#{task} (#{(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).round} s)", status, log)
   passed &&= status == 0
-  break if %w[picoruby test:bundles].include?(task) && status != 0
+  break if %w[test:static picoruby test:bundles].include?(task) && status != 0
   keep_gems(ruby, gems) if task == "test:bundles"
 end
 
@@ -172,6 +176,9 @@ if binary
   out, status = capture(binary, "-e", script)
   puts out, "constants #{CONFIG["constants"].join(", ")} exit #{status}"
   passed &&= status == 0
+else
+  puts "NG no binary of PicoRuby"
+  passed = false
 end
 changes = git!("-C", directory, "status", "--short")
 remove_checkout if passed && directory == CHECKOUT

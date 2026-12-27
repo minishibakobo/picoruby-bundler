@@ -1,4 +1,5 @@
 require_relative "check"
+require "pp"
 require "stringio"
 require "ripper"
 

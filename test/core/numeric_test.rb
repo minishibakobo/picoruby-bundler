@@ -35,6 +35,15 @@ observe("Rational#coerce of a String") { Rational(1, 2).coerce("a") }
 observe("NilClass#rationalize") { nil.rationalize }
 
 observe("Integer#[]") { [0b1011[0], 0b1011[2], -1[100], 5[-1], 0b110110[1, 3], 0b110110[1..3], 0b110110[1...3], 0b110110[2..]] }
+class BitPosition
+  def to_int = 2
+end
+[0, 5, -8, 2**70].each do |number|
+  observe("Integer#[] of #{number} with one position") { [0, 1, -1, 69, 1.9, 2**65, nil, "a", BitPosition.new].map { |position| number[position] rescue [$!.class, $!.message] } }
+  observe("Integer#[] of #{number} with a position and a length") { [[0, 2], [4, 4], [-1, 2], [1, 0], [1, -1], [0, nil], [0, 1.5], [nil, 1], [BitPosition.new, BitPosition.new]].map { |arguments| number[*arguments] rescue [$!.class, $!.message] } }
+  observe("Integer#[] of #{number} with a range") { [0..2, 4...7, 2.., -2.., ..3, ...4, ..-1, 3..1, 3...3, -1..1, nil..nil, 1.5..3].map { |range| number[range] rescue [$!.class, $!.message] } }
+end
+observe("Integer#[] with a wrong number of arguments") { [(5.[]() rescue $!.message), (5[1, 2, 3] rescue $!.message)] }
 observe("Integer#pred") { [1.pred, 0.pred] }
 observe("Integer#ord") { 65.ord }
 observe("Integer#gcdlcm") { 12.gcdlcm(18) }

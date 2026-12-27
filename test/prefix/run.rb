@@ -81,6 +81,7 @@ results = Dir.mktmpdir do |root|
     check("a C extension that is not built in", /C extension of bcrypt_pbkdf-1\.1\.1 is not built into PicoRuby/, run(app, "gem", "install", "bcrypt_pbkdf", "-v", "1.1.1")),
     check("bundle install with the plugin", /Bundle complete!/, run(maker, "bundle", "install")),
     check("bundle picoruby install", /#{Regexp.escape(again)}\z/, run(maker, "bundle", "picoruby", "install", again, environment: { "PICORUBY" => File.expand_path(ENV.fetch("PICORUBY")) })),
+    check("CRuby installs the commands and the libraries", "[]", [(%w[bin/ruby bin/gem bin/bundle bin/picoruby lib/picoruby/boot.rb] - made.keys).inspect, made.size > 500 ? 0 : 1]),
     check("the files are those that CRuby installs", "[]", [(made.to_a - files(again).to_a | files(again).to_a - made.to_a).map(&:first).uniq.inspect, 0]),
     check("gem install in what PicoRuby installed", /Successfully installed rake-13\.3\.0/, run(app, "gem", "install", "rake", "-v", "13.3.0", environment: { "PATH" => [File.join(again, "bin"), cruby, "/usr/bin", "/bin"].join(":") })),
     check("unpack the sources of an extension", "true", run(maker, "ruby", "-e", UNPACK)),

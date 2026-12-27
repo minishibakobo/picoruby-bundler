@@ -71,6 +71,46 @@ check("OpenSSL::Buffering#read", ["HTTP/1.1 200 OK\r\n", "Content-Length: 8", "\
   [*read, blocked, [socket.closed?, socket.io.closed?]]
 end
 check("OpenSSL::SSL::SSLSocket#connect in threads", [FETCHED] * 3) { Array.new(3) { Thread.new { fetch(TRUSTED) } }.map(&:value) }
+def message_of_store(&block) = fetch(TRUSTED, ca_file: nil, cert_store: OpenSSL::X509::Store.new.tap(&block))
+
+check("OpenSSL::X509::Store#add_file", FETCHED) { message_of_store { it.add_file(ROOT_FILE) } }
+check("OpenSSL::X509::Store#add_cert", FETCHED) { message_of_store { |store| store.add_cert(OpenSSL::X509::Certificate.new(File.read(ROOT_FILE))) } }
+check("OpenSSL::X509::Store#set_default_paths does not trust the root of the test", REFUSED) { message_of_store(&:set_default_paths) }
+check("OpenSSL::X509::Store without a certificate", REFUSED) { message_of_store { nil } }
+check("OpenSSL::X509::Certificate#to_der and to_pem", [true, true]) do
+  root = OpenSSL::X509::Certificate.new(File.read(ROOT_FILE))
+  [root.to_pem == File.read(ROOT_FILE), OpenSSL::X509::Certificate.new(root.to_der).to_der == root.to_der]
+end
+check("OpenSSL::SSL::SSLSocket#peer_cert, ssl_version and sysclose", [true, "TLSv1.2", true]) do
+  socket = connect(max_version: OpenSSL::SSL::TLS1_2_VERSION)
+  [socket.peer_cert.to_der.bytesize > 100, socket.ssl_version, (socket.sysclose; socket.closed?)]
+end
+check("OpenSSL::SSL::SSLContext#min_version= and max_version=", FETCHED) { fetch(TRUSTED, min_version: OpenSSL::SSL::TLS1_2_VERSION, max_version: OpenSSL::SSL::TLS1_2_VERSION) }
+check("OpenSSL::SSL::SSLSocket#connect_nonblock, write_nonblock and read_nonblock", ["HTTP/1.1 200 OK", :wait_readable, false, false]) do
+  context = OpenSSL::SSL::SSLContext.new
+  context.set_params(ca_file: ROOT_FILE)
+  socket = OpenSSL::SSL::SSLSocket.new(TCPSocket.new("127.0.0.1", TRUSTED), context)
+  socket.hostname = "localhost"
+  begin
+    socket.connect_nonblock
+  rescue IO::WaitReadable
+    socket.io.wait_readable(10)
+    retry
+  rescue IO::WaitWritable
+    socket.io.wait_writable(10)
+    retry
+  end
+  socket.write_nonblock("GET /z HTTP/1.1\r\n\r\n")
+  text = +""
+  until text.end_with?("GET /z 0")
+    part = socket.read_nonblock(1000, exception: false)
+    part == :wait_readable ? socket.io.wait_readable(10) : text << part
+  end
+  [text.lines(chomp: true).first, socket.read_nonblock(10, exception: false), socket.respond_to?(:sysread_nonblock), socket.respond_to?(:syswrite_nonblock)]
+ensure
+  socket&.close
+  socket&.io&.close unless socket&.io&.closed?
+end
 observe("OpenSSL::SSL verify modes") { [OpenSSL::SSL::VERIFY_NONE, OpenSSL::SSL::VERIFY_PEER, OpenSSL::SSL::VERIFY_FAIL_IF_NO_PEER_CERT, OpenSSL::SSL::VERIFY_CLIENT_ONCE] }
 
 SERVER.close

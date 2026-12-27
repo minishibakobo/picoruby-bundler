@@ -46,19 +46,30 @@ end
 
 GEMFILES = %w[test/core test/core/json_2 test/stdlib/bundler_require_fixtures test/frameworks test/sinatra].map { |directory| File.join(__dir__, directory, "Gemfile") }
 
-def run_suite(name)
-  output, status = Open3.capture2e(RbConfig.ruby, File.join(__dir__, "test", name, "run.rb"))
+def install_bundle(gemfile) = Bundler.with_unbundled_env { sh({ "BUNDLE_GEMFILE" => gemfile }, "bundle", "install", "--quiet") }
+
+def run_suite(name, script = "#{name}/run.rb")
+  output, status = Open3.capture2e(RbConfig.ruby, File.join(__dir__, "test", script))
   SUITE_OUTPUT.synchronize { $stdout.write(output) }
   status.success? or raise "test:#{name} failed"
 end
 
 SUITE_OUTPUT = Mutex.new
 
-multitask test: ["test:build_inputs", "test:core", "test:stdlib", "test:frameworks", "test:sinatra", "test:prefix"]
+task test: ["test:static", "test:compile", "test:suites"]
 
 namespace :test do
+  task :static do
+    install_bundle(File.join(__dir__, "test/static/Gemfile"))
+    run_suite("static")
+  end
+
+  task(compile: :picoruby_binary) { run_suite("compile", "static/compile.rb") }
+
+  multitask suites: ["test:build_inputs", "test:core", "test:stdlib", "test:frameworks", "test:sinatra", "test:prefix"]
+
   task bundles: :picoruby_binary do
-    GEMFILES.each { |gemfile| Bundler.with_unbundled_env { sh({ "BUNDLE_GEMFILE" => gemfile }, "bundle", "install", "--quiet") } }
+    GEMFILES.each { |gemfile| install_bundle(gemfile) }
   end
 
   %w[core stdlib frameworks sinatra].each do |name|

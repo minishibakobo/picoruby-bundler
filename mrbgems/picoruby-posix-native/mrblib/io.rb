@@ -5,7 +5,7 @@ module CRubyCoreLines
     separator = $/ || "\n"
     limit = nil
     case args.size
-    when 0
+    when 0 then nil
     when 1
       argument = args[0]
       if argument.nil? || String === argument || argument.respond_to?(:to_str)
@@ -102,7 +102,7 @@ module CRubyCoreLines
   end
 
   def self.check_limit(args, name)
-    separator, limit = arguments(args)
+    _, limit = arguments(args)
     raise ArgumentError, "invalid limit: 0 for #{name}" if limit == 0
   end
 

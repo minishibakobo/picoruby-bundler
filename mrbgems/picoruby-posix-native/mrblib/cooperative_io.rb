@@ -294,7 +294,10 @@ class UNIXSocket
   alias __coio_unix_initialize initialize
 
   def initialize(path, &block)
-    return __coio_unix_initialize(path, &block) if UNIXServer === self
+    if UNIXServer === self
+      __coio_unix_initialize(path, &block)
+      return
+    end
     @__coio_connecting = true
     __coio_unix_initialize(path)
     @__coio_connecting = nil

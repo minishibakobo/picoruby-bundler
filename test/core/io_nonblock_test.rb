@@ -7,7 +7,7 @@ reader, writer = IO.pipe
 check("IO#nonblock? after nonblock = false", false) { reader.nonblock = false; reader.nonblock? }
 check("IO#nonblock? after nonblock = true", true) { reader.nonblock = true; reader.nonblock? }
 check("IO#nonblock? of a file", false) { File.open(__FILE__) { |file| file.nonblock? } }
-check_raises("IO#nonblock? of a closed IO", IOError, "closed stream") { closed, other = IO.pipe; closed.close; closed.nonblock? }
+check_raises("IO#nonblock? of a closed IO", IOError, "closed stream") { closed, = IO.pipe; closed.close; closed.nonblock? }
 check("IO#nonblock= returns the IO", true) { reader.send(:nonblock=, false).equal?(reader) }
 check("IO#nonblock= takes any truthy value", true) { reader.nonblock = 1; reader.nonblock? }
 check("IO#nonblock= leaves the other flags", "x") do
@@ -129,7 +129,6 @@ check("UNIXSocket.pair opens both ends nonblocking", [true, true]) do
   result
 end
 
-require "socket"
 def nonblocking(expected, name)
   result = begin; yield({}); rescue IO::WaitReadable => e; [e.class, e.message]; end
   check(name, [[IO::EAGAINWaitReadable, "Resource temporarily unavailable - #{expected} would block"], :wait_readable]) { [result, yield({ exception: false })] }

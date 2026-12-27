@@ -585,5 +585,6 @@ observe("LL::DriverConfig#actions_native= takes an action name that is a String"
   StringActionName.new.parse
 end
 
+check_count
 $stdout.flush
 exit!($check_failures == 0 ? 0 : 1)

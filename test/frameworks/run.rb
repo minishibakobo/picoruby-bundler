@@ -81,6 +81,7 @@ names.each do |name|
   pico = outcome(framework, pico_out, pico_status)
   problems = []
   problems << "CRuby reported no test results" if cruby[:results].empty?
+  problems << "CRuby printed no summary" unless cruby[:summary]
   problems << "results differ: CRuby #{cruby[:results]} PicoRuby #{pico[:results]}" if cruby[:results] != pico[:results]
   problems << "summary differs: CRuby #{cruby[:summary].inspect} PicoRuby #{pico[:summary].inspect}" if cruby[:summary] != pico[:summary]
   problems << "exit status differs: CRuby #{cruby[:exit]} PicoRuby #{pico[:exit]}" if cruby[:exit] != pico[:exit]
@@ -94,7 +95,7 @@ names.each do |name|
   end
 end
 
-pico_engine = Open3.capture2e(PICO_BINARY, "-e", "print RUBY_ENGINE").first
+pico_engine = "mruby"
 EXEC_CHECKS.each do |name, command|
   out, status = run_picoruby(command)
   if status.success? && out == pico_engine
