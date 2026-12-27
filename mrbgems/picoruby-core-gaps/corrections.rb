@@ -1,5 +1,6 @@
 CORE_GAPS_CORRECTIONS = {
   hash: {
+    "mrb_hash_aset(mrb_state *mrb, mrb_value self)\n{\n" => "mrb_hash_aset(mrb_state *mrb, mrb_value self)\n{\n  core_gaps_keywords_to_argument(mrb);\n",
     'if (mrb_string_p(key) && !mrb_frozen_p(mrb_str_ptr(key)) && !h_identity_p(h)) {' => 'if (mrb_string_p(key) && !mrb_frozen_p(mrb_str_ptr(key)) && !h_identity_p(h) && mrb_obj_class(mrb, key) == mrb->string_class) {',
     "  hash_modify(mrb, hash1);\n  mrb_ensure_hash_type(mrb, hash2);\n  h1 = mrb_hash_ptr(hash1);" => "  if (mrb_nil_p(hash2)) return;\n  hash2 = core_gaps_to_hash(mrb, hash2);\n  hash_modify(mrb, hash1);\n  mrb_ensure_hash_type(mrb, hash2);\n  h1 = mrb_hash_ptr(hash1);"
   },
@@ -14,6 +15,8 @@ CORE_GAPS_CORRECTIONS = {
     '  if (obj->tt != MRB_TT_PROC) obj->flags &= ~MRB_FL_HAS_GIV;' => "  if (obj->tt != MRB_TT_PROC) obj->flags &= ~MRB_FL_HAS_GIV;\n  else if (--procs_with_ivars == 0) mrb->gc.giv_proc = FALSE;"
   },
   array: {
+    "mrb_ary_push_m(mrb_state *mrb, mrb_value self)\n{\n" => "mrb_ary_push_m(mrb_state *mrb, mrb_value self)\n{\n  core_gaps_keywords_to_argument(mrb);\n",
+    "mrb_ary_unshift_m(mrb_state *mrb, mrb_value self)\n{\n" => "mrb_ary_unshift_m(mrb_state *mrb, mrb_value self)\n{\n  core_gaps_keywords_to_argument(mrb);\n",
     '"comparison of %T with %T failed", a, b);' => '"comparison of %T with %v failed: comparator returned nil", a, core_gaps_shown(mrb, b));',
     'mrb_raise(mrb, E_ARGUMENT_ERROR, "comparison failed");' => 'mrb_raisef(mrb, E_ARGUMENT_ERROR, "comparison of %T with %v failed: comparator returned nil", a_val, core_gaps_shown(mrb, b_val));'
   },
@@ -52,6 +55,7 @@ CORE_GAPS_CORRECTIONS = {
     'return mrb_bool_value(mrb_str_equal(mrb, str1, str2));' => 'return mrb_bool_value(core_gaps_str_equal_p(mrb, str1, str2));'
   },
   class: {
+    "          ci->stack[1] = mrb_ary_new_from_values(mrb, argc+1, &ci->stack[1]);\n          argc = ci->n = 15;\n        }" => "          mrb_value block = ci->stack[mrb_ci_bidx(ci)];\n          ci->stack[1] = mrb_ary_new_from_values(mrb, argc+1, &ci->stack[1]);\n          argc = ci->n = 15;\n          ci->stack[mrb_ci_bidx(ci)] = block;\n        }",
     "  mrb_method_t m = mrb_method_search_vm(mrb, &owner, b);\n  if (MRB_METHOD_UNDEF_P(m)) {\n    mrb_name_error(mrb, b, \"undefined method '%n' for class %C\", b, c);" => "  mrb_method_t m = mrb_method_search_vm(mrb, &owner, b);\n  if (MRB_METHOD_UNDEF_P(m) && c->tt == MRB_TT_MODULE) {\n    owner = mrb->object_class;\n    m = mrb_method_search_vm(mrb, &owner, b);\n  }\n  if (MRB_METHOD_UNDEF_P(m)) {\n    mrb_name_error(mrb, b, \"undefined method '%n' for class %C\", b, c);",
     "static mrb_int\nget_args_fast(" => <<~'C'.chomp,
       static const mrb_value *pickarg;

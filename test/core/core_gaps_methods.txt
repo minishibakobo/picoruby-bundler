@@ -7,12 +7,15 @@ Array#flatten
 Array#flatten!
 Array#grep
 Array#intersection
+Array#push
 Array#replace
 Array#union
+Array#unshift
 Array#|
 Class#dup
 Enumerable#flat_map
 Hash#merge
+Hash#store
 Hash.ruby2_keywords_hash
 Hash.ruby2_keywords_hash?
 Module#ruby2_keywords
@@ -20,4 +23,5 @@ Object#nil?
 String#==
 String#downcase
 String#encode
+Struct.new
 Symbol#to_proc

@@ -240,4 +240,14 @@ check("the dup of a module with a prepended module, included", ["copy", false, f
   [Class.new { include copy }.new.told, copy.ancestors.include?(original), copy.instance_method(:told).owner == original]
 end
 
+def passed(count, receiver, method) = eval("receiver.#{method}(#{(1..count).map { ":a#{it}" }.join(", ")}, keyword_init: true)")
+[13, 14, 15].each do |count|
+  check("Struct.new with #{count} members and keyword_init", [count, true]) { made = passed(count, Struct, "new"); [made.members.size, made.keyword_init?] }
+  %w[push unshift].each { |name| check("Array##{name} of #{count} objects and keywords", [count + 1, {keyword_init: true}]) { made = passed(count, [], name); [made.size, made.last] } }
+end
+check("Struct.new with 14 members, keyword_init and a block", :told) { eval("Struct.new(#{(1..14).map { ":a#{it}" }.join(", ")}, keyword_init: true) { def told() = :told }").new(a1: 1).told }
+check("Array#push of keywords", [[1, {a: 2}], [{a: 2}], [1], [1, {a: 2}]]) { [[1].push(a: 2), [].append(**{a: 2}), [1].push(**OPTIONS), [].send(:push, 1, a: 2)] }
+check("Array#unshift of keywords", [[{a: 2}, 1], [{a: 2}, 1]]) { [[1].unshift(a: 2), [1].prepend(a: 2)] }
+check("Hash#store of keywords", {a: {b: 1}}) { made = {}; made.store(:a, b: 1); made }
+
 check_finish

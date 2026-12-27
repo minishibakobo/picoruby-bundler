@@ -26,6 +26,14 @@ core_gaps_argument_p(mrb_value value, enum mrb_vtype type)
   return type == MRB_TT_INTEGER ? mrb_type(value) == type || mrb_type(value) == MRB_TT_FLOAT || mrb_type(value) == MRB_TT_BIGINT || mrb_nil_p(value) : mrb_type(value) == type;
 }
 
+static inline void
+core_gaps_keywords_to_argument(mrb_state *mrb)
+{
+  const mrb_value *arguments;
+  mrb_int count;
+  if (mrb->c->ci->kw) mrb_get_args(mrb, "*!", &arguments, &count);
+}
+
 #define CORE_GAPS_ENCODING_NAMED(s1, s2) (((s1)->flags | (s2)->flags) & MRB_FL_HAS_GIV)
 #define CORE_GAPS_COPY_ENCODING_NAME(to, from) do { if (CORE_GAPS_ENCODING_NAMED(to, from)) core_gaps_set_encoding_name(mrb, to, core_gaps_encoding_name(mrb, from)); } while (0)
 
