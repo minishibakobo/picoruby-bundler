@@ -194,6 +194,69 @@ posix_native_read_pending(mrb_state *mrb, mrb_value self)
   return mrb_fixnum_value(fptr->buf->len);
 }
 
+static int
+utf8_character_length(const unsigned char *bytes, int size)
+{
+  unsigned char lead = bytes[0];
+  if (lead < 0x80) return 1;
+  int length = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : 2;
+  if (lead < 0xc2 || lead > 0xf4) return 1;
+  for (int i = 1; i < length; i++) {
+    if (i == size) return 0;
+    unsigned char low = 0x80;
+    unsigned char high = 0xbf;
+    if (i == 1 && lead == 0xe0) low = 0xa0;
+    if (i == 1 && lead == 0xed) high = 0x9f;
+    if (i == 1 && lead == 0xf0) low = 0x90;
+    if (i == 1 && lead == 0xf4) high = 0x8f;
+    if (bytes[i] < low || bytes[i] > high) return 1;
+  }
+  return length;
+}
+
+static mrb_value
+posix_native_take_character(mrb_state *mrb, mrb_value self)
+{
+  mrb_value io;
+  mrb_bool at_end;
+  mrb_get_args(mrb, "ob", &io, &at_end);
+  struct mrb_io *fptr = (struct mrb_io *)mrb_data_get_ptr(mrb, io, &mrb_io_type);
+  if (fptr == NULL || fptr->buf == NULL || fptr->buf->len == 0) return mrb_nil_value();
+  struct mrb_io_buf *buf = fptr->buf;
+  int length = utf8_character_length((const unsigned char *)buf->mem + buf->start, buf->len);
+  if (length == 0) {
+    if (!at_end) return mrb_nil_value();
+    length = buf->len;
+  }
+  mrb_value character = mrb_str_new(mrb, buf->mem + buf->start, length);
+  buf->start += length;
+  buf->len -= length;
+  if (buf->len == 0) buf->start = 0;
+  return character;
+}
+
+static mrb_value
+posix_native_read_ahead(mrb_state *mrb, mrb_value self)
+{
+  mrb_value io;
+  mrb_get_args(mrb, "o", &io);
+  struct mrb_io *fptr = (struct mrb_io *)mrb_data_get_ptr(mrb, io, &mrb_io_type);
+  if (fptr == NULL || fptr->buf == NULL || fptr->fd < 0) mrb_raise(mrb, E_IO_ERROR, "closed stream");
+  struct mrb_io_buf *buf = fptr->buf;
+  if (buf->start > 0) {
+    memmove(buf->mem, buf->mem + buf->start, buf->len);
+    buf->start = 0;
+  }
+  ssize_t size = read(fptr->fd, buf->mem + buf->len, MRB_IO_BUF_SIZE - buf->len);
+  if (size < 0) {
+    if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) return mrb_nil_value();
+    mrb_sys_fail(mrb, NULL);
+  }
+  buf->len += (short)size;
+  fptr->eof = buf->len == 0;
+  return mrb_fixnum_value((mrb_int)size);
+}
+
 static mrb_value
 posix_native_setpgid(mrb_state *mrb, mrb_value self)
 {
@@ -603,6 +666,8 @@ mrb_picoruby_posix_native_gem_init(mrb_state *mrb)
   mrb_define_module_function(mrb, module, "dup2", posix_native_dup2, MRB_ARGS_REQ(2));
   mrb_define_module_function(mrb, module, "lseek", posix_native_lseek, MRB_ARGS_REQ(3));
   mrb_define_module_function(mrb, module, "read_pending", posix_native_read_pending, MRB_ARGS_REQ(1));
+  mrb_define_module_function(mrb, module, "take_character", posix_native_take_character, MRB_ARGS_REQ(2));
+  mrb_define_module_function(mrb, module, "read_ahead", posix_native_read_ahead, MRB_ARGS_REQ(1));
   mrb_define_module_function(mrb, module, "setpgid", posix_native_setpgid, MRB_ARGS_REQ(2));
   mrb_define_module_function(mrb, module, "getpgid", posix_native_getpgid, MRB_ARGS_REQ(1));
   mrb_define_module_function(mrb, module, "getpgrp", posix_native_getpgrp, MRB_ARGS_NONE());
