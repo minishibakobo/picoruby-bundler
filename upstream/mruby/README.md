@@ -2,11 +2,11 @@
 
 Fixes for [mruby](https://github.com/mruby/mruby) that are kept here and have not been proposed to it. None is applied to a build of this repository: the builds here take `mrbgems/picoruby-core-gaps/corrections.rb` and the mrbgems, as listed below. The owner of this repository decides when to propose one, and sends it.
 
-Each patch is one commit with its tests, and applies to mruby `2565ac4` (2026-12-26), `packed-block` and `hash-store` to `0d027bd` (2026-12-27). Its message is the text of the pull request. The author is a placeholder: set your own with `git commit --amend --reset-author`.
+Each patch is one commit with its tests, and applies to mruby `0d027bd` (2026-12-27). Its message is the text of the pull request. The author is a placeholder: set your own with `git commit --amend --reset-author`.
 
 ## In what order
 
-At most two at once, the next when one is merged. None depends on another, and the first five apply together. On `0d027bd`, `rescue-eqq` and `task-c-boundary` no longer apply.
+At most two at once, the next when one is merged. None depends on another, and all seven apply together.
 
 Check first that it is still needed: on 2026-12-26 mruby got the fixes of four patches that were kept here, from other people, within hours. `ruby tools/upstream_patches.rb` tells whether a patch still applies, and its script in `repro` whether the difference is still there.
 
@@ -100,7 +100,7 @@ When a patch is merged and PicoRuby has that mruby, remove the patch, its script
 | Each alone passes them | gcc with word boxing | Not tried |
 | The scripts in `repro` | | Each shows the difference without the patches, and CRuby's result or the shorter time with them |
 
-`packed-block` and `hash-store` were checked on 2026-12-27 on Linux x86_64 with gcc and word boxing only, together on `0d027bd`: mruby's own tests pass, and their scripts in `repro` show the difference without them and CRuby's result with them.
+On 2026-12-27 all seven were checked together on `0d027bd`, on Linux x86_64 with gcc and word boxing only: 4501 tests, 0 failures, and the scripts in `repro` show the difference without them and CRuby's result or the shorter time with them. For that, the tests of `rescue-eqq` and `task-c-boundary` moved behind those that mruby had added at the same place. The table is about the first five.
 
 The times in the messages of the patches are those of Linux. On the Mac, without and with the patches:
 

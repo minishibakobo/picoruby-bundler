@@ -1,4 +1,4 @@
-From 22294676eea7cf01acdbe76b2071ca4771caac4f Mon Sep 17 00:00:00 2001
+From c94afa8a886ae285cda0e6c9ef9778f8af55750e Mon Sep 17 00:00:00 2001
 From: picoruby-bundler <noreply@example.invalid>
 Date: Sat, 26 Dec 2026 09:47:05 +0900
 Subject: [PATCH] vm.c: look for the C function under a task switch once per
@@ -23,12 +23,12 @@ Co-Authored-By: Claude <noreply@anthropic.com>
  2 files changed, 37 insertions(+), 8 deletions(-)
 
 diff --git a/mrbgems/mruby-task/test/task.rb b/mrbgems/mruby-task/test/task.rb
-index 15631599..e8666f3b 100644
+index 620415724..13dc3ab84 100644
 --- a/mrbgems/mruby-task/test/task.rb
 +++ b/mrbgems/mruby-task/test/task.rb
-@@ -1512,3 +1512,19 @@ assert("Task#raise on a task the exception's #initialize closes") do
-   assert_kind_of ArgumentError, err
-   assert_raise(ArgumentError) { v.status }
+@@ -1545,3 +1545,19 @@ assert("a task is made without the constant that names its class") do
+   assert_equal [Task, Task, Task], [a.class, b.class, c]
+   assert_equal [:a, :b], [a.value, b.value]
  end
 +
 +assert("a switch asked for in a fiber under a C function waits for the C function") do
@@ -47,10 +47,10 @@ index 15631599..e8666f3b 100644
 +  assert_equal [:fiber, :block, :second], log
 +end
 diff --git a/src/vm.c b/src/vm.c
-index 7107fe6f..f9d4698b 100644
+index 88f7a32a6..6f33165fe 100644
 --- a/src/vm.c
 +++ b/src/vm.c
-@@ -2728,7 +2728,11 @@ reduction_expire(mrb_state *mrb)
+@@ -2758,7 +2758,11 @@ reduction_expire(mrb_state *mrb)
  #define CALL_CODE_HOOKS() do { insn = BYTECODE_DECODER(*ci->pc); CODE_FETCH_HOOK(mrb, irep, ci->pc, regs); } while (0)
  
  #ifdef MRB_USE_TASK_SCHEDULER
@@ -63,7 +63,7 @@ index 7107fe6f..f9d4698b 100644
     C stack frame stands between the scheduler's mrb_vm_exec and the current
     Ruby frame: a C function on the stack re-entered the VM (mrb_funcall /
     mrb_yield / mrb_vm_run). A task cannot be suspended at such a point: the
-@@ -2743,26 +2747,32 @@ reduction_expire(mrb_state *mrb)
+@@ -2773,26 +2777,32 @@ reduction_expire(mrb_state *mrb)
     Fiber#resume from Ruby stays in the same mrb_vm_exec, so the frames of a
     fiber and of its resumers, back to the task's own context, are all on one
     footing, and the scheduler resumes the task in the fiber it stopped in.
@@ -101,7 +101,7 @@ index 7107fe6f..f9d4698b 100644
  /* Defer task switches while a C-level ObjectSpace walk holds gc.iterating
     true. The walk runs callbacks (which may call back into mrb_vm_exec via
     mrb_yield); returning early from an inner exec while the outer C
-@@ -2812,9 +2822,9 @@ mrb_task_across_c_boundary(mrb_state *mrb)
+@@ -2842,9 +2852,9 @@ mrb_task_across_c_boundary(mrb_state *mrb)
     This macro must only be expanded where prev_jmp is in scope, i.e.
     inside mrb_vm_exec. */
  #define RETURN_IF_TASK_STOPPED(mrb) do { \
@@ -113,7 +113,7 @@ index 7107fe6f..f9d4698b 100644
        (mrb)->c->status == MRB_TASK_STOPPED) { \
      (mrb)->jmp = prev_jmp; \
      return mrb_nil_value(); \
-@@ -3630,6 +3640,9 @@ mrb_vm_exec(mrb_state *mrb, const struct RProc *begin_proc, const mrb_code *iseq
+@@ -3672,6 +3682,9 @@ mrb_vm_exec(mrb_state *mrb, const struct RProc *begin_proc, const mrb_code *iseq
    mrb_int acc;
    mrb_value retval;
    mrb_callinfo *return_ci;
