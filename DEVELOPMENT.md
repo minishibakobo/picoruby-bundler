@@ -155,6 +155,7 @@ With `PICORUBY` unset, each task first runs `rake picoruby`, which builds PicoRu
 
 | Task | What it checks |
 | --- | --- |
+| `rake test:static` | Checks every Ruby file of the repository without running it: it parses, has no comment, and RuboCop finds nothing with `.rubocop.yml`, which takes the cops for mistakes (`Lint` and `Security`) and none for style. A cop that forbids what this code does on purpose is off there, for all files or for the tests |
 | `rake test:build_inputs` | Checks that each input of the build of PicoRuby, and of what `tools/linux_verify.rb` keeps, asks for a new one when it differs, and that a file time alone does not |
 | `rake test:core` | Runs each test in `test/core`, those of the core classes, the standard library and the C extensions, as `test:stdlib` does |
 | `rake test:stdlib` | Runs each test in `test/stdlib` on CRuby and PicoRuby, and checks that both exit 0, print no `NG` line and the same standard output, and that every name in `<name>_methods.txt` is checked |
@@ -245,7 +246,6 @@ To find what takes time, measure with `tools/rack_benchmark.rb`, find the functi
 | --- | --- |
 | `PATHS=/posts,/posts.json REQUESTS=200 bundle picoruby exec bin/rails runner <here>/tools/rack_benchmark.rb` | In a Rails app, prints the CPU time of a request to each path without a server: the median and five measurements |
 | `PICORUBY=<profile build> ruby tools/profile.rb [--from-start] [--top <n>] [--lines <function>] -- <command>` | Runs the command, takes a sample of the running C function each millisecond of CPU time and prints the share of each, and of each source line of one function. Samples begin when the program sets `ENV["PROFILE_ON"]`, as `rack_benchmark.rb` does after its warm-up, or with `--from-start` at the start. Linux only |
-| `tools/check_no_comments.rb <file>...` | Prints the comment lines in the given Ruby files and exits 1 if there are any |
 | `tools/linux_verify.rb [<commit>]` | Builds a commit and runs every test and `picoruby:verify` on it in an empty environment, with a CRuby of its own. Linux only. The verify-linux skill says how to report it |
 | `tools/rb_api.rb defs\|calls\|call-names\|gvars\|consts <file-or-dir>... [-- <name>...]` | Lists, with Prism, the methods a Ruby file defines, the calls it makes, the global variables it reads, writes and aliases, or the qualified constants it names, limited to the names after `--` (for `consts`, the names that start with one of them). A directory stands for every `.rb` file under it |
 | `tools/api_gap.rb <cruby-api> <picoruby-api> <source>...` | For each method name in CRuby's API list that the sources call, prints whether PicoRuby's list has it too, CRuby's owners, and the number of calls with the first one |

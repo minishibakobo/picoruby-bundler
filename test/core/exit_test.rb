@@ -90,7 +90,7 @@ check("Kernel#exit is a SystemExit that rescue => does not catch", :passed) do
   begin
     begin
       exit 1
-    rescue => e
+    rescue
       :caught
     end
   rescue SystemExit

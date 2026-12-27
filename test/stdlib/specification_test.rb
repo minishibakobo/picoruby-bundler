@@ -354,7 +354,6 @@ check("Gem::Specification#installable_on_platform?", [true, true, true, false]) 
 end
 check("Gem::Specification#satisfies_requirement? of an authored spec", [true, false]) { [authored.satisfies_requirement?(Gem::Dependency.new("authored", ">= 1")), authored.satisfies_requirement?(Gem::Dependency.new("authored", ">= 2"))] }
 check("Gem::Specification#<=> of authored specs", [0, -1, 1]) do
-  older = Gem::Specification.new("authored", "1.0")
   [authored <=> build.call, authored <=> Gem::Specification.new("zzz", "1"), authored <=> Gem::Specification.new("aaa", "1")]
 end
 check("Gem::Specification#== of authored specs", [true, false, false]) { [authored == build.call, authored == Gem::Specification.new("authored", "9"), authored == "authored"] }

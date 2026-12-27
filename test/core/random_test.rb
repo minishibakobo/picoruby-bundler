@@ -54,4 +54,12 @@ check("rand of a Range that is not of numbers", [[1, 2, 3], 1, 1, true]) do
   [Array.new(100) { Random.rand(first..Day.new(3)).number }.uniq.sort, Random.new(1).rand(first...Day.new(2)).number, Kernel.rand(first..first).number, times.cover?(Random.rand(times))]
 end
 
+check("Random.urandom", [16, Encoding::BINARY, true, "", ArgumentError]) { [Random.urandom(16).bytesize, Random.urandom(16).encoding, Random.urandom(16) != Random.urandom(16), Random.urandom(0), (Random.urandom(-1) rescue $!.class)] }
+check("Array#shuffle!", [true, [1, 2, 3, 4], [2, 3, 4, 1], FrozenError]) do
+  list = [1, 2, 3, 4]
+  first = Object.new
+  def first.rand(_limit) = 0
+  [list.shuffle!.equal?(list), list.sort, [1, 2, 3, 4].shuffle!(random: first), ([1, 2].freeze.shuffle! rescue $!.class)]
+end
+
 check_finish

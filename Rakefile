@@ -44,7 +44,7 @@ task :picoruby_binary do
   ENV["PICORUBY"] = PICORUBY_BINARY
 end
 
-GEMFILES = %w[test/core test/core/json_2 test/stdlib/bundler_require_fixtures test/frameworks test/sinatra].map { |directory| File.join(__dir__, directory, "Gemfile") }
+GEMFILES = %w[test/static test/core test/core/json_2 test/stdlib/bundler_require_fixtures test/frameworks test/sinatra].map { |directory| File.join(__dir__, directory, "Gemfile") }
 
 def run_suite(name)
   output, status = Open3.capture2e(RbConfig.ruby, File.join(__dir__, "test", name, "run.rb"))
@@ -54,14 +54,14 @@ end
 
 SUITE_OUTPUT = Mutex.new
 
-multitask test: ["test:build_inputs", "test:core", "test:stdlib", "test:frameworks", "test:sinatra", "test:prefix"]
+multitask test: ["test:static", "test:build_inputs", "test:core", "test:stdlib", "test:frameworks", "test:sinatra", "test:prefix"]
 
 namespace :test do
   task bundles: :picoruby_binary do
     GEMFILES.each { |gemfile| Bundler.with_unbundled_env { sh({ "BUNDLE_GEMFILE" => gemfile }, "bundle", "install", "--quiet") } }
   end
 
-  %w[core stdlib frameworks sinatra].each do |name|
+  %w[static core stdlib frameworks sinatra].each do |name|
     task(name => :bundles) { run_suite(name) }
   end
 

@@ -176,7 +176,6 @@ class Regexp
       end
       @__encoding_bits = bits
       freeze if instance_of?(Regexp)
-      self
     end
 
     alias_method :__initialize_copy_engine, :initialize_copy

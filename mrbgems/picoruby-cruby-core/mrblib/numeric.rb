@@ -201,13 +201,25 @@ class Integer
     raise TypeError, "can't convert #{value.class} into Integer (#{value.class}#to_int gives #{converted.class})"
   end
 
-  def [](offset, length = nil)
-    return (self >> offset) & ((1 << length) - 1) if length
-    return offset < 0 ? 0 : (self >> offset) & 1 unless Range === offset
-    first = offset.begin || 0
-    return self >> first unless offset.end
-    size = offset.end - first + (offset.exclude_end? ? 0 : 1)
-    size < 0 ? self >> first : (self >> first) & ((1 << size) - 1)
+  def [](position, length = (single = true))
+    return (self >> CRubyCoreConvert.integer(position)) & __bit_mask(CRubyCoreConvert.integer(length)) unless single
+    return __bits_in(position) if Range === position
+    position = CRubyCoreConvert.integer(position)
+    position < 0 ? 0 : (self >> position) & 1
+  end
+
+  private def __bit_mask(length) = (1 << length) - 1
+
+  private def __bits_in(range)
+    first, last = range.begin, range.end
+    if first.nil?
+      raise ArgumentError, "comparison of NilClass with 0 failed: unable to compare with zero" if last.nil?
+      return 0 if last < 0 || self & __bit_mask(range.exclude_end? ? last : last + 1) == 0
+      raise ArgumentError, "The beginless range for Integer#[] results in infinity"
+    end
+    return self >> first if last.nil? || last < first
+    return self[first, last - first + (range.exclude_end? ? 0 : 1)] if first < last
+    range.exclude_end? ? 0 : self[first]
   end
 
   def numerator = self
@@ -274,12 +286,6 @@ end
 class String
   def to_r = CRubyCoreNumeric.rational(self).first
   def to_c = CRubyCoreNumeric.complex(self).first
-end
-
-class Integer
-  alias __bits []
-
-  def [](position, *length) = Range === position ? __bits(position, *length) : __bits(CRubyCoreConvert.integer(position), *length)
 end
 
 class Complex

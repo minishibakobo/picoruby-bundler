@@ -366,6 +366,8 @@ module OpenSSL
 
       def syswrite_nonblock(string, exception: true) = __native(exception) { __session.write(string) }
 
+      private :sysread_nonblock, :syswrite_nonblock
+
       def sysclose
         return if closed?
         @native.close_notify if @established
