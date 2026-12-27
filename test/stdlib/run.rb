@@ -1,5 +1,7 @@
 require "open3"
 require "rbconfig"
+require "stringio"
+require_relative "../parallel"
 
 unless Encoding.default_external == Encoding::UTF_8
   ENV["LC_ALL"] = "C.UTF-8"
@@ -69,29 +71,26 @@ def line_diff(a, b)
   out
 end
 
-names = ARGV.empty? ? NAMES : ARGV
-failed = false
-summary = []
-
-names.each do |name|
+def run_test(name)
+  log = StringIO.new
   test = File.join(DIR, "#{name}_test.rb")
-  puts "=" * 72
-  puts "== #{name}"
-  puts "=" * 72
+  log.puts "=" * 72
+  log.puts "== #{name}"
+  log.puts "=" * 72
 
   c_out, c_err, c_status = run_interpreter({}, RbConfig.ruby, test)
   p_out, p_err, p_status = run_interpreter({"PICO_LOAD_PATH" => $LOAD_PATH.join(":"), "PICO_SETUP" => File.join(DIR, "setup.rb"), "PICORUBY_HEAP_SIZE" => ENV.fetch("PICORUBY_HEAP_SIZE", Bundler::Picoruby::DEFAULT_HEAP_SIZE)}, PICORUBY, test)
 
-  puts "-- CRuby stdout"
-  puts c_out
-  puts "-- CRuby stderr"
-  puts c_err
-  puts "-- CRuby exit: #{c_status.respond_to?(:exitstatus) ? c_status.exitstatus : c_status}"
-  puts "-- PicoRuby stdout"
-  puts p_out
-  puts "-- PicoRuby stderr"
-  puts p_err
-  puts "-- PicoRuby exit: #{p_status.respond_to?(:exitstatus) ? p_status.exitstatus : p_status}"
+  log.puts "-- CRuby stdout"
+  log.puts c_out
+  log.puts "-- CRuby stderr"
+  log.puts c_err
+  log.puts "-- CRuby exit: #{c_status.respond_to?(:exitstatus) ? c_status.exitstatus : c_status}"
+  log.puts "-- PicoRuby stdout"
+  log.puts p_out
+  log.puts "-- PicoRuby stderr"
+  log.puts p_err
+  log.puts "-- PicoRuby exit: #{p_status.respond_to?(:exitstatus) ? p_status.exitstatus : p_status}"
 
   problems = []
   problems << "CRuby did not exit 0" unless c_status.respond_to?(:success?) && c_status.success?
@@ -101,8 +100,8 @@ names.each do |name|
   diffs = line_diff(c_out, p_out)
   unless diffs.empty?
     problems << "stdout differs"
-    puts "-- diff"
-    puts diffs
+    log.puts "-- diff"
+    log.puts diffs
   end
 
   methods = read_tokens(File.join(DIR, "#{name}_methods.txt"))
@@ -115,25 +114,31 @@ names.each do |name|
   end
   missing = methods - unsupported.keys - covered
   problems << "methods without a check: #{missing.join(' ')}" unless missing.empty?
-  puts "-- coverage"
+  log.puts "-- coverage"
   methods.group_by { |t| t[/\A[^#.]+(?:::[^#.]+)*/] }.each do |klass, tokens|
     u = tokens.count { |t| unsupported.key?(t) }
     line = "#{klass}: listed=#{tokens.size} implemented=#{tokens.size - u} unsupported=#{u}"
-    puts line
+    log.puts line
   end
-  unsupported.each { |t, r| puts "unsupported #{t}: #{r}" }
+  unsupported.each { |t, r| log.puts "unsupported #{t}: #{r}" }
 
   if problems.empty?
-    puts "-- RESULT #{name}: PASS"
-    summary << "PASS #{name}"
+    log.puts "-- RESULT #{name}: PASS"
+    summary = "PASS #{name}"
   else
-    failed = true
-    puts "-- RESULT #{name}: FAIL"
-    problems.each { |pr| puts "   #{pr}" }
-    summary << "FAIL #{name}"
+    log.puts "-- RESULT #{name}: FAIL"
+    problems.each { |pr| log.puts "   #{pr}" }
+    summary = "FAIL #{name}"
   end
+  [log.string, summary]
+end
+
+summary = []
+Parallel.each_in_order(ARGV.empty? ? NAMES : ARGV, method(:run_test)) do |log, result|
+  puts log
+  summary << result
 end
 
 puts "=" * 72
 puts summary
-exit(failed ? 1 : 0)
+exit(summary.any? { it.start_with?("FAIL ") } ? 1 : 0)

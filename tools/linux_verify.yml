@@ -3,6 +3,7 @@ ruby:
   url: https://cache.ruby-lang.org/pub/ruby/4.1/ruby-4.1.0.tar.xz
   sha256: 8376efd7f7bc01d7ab3af91da06f84eac2116092a06f1d01123eef4c0aba0236
 path: [/usr/local/bin, /usr/bin, /bin]
+compiler_caches: [/usr/lib/ccache, /usr/lib64/ccache]
 pass: [http_proxy, https_proxy, no_proxy, HTTP_PROXY, HTTPS_PROXY, NO_PROXY, SSL_CERT_FILE, SSL_CERT_DIR, CURL_CA_BUNDLE, GIT_SSL_CAINFO]
 commands: [git, gcc, make, tar, xz, patch, curl, openssl]
 headers: [ffi.h, openssl/ssl.h, yaml.h, zlib.h]

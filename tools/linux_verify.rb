@@ -3,16 +3,20 @@ require "etc"
 require "fileutils"
 require "open3"
 require "yaml"
+require_relative "cache_key"
 
 ROOT = File.expand_path("..", __dir__)
 CONFIG = YAML.safe_load_file(File.join(__dir__, "linux_verify.yml"))
 WORK = File.join(ROOT, "tmp/linux_verify")
 RUBY_VERSION_WANTED = CONFIG["ruby"]["version"]
 PREFIX = File.join(WORK, "ruby-#{RUBY_VERSION_WANTED}")
-RUBY_ARCHIVE = "#{PREFIX}.tar"
 HOME = File.join(WORK, "home")
 CHECKOUT = File.join(WORK, "checkout")
-ENVIRONMENT = ENV.slice(*CONFIG["pass"]).merge("HOME" => HOME, "PATH" => ["#{PREFIX}/bin", *CONFIG["path"]].join(":"))
+CACHE = File.join(WORK, "cache")
+CACHES = { "XDG_CACHE_HOME" => CACHE, "CCACHE_DIR" => File.join(CACHE, "ccache"), "CCACHE_COMPILERCHECK" => "content" }
+CONFIGURE = ["./configure", "--prefix=#{PREFIX}", "--disable-install-doc"]
+PATH = ["#{PREFIX}/bin", *CONFIG["compiler_caches"].select { |directory| File.executable?(File.join(directory, "gcc")) }, *CONFIG["path"]]
+ENVIRONMENT = ENV.slice(*CONFIG["pass"]).merge(CACHES, "HOME" => HOME, "PATH" => PATH.join(":"))
 
 def capture(*command, chdir: ROOT)
   out, status = Open3.capture2e(ENVIRONMENT, *command, chdir: chdir, unsetenv_others: true)
@@ -51,7 +55,13 @@ def check_requirements
   missing.empty? or abort("linux_verify: missing #{missing.join(", ")} (README.md, Requirements)")
 end
 
-def build_ruby
+def ruby_archive
+  headers = CONFIG["headers"].map { |header| "#include <#{header}>\n" }.join
+  system_inputs = capture!("gcc", "-v") + Open3.capture2(ENVIRONMENT, "gcc", "-E", "-x", "c", "-", stdin_data: headers, unsetenv_others: true).first
+  "#{PREFIX}-#{CacheKey.of(CONFIG["ruby"], CONFIGURE, system_inputs)}.tar"
+end
+
+def build_ruby(ruby_archive)
   source = File.join(WORK, "source")
   FileUtils.rm_rf([PREFIX, source])
   FileUtils.mkdir_p(source)
@@ -60,19 +70,34 @@ def build_ruby
   Digest::SHA256.file(archive).hexdigest == CONFIG["ruby"]["sha256"] or abort("linux_verify: the SHA256 of #{archive} differs")
   capture!("tar", "xf", archive, "-C", source, "--strip-components=1")
   log = File.join(WORK, "ruby.log")
-  logged!(log, "./configure", "--prefix=#{PREFIX}", "--disable-install-doc", chdir: source)
+  logged!(log, *CONFIGURE, chdir: source)
   logged!(log, "make", "-j#{Etc.nprocessors}", chdir: source)
   logged!(log, "make", "install", chdir: source)
   capture!("ruby", "-ropenssl", "-rpsych", "-rzlib", "-e", "exit(RUBY_VERSION == ARGV[0])", RUBY_VERSION_WANTED)
-  capture!("tar", "cf", "#{RUBY_ARCHIVE}.part", "-C", WORK, File.basename(PREFIX))
-  File.rename("#{RUBY_ARCHIVE}.part", RUBY_ARCHIVE)
+  pack(ruby_archive)
   FileUtils.rm_rf(source)
 end
 
-def install_ruby
-  build_ruby unless File.file?(RUBY_ARCHIVE)
+def gems_archive(ruby_archive, directory) = ruby_archive.sub(/\.tar\z/, "-gems-#{CacheKey.of(CacheKey.bundles(directory))}.tar")
+
+def pack(archive)
+  capture!("tar", "cf", "#{archive}.part", "-C", WORK, File.basename(PREFIX))
+  File.rename("#{archive}.part", archive)
+end
+
+def install_ruby(ruby_archive, gems_archive)
+  unless File.file?(ruby_archive)
+    FileUtils.rm_f(Dir.glob("#{PREFIX}*.tar"))
+    build_ruby(ruby_archive)
+  end
   FileUtils.rm_rf(PREFIX)
-  capture!("tar", "xf", RUBY_ARCHIVE, "-C", WORK)
+  capture!("tar", "xf", File.file?(gems_archive) ? gems_archive : ruby_archive, "-C", WORK)
+end
+
+def keep_gems(ruby_archive, gems_archive)
+  return if File.file?(gems_archive)
+  FileUtils.rm_f(Dir.glob(ruby_archive.sub(/\.tar\z/, "-gems-*.tar")))
+  pack(gems_archive)
 end
 
 def remove_checkout
@@ -86,11 +111,6 @@ def checkout(commit)
   remove_checkout
   git!("worktree", "add", "--detach", CHECKOUT, sha)
   CHECKOUT
-end
-
-def suites(directory)
-  listed = capture!("rake", "-P", chdir: directory)[/^rake test\n((?: +\S+\n)+)/, 1] or abort("linux_verify: rake -P does not list the suites of rake test")
-  listed.split
 end
 
 def failures(text)
@@ -121,13 +141,16 @@ lock.flock(File::LOCK_EX | File::LOCK_NB) or abort("linux_verify: another run is
 FileUtils.rm_rf(HOME)
 FileUtils.mkdir_p(HOME)
 check_requirements
-install_ruby
 directory = checkout(ARGV[0])
-steps = ["picoruby", *suites(directory), "picoruby:verify"]
+ruby = ruby_archive
+gems = gems_archive(ruby, directory)
+installed = File.file?(gems)
+install_ruby(ruby, gems)
+steps = ["picoruby", "test:bundles", "test", "picoruby:verify"]
 
 puts capture!("uname", "-srm"), File.read("/etc/os-release")[/^PRETTY_NAME="?([^"\n]*)/, 1]
 puts capture!("ruby", "-v"), capture!("gcc", "--version").lines.first, "ulimit -n #{Process.getrlimit(:NOFILE).first}"
-puts "commit #{git!("-C", directory, "rev-parse", "HEAD")}", "environment #{ENVIRONMENT.keys.join(" ")}", "steps #{steps.join(" ")}"
+puts "commit #{git!("-C", directory, "rev-parse", "HEAD")}", "environment #{ENVIRONMENT.keys.join(" ")}", "gems #{installed ? "kept from a run with the same CRuby and lock files" : "installed by this run"}", "steps #{steps.join(" ")}"
 
 logs = File.join(WORK, "logs")
 FileUtils.rm_rf(logs)
@@ -135,10 +158,12 @@ FileUtils.mkdir_p(logs)
 passed = true
 steps.each do |task|
   log = File.join(logs, "#{task.tr(":", "_")}.log")
+  started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
   status = logged(log, "rake", task, chdir: directory)
-  report_step(task, status, log)
+  report_step("#{task} (#{(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).round} s)", status, log)
   passed &&= status == 0
-  break if task == "picoruby" && status != 0
+  break if %w[picoruby test:bundles].include?(task) && status != 0
+  keep_gems(ruby, gems) if task == "test:bundles"
 end
 
 binary = Dir.glob(File.join(directory, "test/cache/picoruby/*/build/host/bin/picoruby")).max_by { |path| File.mtime(path) }
