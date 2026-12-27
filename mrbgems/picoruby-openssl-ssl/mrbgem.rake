@@ -9,7 +9,7 @@ MRuby::Gem::Specification.new('picoruby-openssl-ssl') do |spec|
   spec.add_dependency 'mruby-io', core: 'mruby-io'
   spec.add_dependency 'mruby-string-ext'
 
-  spec.rbfiles = %w[ssl openssl_classes mbedtls_binary].map { |name| "#{dir}/mrblib/#{name}.rb" }
+  spec.rbfiles = %w[ssl openssl_classes mbedtls_binary digest_arguments].map { |name| "#{dir}/mrblib/#{name}.rb" }
 
   mbedtls = "#{MRUBY_ROOT}/mrbgems/picoruby-mbedtls"
   cc.include_paths << "#{mbedtls}/lib/mbedtls/include"
