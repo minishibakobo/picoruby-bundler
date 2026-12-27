@@ -1,0 +1,56 @@
+From f49f8edfdeaf935b14c783647d89b663244c3a7a Mon Sep 17 00:00:00 2001
+From: picoruby-bundler <noreply@example.invalid>
+Date: Sun, 27 Dec 2026 11:14:17 +0000
+Subject: [PATCH] class.c: keep the block when 14 arguments are packed with
+ keywords
+
+Struct.new with 14 members and keyword_init: raised "not a block". The
+arguments and the keywords became one array before the block was read, so
+a member was taken for the block.
+
+Co-Authored-By: Claude <noreply@anthropic.com>
+---
+ mrbgems/mruby-struct/test/struct.rb | 12 ++++++++++++
+ src/class.c                         |  4 +++-
+ 2 files changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/mrbgems/mruby-struct/test/struct.rb b/mrbgems/mruby-struct/test/struct.rb
+index 05aa66b..853db18 100644
+--- a/mrbgems/mruby-struct/test/struct.rb
++++ b/mrbgems/mruby-struct/test/struct.rb
+@@ -716,3 +716,15 @@ assert('a Struct accessor takes a keyword as an argument') do
+   assert_equal({k: 1}, s.__send__(:a=, k: 1))
+   assert_equal({k: 1}, s.a)
+ end
++
++assert('Struct.new with 14 members and keyword_init') do
++  # 14 arguments and the keywords are 15, which are packed into an array
++  c = Struct.new(:a, :b, :c, :d, :e, :f, :g, :h, :i, :j, :k, :l, :m, :n, keyword_init: true)
++  assert_equal 14, c.members.size
++  assert_equal 1, c.new(n: 1).n
++
++  c = Struct.new(:a, :b, :c, :d, :e, :f, :g, :h, :i, :j, :k, :l, :m, :n, keyword_init: true) do
++    def told = :told
++  end
++  assert_equal :told, c.new(a: 1).told
++end
+diff --git a/src/class.c b/src/class.c
+index c764850..4476b88 100644
+--- a/src/class.c
++++ b/src/class.c
+@@ -1731,9 +1731,11 @@ get_args_v(mrb_state *mrb, mrb_args_format format, void** ptr, va_list *ap)
+       else {
+         /* 14+1 == 15 so pack first */
+         if (argc == 14) {
+-          /* pack arguments and kdict */
++          /* pack arguments and kdict; the block moves with them */
++          mrb_value block = ci->stack[mrb_ci_bidx(ci)];
+           ci->stack[1] = mrb_ary_new_from_values(mrb, argc+1, &ci->stack[1]);
+           argc = ci->n = 15;
++          ci->stack[mrb_ci_bidx(ci)] = block;
+         }
+         else {
+           /* push kdict to packed arguments */
+-- 
+2.43.0
+
