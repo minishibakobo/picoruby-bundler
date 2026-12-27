@@ -88,7 +88,7 @@ probe("Prism.parse options encoding false") { Prism.parse("a", encoding: false).
 probe("Prism.parse options main_script") { Prism.parse("1", main_script: true).success? }
 probe("Prism.parse options partial_script") { Prism.parse("return", partial_script: true).success? }
 probe("Prism.parse options freeze") { Prism.parse("1 + 2", freeze: true).value.frozen? }
-probe("Prism.parse options attach_comments") { Prism.parse("# a\nb", attach_comments: true).attach_comments! }
+probe("Prism.parse options attach_comments") { Prism.parse("# a\nb", attach_comments: true).value.statements.body.first.location.leading_comments.map(&:slice) }
 probe("Prism.parse options scopes") { Prism.parse("a", scopes: [[:a]]).value.statements.body.first.class }
 probe("Prism.parse options scopes Prism::Scope") { Prism.parse("a", scopes: [Prism::Scope.new([:a], [])]).value.statements.body.first.class }
 probe("Prism.parse options scopes forwarding") { Prism.parse("foo(*, **, &, ...)", scopes: [Prism::Scope.new([], [:*, :**, :&, :"..."])]).success? }
@@ -100,7 +100,7 @@ probe("Prism.parse multibyte") { Prism.parse("あ = 'い'").value.statements.bod
 probe("Prism.parse multibyte offsets") { Prism.parse("'あ' + 1").value.statements.body.first.receiver.location.then { |l| [l.start_offset, l.end_offset, l.start_column, l.end_column] } }
 probe("Prism.parse binary source") { Prism.parse("a = \"\xff\"".b).success? }
 probe("Prism.parse empty") { Prism.parse("").value.statements.body }
-probe("Prism.parse heredoc") { Prism.parse("<<~A\n  x\nA\n").value.statements.body.first.parts.map(&:unescaped) }
+probe("Prism.parse heredoc") { Prism.parse("<<~A\n  x\n  y\nA\n").value.statements.body.first.parts.map(&:unescaped) }
 probe("Prism.parse regexp") { Prism.parse("/(?<a>b)/ =~ c").value.statements.body.first.class }
 probe("Prism.parse warnings") { Prism.parse("a = 1; a = 1; if (a = 1); end").warnings.map(&:message) }
 probe("Prism.parse magic comment") { Prism.parse("# frozen_string_literal: true\n'a'").magic_comments.map { |c| [c.key, c.value] } }

@@ -136,10 +136,11 @@ end
 
 files = PICORUBY::BUILD_FILES.map { |path| path.delete_prefix("#{File.expand_path("../..", __dir__)}/") }
 tracked = IO.popen(%w[git ls-files mrbgems examples/build_config], chdir: File.expand_path("../..", __dir__), &:readlines).map(&:chomp).reject { |path| path.end_with?(".md") }
-check("every file of the mrbgems and the build configs is an input", []) { tracked - files }
+check("every file of the mrbgems and the build configs is an input", [true, []]) { [tracked.size > 100, tracked - files] }
 
 Dir.mktmpdir do |directory|
   write(File.join(directory, "test/core/Gemfile.lock"), "json (3.3.2)")
+  check("the lock files are found", ["test/core/Gemfile.lock"]) { CacheKey.bundles(directory).keys }
   before = CacheKey.of("ruby", CacheKey.bundles(directory))
   check("the same lock files have the same key", before) { CacheKey.of("ruby", CacheKey.bundles(directory)) }
   check("another CRuby has another key", false) { before == CacheKey.of("ruby 2", CacheKey.bundles(directory)) }

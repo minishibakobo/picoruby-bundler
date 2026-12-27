@@ -151,11 +151,12 @@ The build config needs the following.
 rake test
 ```
 
-With `PICORUBY` unset, each task first runs `rake picoruby`, which builds PicoRuby at `PICORUBY_REVISION` in `test/cache/picoruby/<revision>` as `bundle picoruby build` does, and runs the tests with that binary. The build is made once and reused: `rake picoruby` builds only when an input of it differs, as described under "Building PicoRuby". `rake test` runs its tasks side by side, and `test/core/run.rb` and `test/stdlib/run.rb` run as many of their tests at a time as there are processors, or `JOBS`. The output has the order of the list. `rake picoruby:clean` removes the builds of other revisions under `test/cache/picoruby`. `PICORUBY=<binary> rake test` runs the tests with another binary. Files the tests generate go to `test/generated`; `tmp` is for investigation probes.
+With `PICORUBY` unset, each task first runs `rake picoruby`, which builds PicoRuby at `PICORUBY_REVISION` in `test/cache/picoruby/<revision>` as `bundle picoruby build` does, and runs the tests with that binary. The build is made once and reused: `rake picoruby` builds only when an input of it differs, as described under "Building PicoRuby". `rake test` runs `test:static`, then `test:compile`, then the others side by side, and `test/core/run.rb` and `test/stdlib/run.rb` run as many of their tests at a time as there are processors, or `JOBS`. The output has the order of the list. `rake picoruby:clean` removes the builds of other revisions under `test/cache/picoruby`. `PICORUBY=<binary> rake test` runs the tests with another binary. Files the tests generate go to `test/generated`; `tmp` is for investigation probes.
 
 | Task | What it checks |
 | --- | --- |
-| `rake test:static` | Checks every Ruby file of the repository without running it: it parses, has no comment, and RuboCop finds nothing with `.rubocop.yml`, which takes the cops for mistakes (`Lint` and `Security`) and none for style. A cop that forbids what this code does on purpose is off there, for all files or for the tests |
+| `rake test:static` | Checks every Ruby file without running it, before anything is built: it parses, has no comment, and each test is in the list of its suite. RuboCop runs with the cops of `Lint` on the files for CRuby. A line that is meant as it is has an entry in `test/static/allowed.txt`, `<file> \| <cop> \| <line> \| <reason>`, and an entry that nothing needs fails |
+| `rake test:compile` | Compiles every file that runs on PicoRuby with the `mrbc` of the build, and checks that it refuses the fixtures that are broken on purpose |
 | `rake test:build_inputs` | Checks that each input of the build of PicoRuby, and of what `tools/linux_verify.rb` keeps, asks for a new one when it differs, and that a file time alone does not |
 | `rake test:core` | Runs each test in `test/core`, those of the core classes, the standard library and the C extensions, as `test:stdlib` does |
 | `rake test:stdlib` | Runs each test in `test/stdlib` on CRuby and PicoRuby, and checks that both exit 0, print no `NG` line and the same standard output, and that every name in `<name>_methods.txt` is checked |
@@ -177,7 +178,7 @@ ruby test/frameworks/run.rb <framework> [<framework>...]
 
 | File | Contents |
 | --- | --- |
-| `<name>_test.rb` | After `require_relative "check"`, a series of `check(label, expected) { ... }`, `check_raises(label, klass, message)` and, in `test/core`, `observe(label) { ... }`, which prints the value or the exception for the comparison of the two outputs, ending with `check_finish`. Prints `ok <label>` on a match and `NG <label>: ...` otherwise |
+| `<name>_test.rb` | After `require_relative "check"`, a series of `check(label, expected) { ... }`, `check_raises(label, klass, message)` and, in `test/core`, `observe(label) { ... }`, which prints the value or the exception for the comparison of the two outputs, ending with `check_finish`, which prints the number of checks. A test that does not reach it, or has none, fails. Prints `ok <label>` on a match and `NG <label>: ...` otherwise |
 | `<name>_methods.txt` | The names of the methods and classes checked, one per line. CRuby's output needs an `ok` line whose label starts with that name as its first word. A list of a CRuby library's API is written by `dump_methods.rb`; a list of the behaviors one fix changes is written with its test |
 | `<name>_unsupported.txt` | Names from `<name>_methods.txt` that PicoRuby cannot match, as `<name>: <reason>`. These names need no `ok` line |
 

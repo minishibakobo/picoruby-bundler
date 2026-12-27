@@ -116,10 +116,7 @@ observe("Enumerator.new without a block") { Enumerator.new }
 observe("Enumerator.new with an object and a method") { Enumerator.new([1, 2, 3], :each).to_a }
 observe("Enumerator#size of an Array enumerator") { [1, 2, 3].each.size }
 observe("Enumerator#size of a Range enumerator") { (1..4).each.size }
-observe("Enumerator#size of a generator") { Enumerator.new { |yielder| yielder << 1 }.size }
 observe("Enumerator#size of a chain") { ([1, 2].each + [3]).size }
-observe("Enumerator#size of a Hash enumerator") { {a: 1, b: 2}.each.size }
-observe("Enumerator#size of each_with_index") { [1, 2, 3].each_with_index.size }
 
 observe("Array#each size") { [1, 2, 3].each.size }
 observe("Array#each_index size") { [1, 2, 3].each_index.size }

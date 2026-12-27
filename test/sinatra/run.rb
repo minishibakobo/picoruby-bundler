@@ -110,7 +110,14 @@ ensure
   servers.each { |server| stop_server(server) }
 end
 
+EXPECTED = {
+  "GET /" => 200, "GET /hello/picoruby" => 200, "POST /echo" => 200, "GET /redirect" => 302, "GET /halt" => 403, "GET /erb/world" => 200,
+  "GET /json" => 200, "GET /count" => 200, "GET /static.txt" => 200, "GET /nosuch" => 404, "beside an idle connection" => 200
+}.freeze
+
+answered = outputs["cruby"].scan(/^(\S+ \S+) -> (\d+)|^(beside an idle connection): (\d+)/).to_h { |route, code, idle, idle_code| [route || idle, (code || idle_code).to_i] }
 diffs = line_diff(outputs["cruby"], outputs["picoruby"])
+diffs << "CRuby answered #{answered}, expected #{EXPECTED}" unless answered == EXPECTED
 if diffs.empty?
   puts "PASS sinatra: #{outputs["cruby"].lines.size} lines match"
 else
