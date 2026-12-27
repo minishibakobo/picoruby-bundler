@@ -112,6 +112,20 @@ module CRubyCoreProcess
     fds
   end
 
+  def self.popen_directory(options)
+    directory = options.delete(:chdir)
+    raise Errno::ENOENT, directory.to_s if directory && !File.directory?(directory)
+    directory
+  end
+
+  def self.popen_redirects(options, opened)
+    return "" unless options.key?(:err)
+    value = options.delete(:err)
+    return "exec 2>&1; " if value == [:child, :out]
+    options[:err] = source(2, value, opened)
+    ""
+  end
+
   def self.outcome(status)
     return "exit #{status.exitstatus}" unless status.signaled?
     "SIG#{Signal.signame(status.termsig)} (signal #{status.termsig})#{" (core dumped)" if status.coredump?}"
@@ -190,21 +204,33 @@ class IO
         raise ArgumentError, "wrong number of arguments (given 0, expected 1+)" if command.empty?
         command = command.dup
         env = env.merge(command.shift) if command.first.is_a?(Hash)
-        CRubyCoreProcess.check(command.first) if String === command.first
+        opts = command.pop.merge(opts) if command.last.is_a?(Hash)
+        directory = CRubyCoreProcess.popen_directory(opts)
+        CRubyCoreProcess.check(command.first, directory) if String === command.first
         command = command.map { __system_quote(it) }.join(" ")
       elsif command != "-"
-        CRubyCoreProcess.check_string(command) if String === command
+        directory = CRubyCoreProcess.popen_directory(opts)
+        CRubyCoreProcess.check_string(command, directory) if String === command
       end
-      prefix = command == "-" ? "" : CRubyCoreProcess.env_prefix(env)
       args[0] = CRubyCoreOpenFlags.to_mruby(args[0]) unless args.empty?
-      unless block
-        io = __popen_command_string(prefix + command, *args, **opts)
-        CRubyCoreCoio.set_nonblock(io, true) if io
-        return io
-      end
-      __popen_command_string(prefix + command, *args, **opts) do |io|
-        CRubyCoreCoio.set_nonblock(io, true) if io
-        block.call(io)
+      opened = []
+      begin
+        prefix = ""
+        unless command == "-"
+          prefix = CRubyCoreProcess.popen_redirects(opts, opened) + CRubyCoreProcess.env_prefix(env)
+          prefix += "cd #{__system_quote(directory)} || exit 1; " if directory
+        end
+        unless block
+          io = __popen_command_string(prefix + command, *args, **opts)
+          CRubyCoreCoio.set_nonblock(io, true) if io
+          return io
+        end
+        __popen_command_string(prefix + command, *args, **opts) do |io|
+          CRubyCoreCoio.set_nonblock(io, true) if io
+          block.call(io)
+        end
+      ensure
+        opened.each(&:close)
       end
     end
   end
