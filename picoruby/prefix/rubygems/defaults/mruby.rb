@@ -21,6 +21,7 @@ def Gem.platform_defaults = %w[install update].to_h { [it, "--no-document"] }
 class Gem::Ext::Builder
   def build_extensions
     return if @spec.extensions.empty?
+    require "fileutils"
     unless PicorubyBundler.missing_extensions(@spec).empty?
       alert_warning "The C extension of #{@spec.full_name} is not built into PicoRuby, which compiles none here. The gem runs only as far as it does without it."
     end

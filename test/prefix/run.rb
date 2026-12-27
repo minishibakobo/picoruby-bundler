@@ -25,7 +25,23 @@ UNPACK = <<~RUBY
   puts File.file?(File.join(sources, "ext/racc/cparse/cparse.c"))
 RUBY
 
+EXTENSION_GEM = {
+  "probe.gemspec" => "Gem::Specification.new(\"probe\", \"1.0.0\") do |spec|\n  spec.summary = spec.author = \"probe\"\n  spec.files = [\"lib/probe.rb\"]\n  spec.extensions = [\"ext/probe/extconf.rb\"]\nend\n",
+  "ext/probe/extconf.rb" => "require \"mkmf\"\ncreate_makefile(\"probe/probe\")\n",
+  "lib/probe.rb" => "Probe = :loaded\n"
+}.freeze
+
+def make_repository(directory, files)
+  files.each do |name, content|
+    FileUtils.mkdir_p(File.dirname(File.join(directory, name)))
+    File.write(File.join(directory, name), content)
+  end
+  git = ["git", "-C", directory, "-c", "user.name=probe", "-c", "user.email=probe@example.com", "-c", "commit.gpgsign=false"]
+  [%w[init --quiet], %w[add .], %w[commit --quiet -m probe]].each { system(*git, *it, exception: true) }
+end
+
 def files(directory)
+
   Dir.glob("**/*", base: directory).select { File.file?(File.join(directory, it)) }.to_h { [it, File.binread(File.join(directory, it)).gsub(directory.b, "PREFIX".b)] }
 end
 
@@ -61,6 +77,10 @@ results = Dir.mktmpdir do |root|
   maker, again = File.join(root, "maker"), File.join(File.realpath(root), "again")
   FileUtils.mkdir_p(maker)
   File.write(File.join(maker, "Gemfile"), "source \"https://rubygems.org\"\n#{PLUGIN}")
+  repository, extension = File.join(root, "repository"), File.join(root, "extension")
+  make_repository(repository, EXTENSION_GEM)
+  FileUtils.mkdir_p(extension)
+  File.write(File.join(extension, "Gemfile"), "gem \"probe\", git: #{"file://#{repository}".inspect}\n")
   version = File.join(real, "lib/ruby/gems", RbConfig::CONFIG.fetch("ruby_version"))
 
   [
@@ -79,6 +99,8 @@ results = Dir.mktmpdir do |root|
     check("bundle exec ruby", '{"engine":"mruby","status":200}', run(app, "bundle", "exec", "ruby", "program.rb")),
     check("bundle exec with a command of a gem", /\ARack \d/, run(app, "bundle", "exec", "rackup", "--version")),
     check("a C extension that is not built in", /C extension of bcrypt_pbkdf-1\.1\.1 is not built into PicoRuby/, run(app, "gem", "install", "bcrypt_pbkdf", "-v", "1.1.1")),
+    check("bundle install of a C extension from git", /Bundle complete!/, run(extension, "bundle", "install")),
+    check("a gem from git without its C extension", "loaded", run(extension, "ruby", "-rbundler/setup", "-e", "require \"probe\"; puts Probe")),
     check("bundle install with the plugin", /Bundle complete!/, run(maker, "bundle", "install")),
     check("bundle picoruby install", /#{Regexp.escape(again)}\z/, run(maker, "bundle", "picoruby", "install", again, environment: { "PICORUBY" => File.expand_path(ENV.fetch("PICORUBY")) })),
     check("CRuby installs the commands and the libraries", "[]", [(%w[bin/ruby bin/gem bin/bundle bin/picoruby lib/picoruby/boot.rb] - made.keys).inspect, made.size > 500 ? 0 : 1]),
