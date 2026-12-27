@@ -159,6 +159,32 @@ check("IO.popen with an array and a write mode", "abc") do
     io.read
   end
 end
+check("IO.popen with err: [:child, :out]", "o\ne\n") { IO.popen(["sh", "-c", "echo o; echo e >&2"], err: [:child, :out], &:read) }
+check("IO.popen with err: [:child, :out] and a command string", "o\ne\n") { IO.popen("echo o; echo e >&2", err: [:child, :out], &:read) }
+check("IO.popen with err: and a path", "o\n") { IO.popen(["sh", "-c", "echo o; echo e >&2"], err: File::NULL, &:read) }
+check("IO.popen with err: and a path that the child writes to", ["o\n", "e\n"]) do
+  path = "#{ENV["TMPDIR"] || "/tmp"}/popen_err_#{Process.pid}"
+  output = IO.popen(["sh", "-c", "echo o; echo e >&2"], err: path, &:read)
+  error = File.read(path)
+  File.unlink(path)
+  [output, error]
+end
+check("IO.popen with chdir:", "/usr\n") { IO.popen(["pwd"], chdir: "/usr", &:read) }
+check("IO.popen with chdir: and a command string", "/usr\n") { IO.popen("pwd", chdir: "/usr", &:read) }
+check("IO.popen with chdir: and a relative program", "x\n") { IO.popen(["./sh", "-c", "echo x"], chdir: "/bin", &:read) }
+check("IO.popen with chdir: and a missing directory", "Errno::ENOENT") do
+  IO.popen(["pwd"], chdir: "/nonesuch_for_the_probe", &:read)
+rescue SystemCallError => error
+  error.class.name
+end
+check("IO.popen with an environment and options inside the array", "1\n") { IO.popen([{ "A" => "1" }, "sh", "-c", "echo $A >&2", { err: [:child, :out] }], &:read) }
+check("IO.popen with err: and r+", "abce\n") do
+  IO.popen(["sh", "-c", "cat; echo e >&2"], "r+", err: [:child, :out]) do |io|
+    io.write("abc")
+    io.close_write
+    io.read
+  end
+end
 check("IO.popen sets $? from an array command", 3) do
   IO.popen(["sh", "-c", "exit 3"]) { |io| io.read }
   $?.exitstatus
