@@ -21,9 +21,8 @@ JSON_2_TESTS = { "json_2" => "json", "json_common_2" => "json_common", "json_add
 
 def environment_of(name)
   return {} unless JSON_2_TESTS.key?(name)
-  lib = File.join(RbConfig::CONFIG["rubylibprefix"], "gems", RbConfig::CONFIG["ruby_version"], "gems", "json-#{JSON_2_VERSION}", "lib")
-  File.directory?(lib) or abort("run.rb: json #{JSON_2_VERSION} is not installed (BUNDLE_GEMFILE=test/core/json_2/Gemfile bundle install)")
-  { "JSON_VERSION" => JSON_2_VERSION, "JSON_LIB" => lib }
+  json = Gem::Specification.find_all_by_name("json", JSON_2_VERSION).first or abort("run.rb: json #{JSON_2_VERSION} is not installed (BUNDLE_GEMFILE=test/core/json_2/Gemfile bundle install)")
+  { "JSON_VERSION" => JSON_2_VERSION, "JSON_LIB" => File.join(json.full_gem_path, "lib") }
 end
 
 run_suite(ARGV.empty? ? NAMES : ARGV) do |name|

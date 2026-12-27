@@ -92,10 +92,11 @@ rebuilt_after("a binary that is not the one of the build") { |it| write(it.binar
 rebuilt_after("a broken record") { |it| write(it.record, "{") }
 sample do |it|
   Bundler::Picoruby::BuildInputs::VARIABLES.reject { |name| name == "CC" }.each do |name|
+    before = ENV[name]
     ENV[name] = "/nonexistent"
     check("#{name} asks for a build", false) { it.built? }
   ensure
-    ENV.delete(name)
+    ENV[name] = before
   end
   check("the variables of before ask for no build", true) { it.built? }
 end
