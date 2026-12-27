@@ -135,6 +135,13 @@ ensure
   File.utime(time, time, file)
 end
 
+Dir.mktmpdir do |root|
+  source, link = File.join(File.realpath(root), "source"), File.join(root, "link")
+  FileUtils.mkdir_p(source)
+  File.symlink(source, link)
+  check("a checkout behind a symbolic link builds in its real directory", File.join(source, "build")) { PICORUBY.build_environment(link, "build")["MRUBY_BUILD_DIR"] }
+end
+
 files = PICORUBY::BUILD_FILES.map { |path| path.delete_prefix("#{File.expand_path("../..", __dir__)}/") }
 tracked = IO.popen(%w[git ls-files mrbgems examples/build_config], chdir: File.expand_path("../..", __dir__), &:readlines).map(&:chomp).reject { |path| path.end_with?(".md") }
 check("every file of the mrbgems and the build configs is an input", [true, []]) { [tracked.size > 100, tracked - files] }

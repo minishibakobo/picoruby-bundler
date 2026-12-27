@@ -46,7 +46,7 @@ end
 
 GEMFILES = %w[test/core test/core/json_2 test/stdlib/bundler_require_fixtures test/frameworks test/sinatra].map { |directory| File.join(__dir__, directory, "Gemfile") }
 
-def install_bundle(gemfile) = Bundler.with_unbundled_env { sh({ "BUNDLE_GEMFILE" => gemfile }, "bundle", "install", "--quiet") }
+def install_bundle(gemfile) = sh(Bundler.unbundled_env.merge("BUNDLE_GEMFILE" => gemfile), "bundle", "install", "--quiet", unsetenv_others: true)
 
 def run_suite(name, script = "#{name}/run.rb")
   output, status = Open3.capture2e(RbConfig.ruby, File.join(__dir__, "test", script))
