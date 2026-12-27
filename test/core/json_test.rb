@@ -1,9 +1,9 @@
 require_relative "check"
-gem "json", ENV.fetch("JSON_VERSION", "2.18.0") if RUBY_ENGINE == "ruby"
+gem "json", ENV["JSON_VERSION"] if ENV["JSON_VERSION"] && RUBY_ENGINE == "ruby"
 require "json"
 require "stringio"
 
-DEFAULT_VERSION = JSON::VERSION == "2.18.0"
+JSON_2_18 = JSON::VERSION.start_with?("2.18.")
 VERSION_NUMBERS = JSON::VERSION.split(".").map(&:to_i)
 
 def since(*numbers)
@@ -11,15 +11,15 @@ def since(*numbers)
 end
 
 def verify(label, expected, &block)
-  DEFAULT_VERSION ? check(label, expected, &block) : observe(label, &block)
+  JSON_2_18 ? check(label, expected, &block) : observe(label, &block)
 end
 
 def verify_raises(label, klass, message, &block)
-  DEFAULT_VERSION ? check_raises(label, klass, message, &block) : observe(label, &block)
+  JSON_2_18 ? check_raises(label, klass, message, &block) : observe(label, &block)
 end
 
 def verify_hex(label, expected, &block)
-  DEFAULT_VERSION ? check(label, expected, &block) : observe(label) { block.call.unpack1("H*") }
+  JSON_2_18 ? check(label, expected, &block) : observe(label) { block.call.unpack1("H*") }
 end
 
 LS = [0x2028].pack("U")
@@ -375,7 +375,7 @@ check("JSON.generate writes hash keys through to_s", "{\"1\":2,\"a\":3,\"b\":4,\
 end
 check("JSON.generate writes string subclasses", "[\"x\",{\"k\":1}]") { JSON.generate([TestString.new("x"), {TestString.new("k") => 1}]) }
 check("JSON.generate writes hash and array subclasses", "{\"a\":1}[1]") { JSON.generate(TestHash[{"a" => 1}.to_a].tap { |h| h["a"] = 1 }.merge("a" => 1)) + JSON.generate(TestArray.new([1])) }
-check_raises("JSON.generate raises for a key whose to_s is not a String", TypeError, "can't convert Object to String (Object#to_s gives Integer)") do
+check_raises("JSON.generate raises for a key whose to_s is not a String", TypeError, "can't convert Object into String (Object#to_s gives Integer)") do
   key = Object.new
   def key.to_s
     1

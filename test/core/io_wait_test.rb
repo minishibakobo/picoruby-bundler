@@ -1,7 +1,6 @@
 require_relative "check"
 
-check("io/wait require returns true the first time", true) { require "io/wait" }
-check("io/wait require returns false the second time", false) { require "io/wait" }
+check("io/wait require returns false, since IO#wait is in the core", [true, false]) { [IO.method_defined?(:wait_readable), require("io/wait")] }
 
 check("IO::READABLE value", 1) { IO::READABLE }
 check("IO::PRIORITY value", 2) { IO::PRIORITY }
@@ -44,7 +43,7 @@ check_raises("IO#wait_readable with a NaN timeout", RangeError, "NaN out of Time
 check_raises("IO#wait_readable with a timeout too large for time_t", RangeError) { r.wait_readable(1e30) }
 check_raises("IO#wait_readable with a String timeout", TypeError, "can't convert String into time interval") { r.wait_readable("a") }
 check_raises("IO#wait_readable with a Symbol timeout", TypeError, "can't convert Symbol into time interval") { r.wait_readable(:a) }
-check_raises("IO#wait_readable with a true timeout", TypeError, "can't convert TrueClass into time interval") { r.wait_readable(true) }
+check_raises("IO#wait_readable with a true timeout", TypeError, "can't convert true into time interval") { r.wait_readable(true) }
 check_raises("IO#wait_readable with an Array timeout", TypeError, "can't convert Array into time interval") { r.wait_readable([]) }
 
 check("IO#wait_writable returns the receiver", true) { w.wait_writable(0).equal?(w) }
@@ -106,7 +105,7 @@ check_raises("IO#wait with :priority as a mode", ArgumentError, "unsupported mod
 check_raises("IO#wait with a mode only", ArgumentError, "unsupported mode: bogus") { r.wait(:bogus) }
 check_raises("IO#wait with a String after a timeout", ArgumentError, "Events must be positive integer!") { w.wait(0.01, "r") }
 check_raises("IO#wait with a String as the event mask", TypeError, "no implicit conversion of String into Integer") { w.wait("r", 0) }
-check_raises("IO#wait with nil as the event mask", TypeError, "no implicit conversion from nil to integer") { r.wait(nil, 0) }
+check_raises("IO#wait with nil as the event mask", TypeError, "no implicit conversion of nil into Integer") { r.wait(nil, 0) }
 check_raises("IO#wait with true as the event mask", TypeError, "no implicit conversion of true into Integer") { r.wait(true, 0) }
 check_raises("IO#wait with an Array as the event mask", TypeError, "no implicit conversion of Array into Integer") { r.wait([], 0) }
 check_raises("IO#wait with a zero event mask", ArgumentError, "Events must be positive integer!") { w.wait(0, 0) }
@@ -119,7 +118,7 @@ check_raises("IO#wait with a negative timeout after an event mask", ArgumentErro
 check_raises("IO#wait with a negative timeout only", ArgumentError, "time interval must not be negative") { r.wait(-1) }
 check_raises("IO#wait with a negative timeout after a mode", ArgumentError, "time interval must not be negative") { r.wait(:read, -1) }
 check_raises("IO#wait with a String timeout after an event mask", TypeError, "can't convert String into time interval") { r.wait(1, "x") }
-check_raises("IO#wait with a true timeout after an event mask", TypeError, "can't convert TrueClass into time interval") { r.wait(1, true) }
+check_raises("IO#wait with a true timeout after an event mask", TypeError, "can't convert true into time interval") { r.wait(1, true) }
 check_raises("IO#wait with a String timeout after a mode", TypeError, "can't convert String into time interval") { r.wait(:read, "x") }
 check_raises("IO#wait with a NaN timeout", RangeError, "NaN out of Time range") { r.wait(:read, Float::NAN) }
 check_raises("IO#wait with an infinite timeout", RangeError, "Inf out of Time range") { r.wait(:read, Float::INFINITY) }

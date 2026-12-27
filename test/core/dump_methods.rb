@@ -28,7 +28,8 @@ EXCEPTIONS = <<~'RUBY'
     mod.constants(false).sort.each do |c|
       next if mod == Object && c == :Ractor
       next if mod == IO && c == :Buffer
-      value = mod.const_get(c)
+      next if mod == Ruby && c == :Prism
+    value = mod.const_get(c)
       next unless value.is_a?(Module)
       name = path.empty? ? c.to_s : "#{path}::#{c}"
       puts name if value.is_a?(Class) && value <= Exception
@@ -149,6 +150,12 @@ lists["set"] = cruby("--disable-gems", "-e", SET_API) + ["Set#instance_variables
 
 lists["json"] = cruby("--disable-gems", "-e", JSON_API)
 
-lists["json_add"] = cruby("--disable-gems", "-e", JSON_ADD)
+json_2 = File.read(File.join(__dir__, "json_2/Gemfile.lock"))[/^    json \((\S+)\)$/, 1]
+lists["json_2"] = cruby("-e", JSON_API, json_2)
 
-lists["json_3.3"] = cruby("-e", JSON_API, "3.3.2")
+lists["json_add"] = cruby("-e", JSON_ADD, json_2)
+
+lists.each do |name, lines|
+  File.write(File.join(dir, "#{name}_methods.txt"), lines.uniq.sort.join("\n") + "\n")
+  puts "#{name}: #{lines.uniq.size}"
+end

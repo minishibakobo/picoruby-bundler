@@ -288,7 +288,6 @@ cruby_api_long(VALUE value)
     if (real > -9223372036854777856.0 && real < 9223372036854775808.0) return (long long)real;
     rb_raise(rb_eRangeError, "float %-.10g out of range of integer", real);
   }
-  if (mrb_nil_p(number)) mrb_raise(state, ERROR_CLASS("TypeError"), "no implicit conversion from nil to integer");
   if (!mrb_respond_to(state, number, rb_intern("to_int"))) {
     mrb_raisef(state, ERROR_CLASS("TypeError"), "no implicit conversion of %s into Integer", conversion_name(number));
   }
@@ -354,7 +353,9 @@ NUM2DBL(VALUE value)
 {
   if ((value & 3) != 2) {
     mrb_value number = from_value(value);
-    if (mrb_string_p(number)) mrb_raise(state, ERROR_CLASS("TypeError"), "no implicit conversion to float from string");
+    if (mrb_string_p(number) || (mrb_immediate_p(number) && !mrb_float_p(number) && !mrb_integer_p(number))) {
+      mrb_raisef(state, ERROR_CLASS("TypeError"), "no implicit conversion of %s into Float", conversion_name(number));
+    }
     return mrb_as_float(state, number);
   }
   if (value == (VALUE)0x8000000000000002) return 0.0;
@@ -2147,7 +2148,7 @@ rb_cmpint(VALUE order, VALUE left, VALUE right)
   if (NIL_P(order)) {
     mrb_value other = from_value(right);
     mrb_value shown = mrb_immediate_p(other) || mrb_float_p(other) ? mrb_inspect(state, other) : mrb_str_new_cstr(state, mrb_obj_classname(state, other));
-    mrb_raisef(state, ERROR_CLASS("ArgumentError"), "comparison of %s with %v failed", rb_obj_classname(left), shown);
+    mrb_raisef(state, ERROR_CLASS("ArgumentError"), "comparison of %s with %v failed: comparator returned nil", rb_obj_classname(left), shown);
   }
   long long number = cruby_api_long(order);
   return number > 0 ? 1 : number < 0 ? -1 : 0;
@@ -2487,7 +2488,7 @@ rb_convert_type(VALUE value, int type, const char *name, const char *method)
   VALUE converted = rb_check_funcall(value, rb_intern(method), 0, NULL);
   if (converted == Qundef) rb_raise(rb_eTypeError, "no implicit conversion of %s into %s", conversion_name(from_value(value)), name);
   if (!RB_TYPE_P(converted, type)) {
-    rb_raise(rb_eTypeError, "can't convert %s to %s (%s#%s gives %s)", rb_obj_classname(value), name, rb_obj_classname(value), method, rb_obj_classname(converted));
+    rb_raise(rb_eTypeError, "can't convert %s into %s (%s#%s gives %s)", rb_obj_classname(value), name, rb_obj_classname(value), method, rb_obj_classname(converted));
   }
   return converted;
 }

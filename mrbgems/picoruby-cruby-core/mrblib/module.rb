@@ -49,6 +49,8 @@ module CRubyCoreModuleSubclass
   end
 end
 
+def Class.allocate = raise(TypeError, "allocator undefined for Class")
+
 class Module
   def self.inherited(subclass)
     super

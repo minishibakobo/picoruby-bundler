@@ -30,3 +30,4 @@ Process.wait
 Process.wait2
 Process.waitpid
 Process.waitpid2
+Process.argv0

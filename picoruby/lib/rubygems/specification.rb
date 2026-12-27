@@ -112,7 +112,7 @@ module Gem
 
     REMOVED_METHODS = [:rubyforge_project=, :mark_version].freeze
 
-    RECORD_IVARS = %w[name summary description authors email homepage licenses metadata executables extensions bindir full_require_paths full_gem_path gem_dir gems_dir base_dir spec_dir spec_file extension_dir extensions_dir loaded_from bin_dir post_install_message requirements rdoc_options extra_rdoc_files autorequire rubygems_version specification_version].freeze
+    RECORD_IVARS = %w[name content_address summary description authors email homepage licenses metadata executables extensions bindir full_require_paths full_gem_path gem_dir gems_dir base_dir spec_dir spec_file extension_dir extensions_dir loaded_from bin_dir post_install_message requirements rdoc_options extra_rdoc_files autorequire rubygems_version specification_version].freeze
 
     def removed_method_calls
       @removed_method_calls ||= []
@@ -154,6 +154,8 @@ module Gem
     end
 
     attr_accessor :metadata
+
+    attr_accessor :content_address
 
     def author=(o)
       self.authors = [o]
@@ -217,6 +219,8 @@ module Gem
 
       add_dependency_with_type(gem, :runtime, requirements)
     end
+
+    def ruby_abi = Gem::ContentAddress.ruby_abi_for(required_ruby_version)
 
     def executables
       @executables ||= []
@@ -390,7 +394,8 @@ module Gem
       self.class === other &&
         name == other.name &&
         version == other.version &&
-        platform == other.platform
+        platform == other.platform &&
+        content_address == other.content_address
     end
 
     def abbreviate
@@ -572,7 +577,7 @@ module Gem
 
     alias_method :has_test_suite?, :has_unit_tests?
 
-    def hash = name.hash ^ version.hash
+    def hash = [name, version, platform, content_address].hash
 
     eval <<-RUBY, binding, __FILE__, __LINE__ + 1
       def set_nil_attributes_to_nil
@@ -595,6 +600,7 @@ module Gem
       @loaded_from = nil
       @original_platform = nil
       @installed_by_version = nil
+      @content_address = nil
 
       set_nil_attributes_to_nil
       set_not_nil_attributes_to_default_values
@@ -637,12 +643,19 @@ module Gem
     def base_dir
       return Gem.dir unless loaded_from
 
-      @base_dir ||= if default_gem?
+      @base_dir ||= if default_gem? || loaded_from_abi_scoped_spec_dir?
         File.dirname File.dirname File.dirname loaded_from
       else
         File.dirname File.dirname loaded_from
       end
     end
+
+    def loaded_from_abi_scoped_spec_dir?
+      !loaded_from.nil? &&
+        Gem::SpecificationRecord.abi_scoped_spec_dir?(File.dirname(loaded_from))
+    end
+
+    private :loaded_from_abi_scoped_spec_dir?
 
     def inspect
       if $DEBUG
@@ -696,7 +709,7 @@ module Gem
     end
 
     def name_tuple
-      Gem::NameTuple.new name, version, original_platform
+      Gem::NameTuple.new name, version, original_platform, content_address: content_address
     end
 
     def original_name
@@ -716,7 +729,9 @@ module Gem
     end
 
     def rdoc_options=(options)
-      @rdoc_options = Array options
+      @rdoc_options = Array(options).flat_map do |opt|
+        opt.is_a?(Hash) ? opt.to_a.flatten.map(&:to_s) : opt
+      end
     end
 
     def require_path = (val = require_paths) && val.first
@@ -759,7 +774,10 @@ module Gem
 
     def runtime_dependencies = dependencies.select(&:runtime?)
 
-    def same_attributes?(spec) = @@attributes.all? { |name, _default| send(name) == spec.send(name) }
+    def same_attributes?(spec)
+      @@attributes.all? { |name, _default| send(name) == spec.send(name) } &&
+        content_address == spec.content_address
+    end
 
     private :same_attributes?
 
@@ -773,7 +791,11 @@ module Gem
     def source = Gem::Source::Installed.new
 
     def spec_dir
-      @spec_dir ||= File.join base_dir, "specifications"
+      @spec_dir ||= if loaded_from && Gem::ContentAddress.content_addressed?(self)
+        File.dirname loaded_from
+      else
+        Gem::SpecificationRecord.specification_dir_for(self, base_dir)
+      end
     end
 
     def spec_file
@@ -807,11 +829,17 @@ module Gem
     end
 
     def to_ruby
+      content_addressed = Gem::ContentAddress.content_addressed?(self)
+      gem_suffix = content_addressed ? content_address : platform
       result = []
       result << "# -*- encoding: utf-8 -*-"
-      result << "#{Gem::StubSpecification::PREFIX}#{name} #{version} #{platform} #{raw_require_paths.join("\0")}"
+      result << "#{Gem::StubSpecification::PREFIX}#{name} #{version} #{gem_suffix} #{raw_require_paths.join("\0")}"
       result << "#{Gem::StubSpecification::PREFIX}#{extensions.join "\0"}" unless
         extensions.empty?
+      result << "#{Gem::StubSpecification::TARGET_PREFIX}platform=#{platform}" if content_addressed
+      result.each do |line|
+        raise Gem::Exception, "stub line #{line.dump} contains a newline" if line.include?("\n")
+      end
       result << nil
       result << "Gem::Specification.new do |s|"
 
@@ -820,6 +848,7 @@ module Gem
       unless platform.nil? || platform == Gem::Platform::RUBY
         result << "  s.platform = #{ruby_code original_platform}"
       end
+      result << "  s.content_address = #{ruby_code content_address} if s.respond_to? :content_address=" if content_addressed
       result << ""
 
       result << "  s.required_rubygems_version = #{ruby_code required_rubygems_version} if s.respond_to? :required_rubygems_version="
@@ -859,13 +888,20 @@ module Gem
       end
 
       unless dependencies.empty?
+        unless Integer === specification_version
+          raise Gem::Exception, "invalid specification_version: #{specification_version.inspect}"
+        end
+
         result << nil
         result << "  s.specification_version = #{specification_version}"
         result << nil
 
         dependencies.each do |dep|
           dep.instance_variable_set :@type, :runtime if dep.type.nil?
-          result << "  s.add_#{dep.type}_dependency(%q<#{dep.name}>.freeze, #{ruby_code dep.requirements_list})"
+          unless Gem::Dependency::TYPES.include?(dep.type)
+            raise Gem::Exception, "invalid dependency type: #{dep.type.inspect}"
+          end
+          result << "  s.add_#{dep.type}_dependency(#{ruby_code dep.name}, #{ruby_code dep.requirements_list})"
         end
       end
 
@@ -1161,7 +1197,7 @@ module Gem
 
       def all_names = @all.map(&:full_name)
 
-      def dirs = Gem.path.map { File.join(it, "specifications") }
+      def dirs = Gem::SpecificationRecord.dirs_from(Gem.path)
 
       def stubs_for(name) = @by_name[name] || []
 

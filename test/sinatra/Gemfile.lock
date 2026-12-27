@@ -1,3 +1,8 @@
+PATH
+  remote: ../..
+  specs:
+    bundler-picoruby (0.1.0)
+
 GEM
   remote: https://rubygems.org/
   specs:
@@ -28,12 +33,13 @@ PLATFORMS
   ruby
 
 DEPENDENCIES
+  bundler-picoruby!
   rackup
   sinatra
 
 CHECKSUMS
   base64 (0.3.0) sha256=27337aeabad6ffae05c265c450490628ef3ebd4b67be58257393227588f5a97b
-  bundler (4.0.12) sha256=7f8b757d28dfb636e7b24fba2344ac6dd13b5b24f4b46d62573d483f211825ac
+  bundler-picoruby (0.1.0)
   logger (1.7.0) sha256=196edec7cc44b66cfb40f9755ce11b392f21f7967696af15d274dde7edff0203
   mustermann (3.1.1) sha256=4c6170c7234d5499c345562ba7c7dfe73e1754286dcc1abb053064d66a127198
   rack (3.2.9) sha256=8235c1d08f0c461bedcff4413bbeba888173e5b09e1332ae951c98f0ee460dcc
@@ -44,4 +50,4 @@ CHECKSUMS
   tilt (2.10.0) sha256=b8c832e193e7e1c70a05d1c7154702499982d383c510c89d53127be468bba4f7
 
 BUNDLED WITH
-  4.0.12
+  4.1.4

@@ -58,7 +58,7 @@ check_raises("Hash#update rejects a Symbol", TypeError, "no implicit conversion 
 check_raises("Hash#replace rejects an Array", TypeError, "no implicit conversion of Array into Hash") { {}.replace([1]) }
 check_raises("Hash#merge! rejects an Object", TypeError, "no implicit conversion of Object into Hash") { {}.merge!(Object.new) }
 
-bad = "can't convert ConversionBadConvertible to Hash (ConversionBadConvertible#to_hash gives String)"
+bad = "can't convert ConversionBadConvertible into Hash (ConversionBadConvertible#to_hash gives String)"
 check_raises("Hash#merge! rejects a to_hash that gives a non Hash", TypeError, bad) { {}.merge!(ConversionBadConvertible.new) }
 check_raises("Hash#merge rejects a to_hash that gives a non Hash", TypeError, bad) { {}.merge(ConversionBadConvertible.new) }
 check_raises("Hash#update rejects a to_hash that gives a non Hash", TypeError, bad) { {}.update(ConversionBadConvertible.new) }
@@ -94,7 +94,7 @@ check("File.fnmatch? keeps plain strings", [true, false]) { [File.fnmatch?("*.rb
 check_raises("File.fnmatch rejects an Integer pattern", TypeError, "no implicit conversion of Integer into String") { File.fnmatch(1, "a") }
 check_raises("File.fnmatch rejects a nil path", TypeError, "no implicit conversion of nil into String") { File.fnmatch("a", nil) }
 check_raises("File.fnmatch rejects a Symbol path", TypeError, "no implicit conversion of Symbol into String") { File.fnmatch("a", :a) }
-check_raises("File.fnmatch rejects a to_str that gives a non String", TypeError, "can't convert ConversionBadStrLike to String (ConversionBadStrLike#to_str gives Integer)") { File.fnmatch(ConversionBadStrLike.new, "a") }
+check_raises("File.fnmatch rejects a to_str that gives a non String", TypeError, "can't convert ConversionBadStrLike into String (ConversionBadStrLike#to_str gives Integer)") { File.fnmatch(ConversionBadStrLike.new, "a") }
 check_raises("File.fnmatch? rejects an Object pattern", TypeError, "no implicit conversion of Object into String") { File.fnmatch?(Object.new, "a") }
 check_raises("File.fnmatch? rejects a true path", TypeError, "no implicit conversion of true into String") { File.fnmatch?("a", true) }
 
@@ -110,7 +110,7 @@ end
 check("IO.try_convert", [true, nil, nil, true, nil]) do
   [IO.try_convert($stdout).equal?($stdout), IO.try_convert(1), IO.try_convert("a"), IO.try_convert(ConversionIoLike.new($stdin)).equal?($stdin), IO.try_convert(ConversionIoLike.new(nil))]
 end
-check_raises("IO.try_convert rejects a to_io that gives a non IO", TypeError, "can't convert ConversionIoLike to IO (ConversionIoLike#to_io gives Integer)") { IO.try_convert(ConversionIoLike.new(1)) }
+check_raises("IO.try_convert rejects a to_io that gives a non IO", TypeError, "can't convert ConversionIoLike into IO (ConversionIoLike#to_io gives Integer)") { IO.try_convert(ConversionIoLike.new(1)) }
 
 class SizedByContent < Hash
   def size = sum { |_, value| value }

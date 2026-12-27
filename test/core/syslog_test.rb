@@ -53,7 +53,7 @@ check("Syslog::Macros#LOG_MASK to_int", 8) do
   end
   Syslog::LOG_MASK(o)
 end
-check_raises("Syslog::Macros#LOG_MASK nil", TypeError, "no implicit conversion from nil to integer") { Syslog::LOG_MASK(nil) }
+check_raises("Syslog::Macros#LOG_MASK nil", TypeError, "no implicit conversion of nil into Integer") { Syslog::LOG_MASK(nil) }
 check_raises("Syslog::Macros#LOG_MASK string", TypeError, "no implicit conversion of String into Integer") { Syslog::LOG_MASK("1") }
 check_raises("Syslog::Macros#LOG_MASK true", TypeError, "no implicit conversion of true into Integer") { Syslog::LOG_MASK(true) }
 check_raises("Syslog::Macros#LOG_MASK object", TypeError, "no implicit conversion of Object into Integer") { Syslog::LOG_MASK(Object.new) }
@@ -63,7 +63,7 @@ check_raises("Syslog::Macros#LOG_MASK bignum", RangeError, "bignum too big to co
 check_raises("Syslog::Macros#LOG_MASK float range", RangeError, "float 1e+20 out of range of integer") { Syslog::LOG_MASK(1e20) }
 check_raises("Syslog::Macros#LOG_MASK NaN", RangeError, "float NaN out of range of integer") { Syslog::LOG_MASK(Float::NAN) }
 check_raises("Syslog::Macros#LOG_MASK no argument", ArgumentError, "wrong number of arguments (given 0, expected 1)") { Syslog::LOG_MASK() }
-check_raises("Syslog::Macros#LOG_UPTO nil", TypeError, "no implicit conversion from nil to integer") { Syslog::LOG_UPTO(nil) }
+check_raises("Syslog::Macros#LOG_UPTO nil", TypeError, "no implicit conversion of nil into Integer") { Syslog::LOG_UPTO(nil) }
 
 module IncludesConstants
   include Syslog::Constants
@@ -250,7 +250,7 @@ check("Syslog.mask after close and open", DARWIN ? 255 : 15) do
   Syslog.close
   m
 end
-check_raises("Syslog.mask= nil", TypeError, "no implicit conversion from nil to integer") do
+check_raises("Syslog.mask= nil", TypeError, "no implicit conversion of nil into Integer") do
   Syslog.open("a")
   begin
     Syslog.mask = nil

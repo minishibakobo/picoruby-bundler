@@ -97,7 +97,7 @@ module CRubyCoreNumeric
       raise TypeError, "can't convert #{CRubyCoreConvert.type_name(value)} into Integer" unless value.respond_to?(:to_i)
       converted = value.to_i
       return converted if Integer === converted
-      raise TypeError, "can't convert #{value.class} to Integer (#{value.class}#to_i gives #{converted.class})"
+      raise TypeError, "can't convert #{value.class} into Integer (#{value.class}#to_i gives #{converted.class})"
     end
     parse(Integer, value) { __parse_integer(value, *base) }
   end
@@ -198,7 +198,7 @@ class Integer
     return nil unless value.respond_to?(:to_int)
     converted = value.to_int
     return converted if converted.nil? || Integer === converted
-    raise TypeError, "can't convert #{value.class} to Integer (#{value.class}#to_int gives #{converted.class})"
+    raise TypeError, "can't convert #{value.class} into Integer (#{value.class}#to_int gives #{converted.class})"
   end
 
   def [](offset, length = nil)

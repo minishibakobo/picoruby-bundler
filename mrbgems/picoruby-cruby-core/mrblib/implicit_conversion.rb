@@ -11,11 +11,10 @@ module CRubyCoreConvert
     raise TypeError, "no implicit conversion of #{type_name(value)} into #{type}" unless value.respond_to?(method)
     converted = value.public_send(method)
     return converted if type === converted
-    raise TypeError, "can't convert #{value.class} to #{type} (#{value.class}##{method} gives #{converted.class})"
+    raise TypeError, "can't convert #{value.class} into #{type} (#{value.class}##{method} gives #{converted.class})"
   end
 
   def self.long(value)
-    raise TypeError, "no implicit conversion from nil to integer" if value.nil?
     if Float === value && !(value.finite? && value > -9223372036854775808.0 && value < 9223372036854775808.0)
       raise RangeError, "float #{format("%-.10g", value)} out of range of integer"
     end

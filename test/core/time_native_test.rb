@@ -45,7 +45,7 @@ check("Time.new with a zone object", [946_652_400, 32_400, TokyoZone, "XST +0900
 check("Time#localtime with a zone object", [9, 9]) { [Time.at(0).localtime(TokyoZone.new).hour, Time.at(0).getlocal(TokyoZone.new).hour] }
 check("Time#+ and Time#- are exact", ["1999-12-31 23:59:59 2/3 UTC", 1, Rational(-9, 10)]) { [(Time.utc(2000, 1, 1) - Rational(1, 3)).inspect, (Time.at(0, 1, :nsec) + 5).nsec, (Time.at(0) - Rational(9, 10)).to_r] }
 check_raises("Time#+ of a Time", TypeError, "time + time?") { Time.at(0) + Time.at(0) }
-check_raises("Time#- of nil", TypeError, "can't convert NilClass into an exact number") { Time.at(0) - nil }
+check_raises("Time#- of nil", TypeError, "can't convert nil into an exact number") { Time.at(0) - nil }
 check("Time#round with floor and ceil", [Rational(12_346, 10_000), Rational(12_345, 10_000), Rational(12_346, 10_000), 2r]) { time = Time.at(1, 234_567_891, :nsec); [time.round(4), time.floor(4), time.ceil(4), time.ceil].map(&:to_r) }
 check("Time#<=> and Time#==", [-1, nil, false, true, true]) { [Time.at(0) <=> Time.at(0, 1, :nsec), Time.at(0) <=> 1, Time.at(0) == 1, Time.at(1) == Time.at(1.0), Time.at(1).eql?(Time.at(1.0))] }
 check("Time#hash", true) { Time.at(1).hash == Time.at(1).utc.hash }

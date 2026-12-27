@@ -236,12 +236,14 @@ observe("Set#flatten! without Sets") { Set[1].flatten! }
 observe("Set#flatten! of a recursive Set") { s = Set[1]; s << s; s.flatten! }
 observe("Set#join") { [Set[1, 2].join, Set[1, 2].join("-"), Set[1, [2, 3]].join(","), Set[].join] }
 observe("Set#to_set") { s = Set[1]; s.to_set.equal?(s) }
-observe("Set#to_set of a subclass") { s = SubSet[1]; [s.to_set.class, s.to_set.equal?(s), Set[1].to_set(SubSet).class] }
+observe("Set#to_set of a subclass") { s = SubSet[1]; [s.to_set.class, s.to_set.equal?(s)] }
+check_raises("Set#to_set with a class", ArgumentError, "wrong number of arguments (given 1, expected 0)") { Set[1].to_set(SubSet) }
 observe("Set#to_set with a block") { Set[1, 2].to_set { _1 * 2 } }
 observe("Enumerable#to_set of an Array") { [1, 2, 2].to_set }
 observe("Enumerable#to_set of a Range") { (1..3).to_set }
 observe("Enumerable#to_set of a Hash") { {1 => 2}.to_set }
-observe("Enumerable#to_set of a class") { [1].to_set(SubSet).class }
+check_raises("Enumerable#to_set with a class", ArgumentError, "wrong number of arguments (given 1, expected 0)") { [1].to_set(SubSet) }
+check_raises("Range#to_set with a class", ArgumentError, "wrong number of arguments (given 1, expected 0)") { (1..2).to_set(SubSet) }
 observe("Enumerable#to_set with a block") { [1, 2].to_set { _1 * 2 } }
 observe("Enumerable#to_set of a Struct") { Struct.new(:a, :b).new(1, 2).to_set }
 observe("Enumerable#to_set of an Enumerator") { [3, 1].each.to_set }

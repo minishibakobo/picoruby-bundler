@@ -13,7 +13,7 @@ There are two ways to use it.
 
 ## Requirements
 
-- CRuby 3.4 or later
+- CRuby 4.1.0 or later
 - git, a C compiler, make, tar, xz, patch and OpenSSL, to build PicoRuby
 - libffi with its headers (`libffi-dev` on Debian and Ubuntu) for the fiddle gem, which is left out without it
 
@@ -104,6 +104,7 @@ The linked issues have the causes.
 | `IO::Buffer` is not defined | [#15](https://github.com/bash0C7/picoruby-bundler/issues/15) |
 | `Thread`, `StringIO`, `Pathname`, `bigdecimal`, `digest`, `etc`, `openssl` and `zlib` are PicoRuby's built-in ones and lack parts of CRuby's: `openssl` has digests, HMAC, PBKDF2 and AES in CBC and GCM and a TLS 1.2 client, but no TLS server, client certificates or public keys | [#17](https://github.com/bash0C7/picoruby-bundler/issues/17) |
 | A few messages of errors differ, such as that of a path with a null byte | [#14](https://github.com/bash0C7/picoruby-bundler/issues/14) |
+| Most of the methods and arguments that CRuby 4.1.0 added to the core classes, such as `Integer#bit_count` and `Array#index(value, offset:)`, are missing | [#26](https://github.com/bash0C7/picoruby-bundler/issues/26) |
 | `Prism.parse_stream` and `Prism::StringQuery` are not defined | The README of `picoruby-prism` in PicoRuby |
 | ffi cannot run a callback on a thread that a C library started, and ends the process with a message | |
 

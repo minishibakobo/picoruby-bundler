@@ -1,9 +1,11 @@
+Gem::AtomicFileWriter
 Gem::BUNDLED_GEMS
 Gem::BasicSpecification
 Gem::CIDetector
 Gem::CommandLineError
 Gem::ConfigFile
 Gem::ConflictError
+Gem::ContentAddress
 Gem::DEFAULT_HOST
 Gem::DEFAULT_SOURCE_DATE_EPOCH
 Gem::Dependency
@@ -21,13 +23,11 @@ Gem::FormatException
 Gem::GEM_DEP_FILES
 Gem::GemNotFoundException
 Gem::GemNotInHomeException
-Gem::ImpossibleDependenciesError
 Gem::InstallError
 Gem::Installer
 Gem::InvalidSpecificationException
 Gem::LOADED_SPECS_MUTEX
 Gem::Licenses
-Gem::List
 Gem::LoadError
 Gem::MARSHAL_SPEC_DIR
 Gem::MissingSpecError

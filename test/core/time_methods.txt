@@ -11,3 +11,4 @@ Time.rfc822
 Time.strptime
 Time.xmlschema
 Time.zone_offset
+Time.rfc3339

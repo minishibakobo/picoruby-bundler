@@ -23,14 +23,17 @@ features = opt_features + features
 
 $VERBOSE = { "true" => true, "false" => false, "nil" => nil }.fetch(verbose) unless verbose.empty?
 
-$LOAD_PATH.unshift(*includes.map { File.expand_path(it) })
-features.each { require it }
-
 source = ENV.delete("PICORUBY_RUBY_SCRIPT")
 if ENV.delete("PICORUBY_RUBY_SEARCH") == "true" && ARGV.first && !ARGV.first.include?("/")
   found = ENV["PATH"].to_s.split(":").map { File.join(it, ARGV.first) }.find { File.file?(it) }
   ARGV[0] = found if found
 end
+$0 = source ? "-e" : ARGV.first || "-"
+Process.argv0
+
+$LOAD_PATH.unshift(*includes.map { File.expand_path(it) })
+features.each { require it }
+
 if source
   $0 = "-e"
 elsif ARGV.empty? || ARGV.first == "-"

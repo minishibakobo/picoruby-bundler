@@ -92,7 +92,7 @@ class IO
     return nil unless obj.respond_to?(:to_io)
     io = obj.to_io
     return io if io.nil? || IO === io
-    raise TypeError, "can't convert #{obj.class} to IO (#{obj.class}#to_io gives #{io.class})"
+    raise TypeError, "can't convert #{obj.class} into IO (#{obj.class}#to_io gives #{io.class})"
   end
 end
 

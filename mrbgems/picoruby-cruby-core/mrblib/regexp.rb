@@ -68,14 +68,12 @@ class Regexp
     return nil unless object.respond_to?(:to_regexp)
     converted = object.to_regexp
     return converted if converted.nil? || converted.is_a?(Regexp)
-    raise TypeError, "can't convert #{object.class} to Regexp (#{object.class}#to_regexp gives #{converted.class})"
+    raise TypeError, "can't convert #{object.class} into Regexp (#{object.class}#to_regexp gives #{converted.class})"
   end
 
   def self.__timeout_value(value)
     return nil if value.nil?
-    raise TypeError, "no implicit conversion to float from string" if value.is_a?(String)
-    raise TypeError, "no implicit conversion to float from true" if true.equal?(value)
-    raise TypeError, "no implicit conversion to float from false" if false.equal?(value)
+    raise TypeError, "no implicit conversion of #{CRubyCoreConvert.type_name(value)} into Float" if String === value || Symbol === value || true.equal?(value) || false.equal?(value)
     raise TypeError, "can't convert #{value.class} into Float" unless value.is_a?(Numeric)
     seconds = value.to_f
     return nil if seconds.nan?
@@ -141,6 +139,7 @@ class Regexp
     private :__initialize_engine
 
     def initialize(*args, timeout: nil)
+      raise FrozenError.new("can't modify frozen Regexp: #{inspect}", receiver: self) if frozen?
       source = args[0]
       option = args[1]
       original = nil
@@ -176,6 +175,16 @@ class Regexp
         bits |= NOENCODING if option.include?("n")
       end
       @__encoding_bits = bits
+      freeze if instance_of?(Regexp)
+      self
+    end
+
+    alias_method :__initialize_copy_engine, :initialize_copy
+    private :__initialize_copy_engine
+
+    def initialize_copy(original)
+      __initialize_copy_engine(original)
+      freeze if instance_of?(Regexp)
       self
     end
   end

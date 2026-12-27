@@ -2,6 +2,7 @@ Gem.activated_gem_paths
 Gem.add_to_load_path
 Gem.binary_mode
 Gem.bindir
+Gem.bundler_activation_complete?
 Gem.cache_home
 Gem.clear_default_specs
 Gem.clear_paths
@@ -45,6 +46,7 @@ Gem.find_unresolved_default_spec
 Gem.finish_resolve
 Gem.freebsd_platform?
 Gem.gemdeps
+Gem.global_gem_cache_path
 Gem.host
 Gem.host=
 Gem.install
@@ -97,6 +99,7 @@ Gem.read_binary
 Gem.refresh
 Gem.register_default_spec
 Gem.ruby
+Gem.ruby_abi
 Gem.ruby_api_version
 Gem.ruby_engine
 Gem.ruby_version
@@ -119,6 +122,7 @@ Gem.try_activate
 Gem.ui
 Gem.use_gemdeps
 Gem.use_paths
+Gem.use_psych?
 Gem.user_dir
 Gem.user_home
 Gem.vendor_dir

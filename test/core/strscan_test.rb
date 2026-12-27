@@ -4,7 +4,7 @@ require "strscan"
 check("StringScanner.must_C_version", StringScanner) { StringScanner.must_C_version }
 check("StringScanner.must_C_version returns the class", true) { StringScanner.must_C_version.equal?(StringScanner) }
 check("StringScanner::Error is a StandardError", [StringScanner::Error, StandardError]) { StringScanner::Error.ancestors.first(2) }
-check("StringScanner::Error is ScanError", true) { ScanError.equal?(StringScanner::Error) }
+check("StringScanner::Error has no name ScanError", [StandardError, false]) { [StringScanner::Error.superclass, Object.const_defined?(:ScanError)] }
 check("StringScanner#string", "abc") { s = StringScanner.new("abc"); s.string }
 check("StringScanner#string shares the argument", true) { str = +"abc"; s = StringScanner.new(str); s.string.equal?(str) }
 check("StringScanner#string=", ["xyz", 0, nil, "xyz", "x"]) { s = StringScanner.new("abc"); s.scan(/a/); r = (s.string = "xyz"); [r, s.pos, s.matched, s.string, s.scan(/x/)] }

@@ -20,7 +20,7 @@ It writes only below `tmp/linux_verify`, or also below `test/cache`, `test/gener
 
 | Entry | Why |
 | --- | --- |
-| `ruby` | One version of CRuby, checked by its SHA256 and built below `tmp/linux_verify`, so that the CRuby of the machine makes no difference. The tests take json 2.18.0 from it as a default gem, which CRuby has up to 4.0.9: 4.0.10 has 2.18.3 |
+| `ruby` | One version of CRuby, checked by its SHA256 and built below `tmp/linux_verify`, so that the CRuby of the machine makes no difference. The expected values of the tests are those of this version and its default gems, such as json 3.3.2 |
 | `path`, `pass` | The whole environment of the run, with `HOME`. `pass` names the variables that the network of the machine may need. No other variable is there, so `LANG`, `TZ`, `CFLAGS` or a setting of Bundler in the home directory changes nothing, and the run is that of a fresh container |
 
 Do not work around another failure here. Report it, so that it is fixed in the repository.

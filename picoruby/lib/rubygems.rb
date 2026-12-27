@@ -35,6 +35,14 @@ module Gem
 
   def self.user_home = Dir.home
 
+  def self.cache_home
+    @cache_home ||= ENV["XDG_CACHE_HOME"] || File.join(Gem.user_home, ".cache")
+  end
+
+  def self.global_gem_cache_path = File.join(cache_home, "gem", "gems")
+
+  def self.use_psych? = false
+
   def self.default_specifications_dir
     @default_specifications_dir ||= File.join(Gem.default_dir, "specifications", "default")
   end
@@ -178,6 +186,21 @@ module Gem
   end
   private_class_method :executable_path
 
+  def self.bundler_activation_complete?
+    return false if ENV["DEBUG_RESOLVER"] || !Gem::Specification.unresolved_deps.empty?
+
+    Gem.loaded_specs.each_value.all? do |loaded|
+      next false unless loaded.runtime_dependencies.empty?
+      next false if loaded.ignored?
+      next false unless loaded.required_ruby_version.satisfied_by?(Gem.ruby_version)
+      next false unless loaded.required_rubygems_version.satisfied_by?(Gem.rubygems_version)
+      next false unless Gem::Platform.installable?(loaded)
+
+      installed = Gem::Specification.find_all_by_name(loaded.name, "= #{loaded.version}")
+      installed.one? && installed.first.equal?(loaded)
+    end
+  end
+
   def self.bundled_spec_for_exe(gem_name, exec_name)
     specs = Specification.to_h { [it.name, it] }
     named = specs[gem_name]
@@ -210,6 +233,8 @@ module Gem
     @ruby_version ||= Gem::Version.new(@ruby_version_string)
   end
 
+  def self.ruby_abi = ruby_version.segments.first(2).join(".")
+
   def self.rubygems_version
     @rubygems_version ||= Gem::Version.new(VERSION)
   end
@@ -219,6 +244,7 @@ module Gem
     [$1, $2.to_i]
   end
 
+  require "rubygems/util/atomic_file_writer"
   require "rubygems/deprecate"
   require "rubygems/exceptions"
   require "rubygems/target_rbconfig"
@@ -229,10 +255,10 @@ module Gem
 
   autoload :BUNDLED_GEMS, "bundled_gems"
   autoload :CIDetector, "rubygems/ci_detector"
+  autoload :ContentAddress, "rubygems/content_address"
   autoload :DependencyList, "rubygems/dependency_list"
   autoload :Installer, "rubygems/installer"
   autoload :Licenses, "rubygems/util/licenses"
-  autoload :List, "rubygems/util/list"
   autoload :PathSupport, "rubygems/path_support"
   autoload :RequestSet, "rubygems/request_set"
   autoload :Resolver, "rubygems/resolver"
