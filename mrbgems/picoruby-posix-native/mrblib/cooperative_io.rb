@@ -81,6 +81,15 @@ module CRubyCoreCoio
     data && outbuf
   end
 
+  def self.character(io)
+    io.__ungetbyte_native(nil)
+    until (character = PosixNative.take_character(io, false))
+      wait([io], nil)
+      return PosixNative.take_character(io, true) if PosixNative.read_ahead(io) == 0
+    end
+    character
+  end
+
   def self.line(io, separator)
     text = io.binmode? ? "".b : ""
     last = separator && separator[-1]
@@ -123,7 +132,7 @@ module CRubyCoreCoio
 end
 
 class IO
-  [:getc, :getbyte, :readchar, :readbyte, :eof?, :eof].each do |name|
+  [:getbyte, :readbyte, :eof?, :eof].each do |name|
     native = :"__coio_#{name}"
     alias_method native, name
     define_method(name) do
@@ -131,6 +140,16 @@ class IO
       __send__(native)
     end
   end
+
+  alias __coio_getc getc
+
+  def getc
+    return CRubyCoreCoio.character(self) unless binmode? || CRubyCoreCoio.plain?(self)
+    CRubyCoreCoio.wait_readable(self) if CRubyCoreCoio.active?(self)
+    __coio_getc
+  end
+
+  def readchar = getc || raise(EOFError, "end of file reached")
 
   alias __coio_sysread sysread
   alias __coio_read read

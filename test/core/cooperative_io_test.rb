@@ -298,6 +298,73 @@ check("IO#read lets main finish while a Thread stays blocked in read", true) do
   true
 end
 
+def read_pieces(*pieces)
+  reader, writer = IO.pipe
+  thread = Thread.new do
+    pieces.each do |piece|
+      writer.write(piece.b)
+      sleep 0.02
+    end
+    writer.close
+  end
+  value = yield reader
+  thread.join
+  value
+end
+
+SPLIT = ["a\xE6", "\x97", "\xA5\xF0\x9F", "\x98\x80\n"].freeze
+check("IO#gets waits for the rest of a character", "a日😀\n") { read_pieces(*SPLIT, &:gets) }
+check("IO#gets with a limit waits for the rest of a character", "a日") { read_pieces(*SPLIT) { |io| io.gets("\n", 2) } }
+check("IO#readline waits for the rest of a character", "a日😀\n") { read_pieces(*SPLIT, &:readline) }
+check("IO#readlines waits for the rest of a character", ["a日😀\n"]) { read_pieces(*SPLIT, &:readlines) }
+check("IO#each_line waits for the rest of a character", ["a日😀\n"]) { read_pieces(*SPLIT) { |io| io.each_line.to_a } }
+check("IO#each_char waits for the rest of a character", ["a", "日", "😀", "\n"]) { read_pieces(*SPLIT) { |io| io.each_char.to_a } }
+check("IO#getc waits for the rest of a character", ["a", "日", "😀"]) { read_pieces(*SPLIT) { |io| [io.getc, io.getc, io.getc] } }
+check("IO#readchar waits for the rest of a character", ["a", "日", "UTF-8"]) do
+  read_pieces(*SPLIT) { |io| [io.readchar, character = io.readchar, character.encoding.to_s] }
+end
+check("IO#getc in binary mode returns each byte", ["a".b, "\xE6".b, "\x97".b]) { read_pieces(*SPLIT) { |io| io.binmode && [io.getc, io.getc, io.getc] } }
+check("IO#gets does not wait after a byte that begins no character", ["\xFF\n", "\xE0\x80\n", "\xED\xA0\x80\n"]) do
+  reader, writer = IO.pipe
+  ["\xFF\n", "\xE0\x80\n", "\xED\xA0\x80\n"].map do |line|
+    writer.write(line)
+    reader.gets
+  end
+end
+check("IO#getc returns a byte that begins no character by itself", ["\xE6", "a", "\xF5", "\x80"]) do
+  read_pieces("\xE6a\xF5\x80") { |io| [io.getc, io.getc, io.getc, io.getc] }
+end
+check("IO#getc returns what is there of a character at the end", ["\xE6\x97", nil]) { read_pieces("\xE6", "\x97") { |io| [io.getc, io.getc] } }
+check("IO#readchar at the end", ["日", EOFError]) do
+  read_pieces("\xE6", "\x97\xA5") do |io|
+    first = io.readchar
+    begin
+      io.readchar
+    rescue EOFError => e
+      [first, e.class]
+    end
+  end
+end
+check("IO#getc of a command waits for the rest of a character", "日") do
+  IO.popen(["sh", "-c", "printf '\\346'; sleep 0.02; printf '\\227'; sleep 0.02; printf '\\245'"], &:getc)
+end
+check("IO#ungetc before the rest of a character", ["b", "日"]) do
+  read_pieces("a\xE6", "\x97\xA5") do |io|
+    io.getc
+    io.ungetc("b")
+    [io.getc, io.getc]
+  end
+end
+check("IO#getc across the buffer", [4095, "日", "b"]) do
+  reader, writer = IO.pipe
+  thread = Thread.new { writer.write("#{"a" * 4095}日b"); writer.close }
+  size = 0
+  size += 1 while (character = reader.getc) == "a"
+  rest = reader.getc
+  thread.join
+  [size, character, rest]
+end
+
 autoload :CooperativeIoAutoloaded, File.join(__dir__, "cooperative_io_fixtures/autoloaded.rb")
 check("IO#read of a command inside an autoload while another Thread exists", "from-autoload\n") do
   other = Thread.new { sleep 5 }
