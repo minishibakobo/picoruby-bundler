@@ -27,6 +27,8 @@ class Socket
       __coio_connect(sockaddr)
     rescue Errno::EINPROGRESS, Errno::EAGAIN
       raise Errno::ETIMEDOUT, "user specified timeout" unless IO.select(nil, [self], nil, seconds)
+      failure = getsockopt(SOL_SOCKET, SO_ERROR).int
+      raise SystemCallError.new(nil, failure) unless failure == 0
       begin
         __coio_connect(sockaddr)
       rescue Errno::EISCONN
