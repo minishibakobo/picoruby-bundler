@@ -186,7 +186,6 @@ module Bundler
         checks << [status.success? && out.start_with?("picoruby"), "picoruby binary: #{binary} RUBY_DESCRIPTION=#{out.strip.inspect}"]
       end
 
-
       lock = Bundler.default_lockfile.to_s
       gemfile = Bundler.default_gemfile.to_s
       generated = HOME_FILES.map { File.join(dir, it) } + BUNDLE_FILES.map { File.join(bundle_dir(dir, gemfile), it) }
@@ -201,8 +200,15 @@ module Bundler
         checks << [false, "#{lock}: missing or a generated file missing, cannot compare mtime"]
       end
 
-      checks.each { |ok, message| puts "#{ok ? "ok" : "NG"} #{message}" }
-      checks.all?(&:first) ? 0 : 1
+      checks.concat(extension_checks(binary)) if checks.first.first
+      checks.each { |ok, message| puts "#{{ true => "ok", false => "NG", nil => "??" }.fetch(ok)} #{message}" }
+      checks.none? { |ok, _| ok == false } ? 0 : 1
+    end
+
+    def self.extension_checks(binary)
+      Extensions.report(binary, Extensions.records(Bundler.definition.specs))
+    rescue GemNotFound => error
+      [[false, "gems of the bundle: #{error.message.lines.first.chomp}"]]
     end
 
     def self.write(dir, gemfile, dependencies, specs)

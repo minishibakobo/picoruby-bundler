@@ -83,6 +83,44 @@ module Bundler
         (built + listed).reject { it.include?(".dSYM/") }.map { it.delete_suffix(suffix).sub(%r{(?<=/)\d+\.\d+/(?=[^/]+\z)}, "") }.uniq.sort
       end
 
+      FUNCTION = /\A_?((?:rb|ruby|onig|onigenc)_\w+)(?:@.*)?\z/
+      DESCRIBE = "puts CRubyApi.digest, CRubyApi.exports.size, CRubyApi.exports, ARGV.select { CRubyApi.provides?(it) }"
+
+      def self.report(binary, records)
+        output, error, status = Open3.capture3(binary, "-e", DESCRIBE, *records.flat_map { it["features"] }.uniq)
+        return [[false, "C extensions: #{binary} does not tell which functions it has: #{error.lines.first.to_s.chomp}"]] unless status.success?
+        digest, size, *lines = output.lines(chomp: true)
+        functions, provided = lines.take(size.to_i), lines.drop(size.to_i)
+        records.map { |record| check(record, digest, functions, provided) }
+      end
+
+      def self.check(record, digest, functions, provided)
+        name = "the C extension of #{record.fetch("name")}-#{record.fetch("version")}"
+        return [true, "#{name} is not used: PicoRuby has its features"] if record["features"].any? && (record["features"] - provided).empty?
+        files = built_files(record, digest)
+        return [nil, "#{name} is not checked: it is not built yet"] if files.empty?
+        lacking = called_functions(files) - functions
+        return [true, "#{name} calls only functions that PicoRuby has"] if lacking.empty?
+        [nil, "#{name} may call functions that PicoRuby lacks: #{lacking.join(" ")}"]
+      end
+
+      def self.built_files(record, digest)
+        built = Dir.glob(File.join(CACHE, digest, record.fetch("full_name"), "**", "*.#{DLEXT}"))
+        return built unless built.empty?
+        suffix, version = RbConfig::CONFIG.values_at("DLEXT", "MAJOR").then { |extension, major| [".#{extension}", "#{major}.#{RbConfig::CONFIG["MINOR"]}"] }
+        record["libraries"].product(record["features"]).flat_map do |library, feature|
+          directory, base = File.split(File.join(library, "#{feature}#{suffix}"))
+          [File.join(directory, base), File.join(directory, version, base)]
+        end.select { File.file?(it) }.uniq
+      end
+
+      def self.called_functions(files)
+        arguments = RUBY_PLATFORM.include?("darwin") ? ["-u"] : ["-D", "--undefined-only"]
+        output, status = Open3.capture2("nm", *arguments, *files)
+        status.success? or raise "picoruby: nm failed for #{files.join(" ")}"
+        output.lines.filter_map { it.split.last.to_s[FUNCTION, 1] }.uniq.sort
+      end
+
       def self.build_all(digest, records)
         target, queue = Target.new(digest), Thread::Queue.new(records).tap(&:close)
         ENV.update(target.environment)

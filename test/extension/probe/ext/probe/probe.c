@@ -5,6 +5,7 @@
 #include <ruby/thread_native.h>
 #include <ruby/version.h>
 #include <ruby/util.h>
+#include <ruby/debug.h>
 
 static VALUE sets(VALUE self) {
   VALUE set = rb_set_new_capa(4);
@@ -104,6 +105,8 @@ static VALUE ends(VALUE self) {
   return rb_funcall(rb_define_module_id(rb_intern("Unused")), rb_intern("name"), 0);
 }
 
+static VALUE lacking(VALUE self) { VALUE frame; int line; return INT2NUM(rb_profile_frames(0, 1, &frame, &line)); }
+
 void Init_plus(VALUE probe);
 
 void Init_probe(void) {
@@ -111,7 +114,7 @@ void Init_probe(void) {
 #define FUNCTION(name, count) rb_define_singleton_method(probe, #name, name, count)
   FUNCTION(sets, 0); FUNCTION(coerce, 2); FUNCTION(relop, 2); FUNCTION(frozen, 1); FUNCTION(frozen2, 0); FUNCTION(update, 1); FUNCTION(splat, 1); FUNCTION(names, 0); FUNCTION(provide, 0);
   FUNCTION(quit, 0); FUNCTION(version, 0); FUNCTION(maybe, 1); FUNCTION(descriptors, 1); FUNCTION(locks, 0); FUNCTION(garbage, 1);
-  FUNCTION(pack, 5); FUNCTION(unpack, 4); FUNCTION(nest, 2); FUNCTION(pair, 2); FUNCTION(pointers, 0); FUNCTION(survivors, 1); FUNCTION(ends, 0);
+  FUNCTION(pack, 5); FUNCTION(unpack, 4); FUNCTION(nest, 2); FUNCTION(pair, 2); FUNCTION(pointers, 0); FUNCTION(survivors, 1); FUNCTION(ends, 0); FUNCTION(lacking, 0);
   VALUE sink = rb_define_class_under(probe, "Sink", rb_cObject);
   rb_define_method(sink, "<<", rb_io_addstr, 1);
   rb_define_method(sink, "print", rb_io_print, -1);

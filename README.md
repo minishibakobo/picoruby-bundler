@@ -78,7 +78,16 @@ The gem's own `extconf.rb` builds its extension, with nothing here written for a
 
 ## When something does not run
 
-- `bundle picoruby doctor` tells whether everything that `exec` needs is in place.
+- `bundle picoruby doctor` tells whether everything that `exec` needs is in place, and compares the functions that the C extension of each gem in the bundle calls with those that PicoRuby has.
+
+  | Line | Meaning |
+  | --- | --- |
+  | `ok ... calls only functions that PicoRuby has` | No function is missing. The gem can still meet a limit of PicoRuby itself, such as `Fiber.yield` in a block that a C function calls |
+  | `ok ... is not used` | PicoRuby has the features of the gem built in |
+  | `?? ... may call functions that PicoRuby lacks: ...` | The extension names these functions. Only a program that gets to such a call has the `NotImplementedError`, so the gem may work |
+  | `?? ... is not checked` | The extension is not built yet. Run `bundle install` |
+
+  A `??` line leaves the exit status as it is. An `NG` line makes it 1.
 - The next section lists what differs from CRuby.
 
 ## Known limitations
