@@ -39,7 +39,8 @@ module PicorubyBundler
         bundle = eval(File.read(File.join(dir, "bundle.literals")))
       end
       @bundle = bundle
-      add_load_path(bundle["load_path"])
+      use_extensions(bundle["extensions"], File.join(dir, "bundle.literals"))
+      add_load_path(bundle["load_path"].map { @extension_directories.fetch(it, it) })
       Gem.load_literals(File.join(dir, "rubygems.literals"))
       set_environment(bundle["environment"].merge("BUNDLE_GEMFILE" => gemfile))
     end
@@ -49,7 +50,39 @@ module PicorubyBundler
       $LOAD_PATH[index, 0] = paths.reject { $LOAD_PATH.include?(it) }
     end
 
+    def use_extensions(records = [], file = nil)
+      names = records.map { it["name"] }
+      @extensions = records + EXTENSIONS.reject { names.include?(it["name"]) }
+      @extension_files = [file, File.join(HOME, "boot.literals")].compact
+      directory = File.join(EXTENSION_CACHE, CRubyApi.digest)
+      @extension_directories = @extensions.to_h { [it["extension_dir"], File.join(directory, it["full_name"])] }
+      CRubyFeatures::DIRECTORIES.replace(@extensions.flat_map { it["libraries"] } | STDLIB)
+      CRubyExtensions.use(@extensions.map { [it["libraries"], @extension_directories[it["extension_dir"]], it] }) { build_extensions([it]) }
+    end
+
+    def build_missing_extensions
+      missing = CRubyExtensions.missing.reject { |record| record["features"].any? && record["features"].all? { provided?(it) } }
+      build_extensions(missing) unless missing.empty?
+    end
+
+    def original_env
+      kept = ENV.to_hash.select { |key, _| key.start_with?(ORIGINAL_PREFIX) }
+      environment = ENV.to_hash.reject { |key, _| kept.key?(key) || kept.key?("#{ORIGINAL_PREFIX}#{key}") }
+      environment.merge(kept.reject { |_, value| value == INTENTIONALLY_NIL }.transform_keys { it.delete_prefix(ORIGINAL_PREFIX) })
+    end
+
     private
+
+    def provided?(feature)
+      CRubyApi.provides?(feature) ||
+        LIBS.any? { File.file?(File.join(it, "#{feature}.rb")) || File.file?(File.join(it, "#{feature}.so.rb")) }
+    end
+
+    def build_extensions(records)
+      _, status = Process.wait2(Process.spawn(CRUBY, BUILD_EXTENSIONS, CRubyApi.describe(EXTENSION_CACHE), *@extension_files, "--", *records.map { it["full_name"] }))
+      status.success?
+    end
+
 
     def read(dir, gemfile)
       files = %w[bundle.literals rubygems.literals].map { File.join(dir, it) }

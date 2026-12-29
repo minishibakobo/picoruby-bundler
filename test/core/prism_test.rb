@@ -1,5 +1,5 @@
 require_relative "check"
-gem "prism", "2.1.0" if RUBY_ENGINE == "ruby"
+gem "prism", "2.1.0" if RUBY_DESCRIPTION.start_with?("ruby")
 require "prism"
 
 def probe(label, &block)

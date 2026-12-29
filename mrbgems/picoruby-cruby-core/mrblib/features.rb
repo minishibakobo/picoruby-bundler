@@ -1,19 +1,28 @@
 module CRubyFeatures
   LOADERS = {}
   LOADED = {}
+  EXTENSION = "mrbso"
+  DIRECTORIES = []
 
   def self.register(*features, &loader) = features.each { LOADERS[it] = loader }
 
   def self.find(name)
     return name if LOADERS.key?(name)
-    return unless String === name && name.start_with?("/")
-    path = name.sub(/\.bundle\z/, ".so").sub(%r{/\d+\.\d+/(?=[^/]+\.so\z)}, "/")
-    LOADERS.keys.find { path.end_with?("/lib/#{it}") }
+    name = name_of(name)
+    LOADERS.keys.find { it == name } if name
+  end
+
+  def self.name_of(path)
+    return unless String === path && path.start_with?("/")
+    directory = DIRECTORIES.find { path.start_with?(it) && path[it.size] == "/" } or return
+    name = path[directory.size + 1..].sub(/\.(?:rb|so|bundle|#{EXTENSION})\z/, "").sub(%r{(?<=/)\d+\.\d+/(?=[^/]+\z)}, "")
+    [name, "#{name}.so"].find { LOADERS.key?(it) || $LOADED_FEATURES.include?(it) || ![nil, :lazy].include?(extern(it)) }
   end
 
   def self.require(name)
-    feature = find(name)
-    return yield unless feature
+    name = name_of(name) || name
+    feature = LOADERS.key?(name) ? name : nil
+    return yield(name) unless feature
     return false if LOADED[feature]
     LOADED[feature] = true
     begin
@@ -25,23 +34,13 @@ module CRubyFeatures
     true
   end
 
-  def self.load_extension(extension, name, version)
-    built = extension::VERSION
-    unless version == built || series(version) == series(built)
-      raise LoadError, "#{name} #{version} needs a PicoRuby built with its extension, and this one has the extension of #{name} #{built}#{" for #{series(built)}.x" if series(built)}"
-    end
-    extension.load
-  end
-
-  def self.series(version) = version.start_with?("0.") ? nil : version[/\A\d+\.\d+/]
-
   def self.file(name) = $LOAD_PATH.map { File.join(it, "#{name}.rb") }.find { File.file?(it) }
 end
 
 module Kernel
   alias __require_feature require
 
-  def require(name) = CRubyFeatures.require(name) { __require_feature(name) }
+  def require(name) = CRubyFeatures.require(name) { __require_feature(it) }
 
   def require_relative(path)
     location = caller_locations(0, 1)[0]
@@ -49,7 +48,7 @@ module Kernel
     raise LoadError, "cannot infer basepath" if file.nil? || file == "(eval)" || file == "(unknown)"
     file = File.realpath(file) if File.exist?(file)
     file = File.expand_path(path, File.dirname(file))
-    CRubyFeatures.require(file) { __require_feature(file) }
+    CRubyFeatures.require(file) { __require_feature(it) }
   end
 
   alias __load_file load

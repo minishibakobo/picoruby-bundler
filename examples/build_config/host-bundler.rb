@@ -44,6 +44,7 @@ MRuby.targets["host"].instance_eval do
     picoruby-bin-r2p2
     mruby-io-stat
     picoruby-marshal
+    picoruby-prism
   ].each { |name| gems.delete name }
-  %w[cruby-core cruby-posix rails gems].each { |name| gembox "#{mrbgems}/#{name}" }
+  %w[cruby-core cruby-posix].each { |name| gembox "#{mrbgems}/#{name}" }
 end

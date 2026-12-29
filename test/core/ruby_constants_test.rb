@@ -4,7 +4,7 @@ check("RUBY_RELEASE_DATE is a date string", true) { RUBY_RELEASE_DATE.match?(/\A
 check("RUBY_RELEASE_DATE is frozen", true) { RUBY_RELEASE_DATE.frozen? }
 check("RUBY_REVISION is a non-empty string", true) { String === RUBY_REVISION && !RUBY_REVISION.empty? }
 check("RUBY_REVISION is frozen", true) { RUBY_REVISION.frozen? }
-check("RUBY_COPYRIGHT names the engine", true) { RUBY_COPYRIGHT.start_with?("#{RUBY_ENGINE} - Copyright") }
+check("RUBY_COPYRIGHT names an engine", true) { RUBY_COPYRIGHT.match?(/\A\w+ - Copyright/) }
 check("RUBY_COPYRIGHT is frozen", true) { RUBY_COPYRIGHT.frozen? }
 check("RUBY_PATCHLEVEL is not negative", true) { RUBY_PATCHLEVEL >= 0 }
 

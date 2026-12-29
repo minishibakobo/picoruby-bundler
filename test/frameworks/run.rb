@@ -35,9 +35,9 @@ def unsupported
 end
 
 EXEC_CHECKS = {
-  "ruby" => ["ruby", "-e", "print RUBY_ENGINE"],
-  "sh running ruby" => ["sh", "-c", "ruby -e 'print RUBY_ENGINE'"],
-  "sh running bundle exec ruby" => ["sh", "-c", "bundle exec ruby -e 'print RUBY_ENGINE'"]
+  "ruby" => ["ruby", "-e", "print RUBY_DESCRIPTION[/[a-z]+/]"],
+  "sh running ruby" => ["sh", "-c", "ruby -e 'print RUBY_DESCRIPTION[/[a-z]+/]'"],
+  "sh running bundle exec ruby" => ["sh", "-c", "bundle exec ruby -e 'print RUBY_DESCRIPTION[/[a-z]+/]'"]
 }
 
 NESTED_CHECKS = {
@@ -45,8 +45,8 @@ NESTED_CHECKS = {
 }
 
 BUILT_CHECKS = {
-  "bundle picoruby exec" => ["bundle", "picoruby", "exec", "ruby", "-e", "print RUBY_ENGINE"],
-  "bin/ruby" => [File.join(DIR, ".bundle/picoruby/bin/ruby"), "-e", "print RUBY_ENGINE"]
+  "bundle picoruby exec" => ["bundle", "picoruby", "exec", "ruby", "-e", "print RUBY_DESCRIPTION[/[a-z]+/]"],
+  "bin/ruby" => [File.join(DIR, ".bundle/picoruby/bin/ruby"), "-e", "print RUBY_DESCRIPTION[/[a-z]+/]"]
 }
 
 def exec_argv(command)
@@ -95,7 +95,7 @@ names.each do |name|
   end
 end
 
-pico_engine = "mruby"
+pico_engine = "picoruby"
 EXEC_CHECKS.each do |name, command|
   out, status = run_picoruby(command)
   if status.success? && out == pico_engine

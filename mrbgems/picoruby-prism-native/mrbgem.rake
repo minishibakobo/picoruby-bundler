@@ -5,7 +5,6 @@ MRuby::Gem::Specification.new('picoruby-prism-native') do |spec|
 
   spec.add_dependency 'mruby-compiler'
   spec.add_dependency 'picoruby-sandbox'
-  spec.add_dependency 'picoruby-prism'
   spec.add_dependency 'picoruby-cruby-core', gemdir: File.expand_path('../picoruby-cruby-core', __dir__)
 
   spec.rbfiles = %w[syntax_error ripper].map { |name| "#{dir}/mrblib/#{name}.rb" }

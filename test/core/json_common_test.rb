@@ -78,8 +78,8 @@ EXPECTED = [
   'JSON.pretty_generate after json: "[\n  1\n]"'
 ]
 
-interpreter = RUBY_ENGINE == "ruby" ? RbConfig.ruby : ENV.fetch("PICORUBY", "picoruby")
-prelude = RUBY_ENGINE == "ruby" ? CRUBY_PRELUDE : PICORUBY_PRELUDE
+interpreter = RUBY_DESCRIPTION.start_with?("ruby") ? RbConfig.ruby : ENV.fetch("PICORUBY", "picoruby")
+prelude = RUBY_DESCRIPTION.start_with?("ruby") ? CRUBY_PRELUDE : PICORUBY_PRELUDE
 path = File.join(ENV["TMPDIR"] || "/tmp", "picoruby-core-test_json_common_#{$$}.rb")
 File.write(path, prelude + "\n" + CHILD)
 begin

@@ -3,8 +3,8 @@ require "open3"
 require "rbconfig"
 require "stringio"
 
-INTERPRETER = RUBY_ENGINE == "ruby" ? RbConfig.ruby : ENV.fetch("PICORUBY", "picoruby")
-PRELUDE = RUBY_ENGINE == "ruby" ? "" : "load ENV[\"PICO_SETUP\"]; "
+INTERPRETER = RUBY_DESCRIPTION.start_with?("ruby") ? RbConfig.ruby : ENV.fetch("PICORUBY", "picoruby")
+PRELUDE = RUBY_DESCRIPTION.start_with?("ruby") ? "" : "load ENV[\"PICO_SETUP\"]; "
 
 def run_child(source)
   path = File.join(ENV["TMPDIR"] || "/tmp", "picoruby-core-test_exit_#{$$}.rb")

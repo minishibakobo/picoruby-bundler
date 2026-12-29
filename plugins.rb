@@ -6,6 +6,7 @@ Bundler::Plugin.index.unregister_plugin("bundler-picoruby") if registered && Fil
 Bundler::Plugin::API.hook(Bundler::Plugin::Events::GEM_AFTER_INSTALL_ALL) do |dependencies|
   next if RUBY_ENGINE == "mruby"
   Bundler::Picoruby.write(Bundler::Picoruby.dir, Bundler.default_gemfile.to_s, dependencies, Bundler.definition.requested_specs)
+  Bundler::Picoruby.build_extensions(Bundler::Picoruby.dir, Bundler.default_gemfile.to_s)
 end
 
 class PicorubyCommand < Bundler::Plugin::API

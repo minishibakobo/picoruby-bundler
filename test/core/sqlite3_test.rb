@@ -1,5 +1,5 @@
 require_relative "check"
-gem "sqlite3", "2.11.0" if RUBY_ENGINE == "ruby"
+gem "sqlite3", "2.11.0" if RUBY_DESCRIPTION.start_with?("ruby")
 require "sqlite3"
 
 def mem(options = {})

@@ -14,6 +14,7 @@ TIMEOUT = (ENV["RUN_TIMEOUT"] || "120").to_i
 NOFILE = [256, Process.getrlimit(:NOFILE)[1]]
 
 def write_bundle(directory, gemfile)
+  Bundler.reset!
   ENV["BUNDLE_GEMFILE"] = gemfile
   definition = Bundler.definition
   specs = definition.specs

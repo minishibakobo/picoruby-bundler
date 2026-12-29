@@ -55,6 +55,7 @@ CORE_GAPS_CORRECTIONS = {
     'return mrb_bool_value(mrb_str_equal(mrb, str1, str2));' => 'return mrb_bool_value(core_gaps_str_equal_p(mrb, str1, str2));'
   },
   class: {
+    "mrb_const_missing(mrb_state *mrb, mrb_value mod, mrb_sym sym)\n{\n" => "mrb_const_missing(mrb_state *mrb, mrb_value mod, mrb_sym sym)\n{\n  /* defined?(RubyVM) is nil, and code that names it without asking gets CRubyVM of picoruby-cruby-core */\n  if (sym == mrb_intern_lit(mrb, \"RubyVM\") && mrb_const_defined(mrb, mrb_obj_value(mrb->object_class), mrb_intern_lit(mrb, \"CRubyVM\"))) return mrb_const_get(mrb, mrb_obj_value(mrb->object_class), mrb_intern_lit(mrb, \"CRubyVM\"));\n",
     "          ci->stack[1] = mrb_ary_new_from_values(mrb, argc+1, &ci->stack[1]);\n          argc = ci->n = 15;\n        }" => "          mrb_value block = ci->stack[mrb_ci_bidx(ci)];\n          ci->stack[1] = mrb_ary_new_from_values(mrb, argc+1, &ci->stack[1]);\n          argc = ci->n = 15;\n          ci->stack[mrb_ci_bidx(ci)] = block;\n        }",
     "  mrb_method_t m = mrb_method_search_vm(mrb, &owner, b);\n  if (MRB_METHOD_UNDEF_P(m)) {\n    mrb_name_error(mrb, b, \"undefined method '%n' for class %C\", b, c);" => "  mrb_method_t m = mrb_method_search_vm(mrb, &owner, b);\n  if (MRB_METHOD_UNDEF_P(m) && c->tt == MRB_TT_MODULE) {\n    owner = mrb->object_class;\n    m = mrb_method_search_vm(mrb, &owner, b);\n  }\n  if (MRB_METHOD_UNDEF_P(m)) {\n    mrb_name_error(mrb, b, \"undefined method '%n' for class %C\", b, c);",
     "static mrb_int\nget_args_fast(" => <<~'C'.chomp,

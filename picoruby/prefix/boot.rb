@@ -1,8 +1,11 @@
 module PicorubyBundler
   HOME = __dir__
+  eval(File.read(File.join(HOME, "build.literals"))).each { |name, value| const_set(name, value) }
 end
-$LOAD_PATH.unshift(File.join(PicorubyBundler::HOME, "lib"), File.join(PicorubyBundler::HOME, "prism-#{Prism::VERSION}", "lib"))
+$LOAD_PATH.unshift(File.join(PicorubyBundler::HOME, "lib"))
 require "rbconfig"
-$LOAD_PATH.concat(%w[sitelibdir sitearchdir sitedir vendorlibdir vendorarchdir vendordir rubylibdir].map { RbConfig::CONFIG.fetch(it) })
+$LOAD_PATH.concat(%w[sitelibdir sitearchdir sitedir vendorlibdir vendorarchdir vendordir rubylibdir rubyarchdir].map { RbConfig::CONFIG.fetch(it) })
+CRubyFeatures::DIRECTORIES.replace(%w[rubylibdir rubyarchdir].map { RbConfig::CONFIG.fetch(it) })
 require "rubygems"
-ENV["RACKUP_HANDLER"] ||= "picoruby"
+Object.__send__(:remove_const, :RUBY_ENGINE)
+RUBY_ENGINE = "ruby"
