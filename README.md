@@ -78,40 +78,16 @@ The gem's own `extconf.rb` builds its extension, with nothing here written for a
 
 ## When something does not run
 
-- `bundle picoruby doctor` tells whether everything that `exec` needs is in place, and compares the functions that the C extension of each gem in the bundle calls with those that PicoRuby has.
+`bundle picoruby doctor` tells whether everything that `exec` needs is in place, and compares the functions that the C extension of each gem in the bundle calls with those that PicoRuby has.
 
-  | Line | Meaning |
-  | --- | --- |
-  | `ok ... calls only functions that PicoRuby has` | No function is missing. The gem can still meet a limit of PicoRuby itself, such as `Fiber.yield` in a block that a C function calls |
-  | `ok ... is not used` | PicoRuby has the features of the gem built in |
-  | `?? ... may call functions that PicoRuby lacks: ...` | The extension names these functions. Only a program that gets to such a call has the `NotImplementedError`, so the gem may work |
-  | `?? ... is not checked` | The extension is not built yet. Run `bundle install` |
-
-  A `??` line leaves the exit status as it is. An `NG` line makes it 1.
-- The next section lists what differs from CRuby.
-
-## Known limitations
-
-The linked issues have the causes.
-
-| On PicoRuby | Issue |
+| Line | Meaning |
 | --- | --- |
-| `length`, `[]`, `each_char` and regular expressions work on the bytes of a `String` that is in neither UTF-8 nor US-ASCII, such as one in Shift_JIS. Convert it to UTF-8 first, as `File.read(path, encoding: "Shift_JIS:UTF-8")` and `CSV.read(path, encoding: "Shift_JIS:UTF-8")` do | [#16](https://github.com/minishibakobo/picoruby-bundler/issues/16) |
-| `to_enum` without a size block for a method of a core class, as in `[1].to_enum(:each)`, has a `size`, which is `nil` on CRuby | [#18](https://github.com/minishibakobo/picoruby-bundler/issues/18) |
-| A seed of `Random` or `srand` gives another sequence of numbers than on CRuby, the same on each run | [#19](https://github.com/minishibakobo/picoruby-bundler/issues/19) |
-| The message of a system call error does not name the C function (`@ rb_sysopen`) | [#19](https://github.com/minishibakobo/picoruby-bundler/issues/19) |
-| `Ractor` is not defined | [#13](https://github.com/minishibakobo/picoruby-bundler/issues/13) |
-| `TracePoint` is not defined, so power_assert does not load | [#11](https://github.com/minishibakobo/picoruby-bundler/issues/11) |
-| Two threads that both wait inside a block that a C function calls, such as that of `Hash.new` or `Array.new(n)`, and each need the other to go on, get a `ThreadError` | [#21](https://github.com/minishibakobo/picoruby-bundler/issues/21) |
-| A string literal of more than 65,535 bytes is an error, also one that ERB makes of a long text | [#22](https://github.com/minishibakobo/picoruby-bundler/issues/22) |
-| The debug gem does not load | [#12](https://github.com/minishibakobo/picoruby-bundler/issues/12) |
-| An encoding comment for another encoding than UTF-8 is a `SyntaxError` in a source file, and `Coverage` measures nothing | [#20](https://github.com/minishibakobo/picoruby-bundler/issues/20) |
-| `IO::Buffer` is not defined | [#15](https://github.com/minishibakobo/picoruby-bundler/issues/15) |
-| `Thread`, `Pathname` and `io/console` are PicoRuby's built-in ones and lack parts of CRuby's, such as `IO.console` | [#17](https://github.com/minishibakobo/picoruby-bundler/issues/17) |
-| A few messages of errors differ, such as that of a path with a null byte | [#14](https://github.com/minishibakobo/picoruby-bundler/issues/14) |
-| Most of the methods and arguments that CRuby 4.1.0 added to the core classes, such as `Integer#bit_count` and `Array#index(value, offset:)`, are missing | [#26](https://github.com/minishibakobo/picoruby-bundler/issues/26) |
-| A regular expression with a character property that `mruby-regexp` does not know, such as `\p{EPres}`, raises `RegexpError`, so RuboCop does not start | |
-| ffi cannot run a callback on a thread that a C library started, and ends the process with a message | |
+| `ok ... calls only functions that PicoRuby has` | No function is missing. The gem can still meet a limit of PicoRuby itself, such as `Fiber.yield` in a block that a C function calls |
+| `ok ... is not used` | PicoRuby has the features of the gem built in |
+| `?? ... may call functions that PicoRuby lacks: ...` | The extension names these functions. Only a program that gets to such a call has the `NotImplementedError`, so the gem may work |
+| `?? ... is not checked` | The extension is not built yet. Run `bundle install` |
+
+A `??` line leaves the exit status as it is. An `NG` line makes it 1.
 
 ## Environment variables
 

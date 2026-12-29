@@ -526,6 +526,11 @@ check("Gem::Specification#respond_to? of a removed method", false) { authored.re
 check("Gem::Specification#conflicts", {}) { authored.conflicts }
 check("Gem::Specification#has_conflicts?", false) { authored.has_conflicts? }
 check("Gem::Specification#raise_if_conflicts", nil) { authored.raise_if_conflicts }
+check("Gem::Specification#_dump", ["x", "1", Time.utc(2026, 1, 2), ["MIT"], 19]) do
+  spec = Gem::Specification.new("x", "1") { |s| s.date = "2026-01-02"; s.license = "MIT" }
+  dumped = Marshal.load(spec._dump(-1))
+  [dumped[2], dumped[3].to_s, dumped[4], dumped[17], dumped.size]
+end
 check("Gem::Specification#conflicts_when_loaded_with?", [false, true]) do
   other = Gem::Specification.new("other", "1")
   other.add_dependency "authored", "< 1"

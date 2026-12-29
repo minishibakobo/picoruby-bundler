@@ -21,7 +21,7 @@ Take the first of these that works.
 3. **Leave the difference as the specification.** For example, a `String` is in UTF-8 or BINARY only.
 4. **Narrow it.** Support the part that gems call, not the whole library.
 5. **Fix it where it belongs.** An mrbgem, PicoRuby or mruby, a small gem loaded at run time, or the gem that relies on the behavior. For speed, or for the mruby/c VM, [spinel-mrbgem](https://github.com/minishibakobo/spinel-mrbgem) turns Ruby code into native code.
-6. **Record it.** File an issue with the file-gap-issue skill, and add a line to "Known limitations" of README.md when a user can run into it.
+6. **Record it.** File an issue with the file-gap-issue skill.
 
 - What is not supported raises a clear error. It never gives a wrong result silently.
 - Signatures, encryption and HTML sanitizing can be narrowed, but what remains has to be correct.
