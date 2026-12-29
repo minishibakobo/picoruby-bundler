@@ -8,7 +8,7 @@ Grow the mruby ecosystem, with the gems that exist for CRuby as its entrance. Fi
 
 A standard Rails app is the main measure: it uses most of CRuby's standard library and meets every kind of hurdle found so far. The bar is that the gem or app works: the same return values, output, exception classes and exit status as CRuby. The wording of an error message may differ.
 
-Fix a difference when a gem, an app or a test that someone wants to run fails because of it. When nothing is known to fail, record it in an issue, close the issue as not planned, and reopen it when a real failure turns up.
+Fix a difference when a gem, an app or a test that someone wants to run fails because of it. When nothing is known to fail, leave it. `bundle picoruby doctor` answers whether a gem can run, and the tests that compare with CRuby answer what differs, so no list of differences is kept. An issue is only for what is decided to be fixed.
 
 Do not make fixes tailored to a particular gem or framework. Fix the behavior that differs, not the gem that showed it. For example, when `Bundler.require` behaved differently for a gem without a file of its name, do not handle that gem alone; follow every branch of CRuby's `Bundler::Runtime#require` and match each one.
 
@@ -21,7 +21,6 @@ Take the first of these that works.
 3. **Leave the difference as the specification.** For example, a `String` is in UTF-8 or BINARY only.
 4. **Narrow it.** Support the part that gems call, not the whole library.
 5. **Fix it where it belongs.** An mrbgem, PicoRuby or mruby, a small gem loaded at run time, or the gem that relies on the behavior. For speed, or for the mruby/c VM, [spinel-mrbgem](https://github.com/minishibakobo/spinel-mrbgem) turns Ruby code into native code.
-6. **Record it.** File an issue with the file-gap-issue skill.
 
 - What is not supported raises a clear error. It never gives a wrong result silently.
 - Signatures, encryption and HTML sanitizing can be narrowed, but what remains has to be correct.
@@ -44,7 +43,7 @@ Edit only this repository. Do not patch the checkout of PicoRuby or mruby, or an
 | How a C extension is built, or what `bundle picoruby doctor` says of it | `lib/bundler/picoruby/extensions.rb` |
 | Any other CRuby standard library, or core class or method is missing or behaves differently | The place that "How to clear a hurdle" gives. An mrbgem goes in `mrbgems/` |
 | The VM semantics or the compiler differs, and a gem or an app fails because of it | `corrections.rb` of `picoruby-core-gaps` |
-| A built-in gem's C code differs, or nothing is known to fail | An issue in this repository, filed with the file-gap-issue skill. A test here that it stops is skipped with the reason and `#<number>` in `unsupported.txt` |
+| Nothing is known to fail | Nowhere. A name in the method list of a test that PicoRuby cannot match gets the reason in `unsupported.txt` |
 
 ## Tracing a difference
 

@@ -32,7 +32,7 @@ Example: when `SecurityError` was missing, a script that walked constants from `
 
 ## 4. Fix
 
-Go through "How to clear a hurdle" in CLAUDE.md, choose the place from the table under "Where changes go", and fix the part that gems call. Hand differences that go to an issue to the file-gap-issue skill.
+Go through "How to clear a hurdle" in CLAUDE.md, choose the place from the table under "Where changes go", and fix the part that gems call. Leave a difference that nothing is known to fail because of.
 
 ## 5. Add tests
 
