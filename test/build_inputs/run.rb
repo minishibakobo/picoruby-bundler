@@ -115,6 +115,20 @@ sample do |it|
   check("another compiler starts from nothing", nil) { it.changed_files }
 end
 
+sample do |it|
+  check("a build without a :spinel group records nothing of one", false) { it.inputs.values.key?("spinel") }
+  values = { "names" => ["a"], "gems" => { "a" => "1", "b" => "1" }, "tool" => "t", "compiler" => "c" }
+  with = ->(spinel) { Bundler::Picoruby::BuildInputs.of(it.source, "revision 1", {}, spinel).values["spinel"] }
+  check("the :spinel group is an input", values) { with.call(values) }
+  problem = ->(recorded, now) { Bundler::Picoruby::Spinel.problem(recorded, now) }
+  check("the same group is no problem", nil) { problem.call(values, values) }
+  check("no group and no build with one are no problem", nil) { problem.call(nil, nil) }
+  check("a group that the build lacks", "PicoRuby was built without the gems of the :spinel group (a)") { problem.call(nil, values) }
+  check("a group that the Gemfile lacks", "PicoRuby was built with gems of a :spinel group that the Gemfile no longer has (a)") { problem.call(values, nil) }
+  check("another version of a dependency", "the :spinel group has changed since PicoRuby was built: b") { problem.call(values, values.merge("gems" => { "a" => "1", "b" => "2" })) }
+  check("a spinel that is not there leaves the build usable", nil) { problem.call(values, values.merge("compiler" => nil)) }
+end
+
 Dir.mktmpdir do |build|
   record, object = File.join(build, "build_inputs.json"), File.join(build, "a.o")
   file = File.expand_path("../../mrbgems/picoruby-cruby-core/mrblib/range.rb", __dir__)

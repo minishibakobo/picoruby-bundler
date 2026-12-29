@@ -14,6 +14,7 @@ This repository is the Bundler plugin gem `bundler-picoruby`. The gem ships `plu
 | `picoruby/bin/ruby.rb` | PicoRuby | Yes | The main program of `bin/ruby`. Applies the options that `bin/ruby` read (`-w`, `-W`, `-W0`, `-W1`, `-W2`, `-I`, `-r`, `-e`) and `RUBYOPT`, then runs the script |
 | `picoruby/bin/bundle.rb` | PicoRuby | Yes | The script `Gem.bin_path("bundler", "bundle")` returns. Execs `.bundle/picoruby/bin/bundle` with its arguments |
 | `lib/bundler/picoruby/install.rb` | CRuby | Yes | `bundle picoruby install` |
+| `lib/bundler/picoruby/spinel.rb`, `build_spinel.rb` | CRuby | Yes | The gems of the `:spinel` group: what a build of them depends on, and the mrbgems that spinel-mrbgem writes of them |
 | `picoruby/prefix` | PicoRuby | Yes | The files of a directory that `bundle picoruby install` makes: `boot.rb` and `rubygems/defaults/mruby.rb` |
 | `examples/build_config/host-bundler.rb` | PicoRuby build | Yes | The build config of `bundle picoruby build`. Loads PicoRuby's `build_config/default.rb`, defines `MRB_USE_ALL_SYMBOLS`, removes the gems named below under the regular expression engine, the socket library and the built-in libraries, raises the limit of the call depth, leaves OpenSSL out of the link, and adds the two gemboxes below |
 | `mrbgems/cruby-core.gembox` | PicoRuby build | Yes | The mrbgems for the language and core classes of CRuby, which need no operating system beyond a C library with `iconv`: `mruby-regexp`, `mruby-os-memsize`, `picoruby-time-native`, `picoruby-cruby-core`, `picoruby-strscan-mruby-regexp`, `picoruby-prism-native`, `picoruby-scale`, `picoruby-core-gaps`, `picoruby-encoding-iconv`, `picoruby-frame-native` and `picoruby-cruby-api` |
@@ -104,6 +105,12 @@ The profile build differs from the release build in the link only, which keeps t
 
 `host-bundler.rb` sets `MRB_CALL_LEVEL_MAX` to 10000. mruby's default of 512 calls is less than the depth of a Rails request that renders nested HTML with herb, and CRuby allows about 10000. 512 also keeps calls that nest through C from running off the machine stack, so the build defines `MRB_USE_C_STACK_CHECK`, and `picoruby-posix-native` sets the limit at boot to the stack size `getrlimit` gives (at most 256 MB) less 1 MB. A call that passes either limit raises `SystemStackError`.
 
+### Gems of the `:spinel` group
+
+`Spinel.inputs` describes the group for `BuildInputs`: its gems, the version and contents of each and of their dependencies, the revision of spinel-mrbgem and the contents of the spinel binary. An app without the group has no such entry, so its build has the inputs it had. `bundle picoruby build` runs `build_spinel.rb` on CRuby in the bundle for each gem, which has spinel-mrbgem write an mrbgem into `.bundle/picoruby/spinel`, and `host-bundler.rb` adds those that `gems.json` there lists. `TOOL_REVISION` is the spinel-mrbgem that is downloaded into `~/.cache/picoruby-bundler`.
+
+Each of these mrbgems has `lazy_init`, so its classes appear when the program requires the gem, as on CRuby. PicoRuby looks on `$LOAD_PATH` before it initializes such a gem, so `write_bundle` leaves the gem's directories out of the load path, and `require_features` names every file of the gem, so `require "bcrypt/password"` loads nothing twice.
+
 ### Using a PicoRuby of your own
 
 To use another build, write a build config for PicoRuby and build with it, where `<picoruby>` is a checkout of PicoRuby:
@@ -141,6 +148,7 @@ With `PICORUBY` unset, each task first runs `rake picoruby`, which builds PicoRu
 | `rake test:frameworks` | Runs the minitest, test-unit and rspec samples in `test/frameworks` on CRuby and PicoRuby, and checks that the result of each test, the summary line and the exit status match |
 | `rake test:prefix` | Runs `bundle picoruby install` into a temporary directory and `ruby`, `gem` and `bundle` of it, with a `PATH` whose CRuby fails when it is started. It needs the network |
 | `rake test:extension` | Builds the C extension of `test/extension/probe` with its `extconf.rb` for CRuby and for PicoRuby, and checks that `probe_test.rb` prints the same with both. It has the functions of the C API, and the ways to use them, that no gem of the other tests has. It also checks what `bundle picoruby doctor` says of an extension |
+| `rake test:spinel` | Builds PicoRuby with bcrypt in the `:spinel` group in `test/generated/spinel`, and checks that `test/spinel/app.rb` prints the same on CRuby, on the VM and compiled by spinel, that `exec` asks for a build after a change of the group, and that a gem which spinel refuses, or which adds methods to `Object`, stops the build. It needs `SPINEL` and the network, and `rake test` leaves it out |
 | `rake test:sinatra` | Starts the Sinatra app in `test/sinatra` on CRuby and on PicoRuby, runs `sinatra_probe.rb` against each, and checks that the two outputs match after the normalization described under "Sinatra" |
 
 `rake test:bundles` runs `bundle install` on each `Gemfile`, one after another, before the tasks that need it. Before running `test/core/run.rb`, `test/stdlib/run.rb`, `test/frameworks/run.rb` or `test/sinatra/run.rb` directly, run `BUNDLE_GEMFILE=<Gemfile> bundle install` with `test/core/Gemfile`, `test/core/json_2/Gemfile`, `test/stdlib/bundler_require_fixtures/Gemfile`, `test/frameworks/Gemfile` or `test/sinatra/Gemfile`. Each test in `test/stdlib` is stopped after `RUN_TIMEOUT` seconds (default 120). To run some of them, list their names.

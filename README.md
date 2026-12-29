@@ -76,6 +76,32 @@ The gem's own `extconf.rb` builds its extension, with nothing here written for a
 - strscan does not build, since it reads inside CRuby's regular expressions. PicoRuby has its own `StringScanner`.
 - `ripper` needs the [prism](https://rubygems.org/gems/prism) gem in the bundle.
 
+## Gems compiled by spinel
+
+A gem of the `:spinel` group runs as native code instead of on the VM. [spinel](https://github.com/matz/spinel) compiles it, with its C extension, and `bundle picoruby build` puts it into the PicoRuby of the app through [spinel-mrbgem](https://github.com/minishibakobo/spinel-mrbgem).
+
+```ruby
+gem "bcrypt", group: [:default, :spinel]
+```
+
+```bash
+SPINEL=/path/to/spinel/spinel bundle picoruby build
+bundle picoruby exec app.rb
+```
+
+- `SPINEL`, or `spinel` on `PATH`, is a built spinel at the commit in `spinel.pin` of spinel-mrbgem. Only an app with a `:spinel` group needs it.
+- The program does not change. `require` and `Bundler.require` load the gem as before, and CRuby reads the same `Gemfile`. The gem's dependencies and every other gem stay on the VM.
+- A gem that spinel cannot compile, or whose methods for a class such as `Object` would be missing, stops the build with the reason. Take it out of the group to run it on the VM.
+- After a change of the group, or of the version of a gem in it, `exec` asks for `bundle picoruby build`, and `doctor` has an `NG` line.
+- `bundle picoruby install` does not read the group.
+
+| Fits | Does not fit |
+| --- | --- |
+| Computation in the gem's own code: hashing, parsing, encoding | A gem that calls back into the app's classes, or takes the app's own objects |
+| Arguments and results that are numbers, strings, symbols, arrays, hashes or objects of the gem | A gem whose constants the app reads: only its classes and modules are there |
+| Classes that the app calls | Classes that the app derives from |
+| A gem that changes only the builtin classes that hold values, such as `String` | A gem that adds methods to `Object` or `Kernel`, or defines methods at run time |
+
 ## When something does not run
 
 `bundle picoruby doctor` tells whether everything that `exec` needs is in place, and compares the functions that the C extension of each gem in the bundle calls with those that PicoRuby has.
@@ -94,6 +120,8 @@ A `??` line leaves the exit status as it is. An `NG` line makes it 1.
 | Name | Meaning |
 | --- | --- |
 | `PICORUBY` | Path of the PicoRuby binary that `exec` runs and `install` copies. Defaults to the one `bundle picoruby build` made, then to `picoruby` on `PATH`. For a binary of your own, see [Using a PicoRuby of your own](DEVELOPMENT.md#using-a-picoruby-of-your-own) |
+| `SPINEL` | Path of the spinel that compiles the gems of the `:spinel` group. Defaults to `spinel` on `PATH` |
+| `SPINEL_MRBGEM` | A checkout of spinel-mrbgem to use instead of the one that `bundle picoruby build` downloads |
 | `PICORUBY_HEAP_SIZE` | PicoRuby's heap size in KB, for a PicoRuby on its own allocator. The one built here uses the allocator of the C library and ignores it |
 
 ## License
