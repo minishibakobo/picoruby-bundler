@@ -6,8 +6,6 @@ class SyntaxError
 end
 
 module CRubyCoreErrorDetails
-  UNSET = Object.new.freeze
-
   def self.define(klass, *names)
     klass.define_method(:initialize) do |message = nil, **details|
       message.nil? ? super() : super(message)

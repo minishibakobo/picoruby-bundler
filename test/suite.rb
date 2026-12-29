@@ -42,11 +42,6 @@ def run_interpreter(env, *argv)
   [out, err, status]
 end
 
-def picoruby_defines?(constant)
-  _, _, status = run_interpreter({}, PICORUBY, "-e", "exit(defined?(#{constant}) ? 0 : 1)")
-  status.respond_to?(:success?) && status.success?
-end
-
 def read_tokens(path)
   return [] unless File.exist?(path)
   File.readlines(path, chomp: true).reject(&:empty?)
@@ -82,18 +77,12 @@ def problems_of(c_out, c_status, p_out, p_status)
   problems
 end
 
-def run_test(directory, name, file: name, environment: {}, required: nil)
+def run_test(directory, name, file: name, environment: {})
   log = StringIO.new
   test = File.join(directory, "#{file}_test.rb")
   log.puts "=" * 72
   log.puts "== #{name}"
   log.puts "=" * 72
-
-  constant, reason = required
-  if constant && !picoruby_defines?(constant)
-    log.puts "-- RESULT #{name}: SKIP"
-    return [log.string, "SKIP #{name}: #{reason}"]
-  end
 
   c_out, c_err, c_status = run_interpreter(environment, RbConfig.ruby, test)
   p_out, p_err, p_status = run_interpreter({**environment, "PICO_LOAD_PATH" => $LOAD_PATH.join(":"), "PICO_SETUP" => File.join(directory, "setup.rb"), "PICORUBY_HEAP_SIZE" => ENV.fetch("PICORUBY_HEAP_SIZE", Bundler::Picoruby::DEFAULT_HEAP_SIZE)}, PICORUBY, test)

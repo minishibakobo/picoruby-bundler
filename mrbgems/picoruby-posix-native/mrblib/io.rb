@@ -23,11 +23,6 @@ module CRubyCoreLines
     [separator, limit]
   end
 
-  def self.getline(io, args, chomp)
-    separator, limit = arguments(args)
-    fetch(io, separator, limit, chomp)
-  end
-
   def self.fetch(io, separator, limit, chomp)
     @counted = true
     return "" if limit == 0
