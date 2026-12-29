@@ -1,0 +1,4 @@
+OpenSSL::Cipher#final
+OpenSSL::PKCS5.pbkdf2_hmac
+OpenSSL::PKey::RSA#sign
+OpenSSL::PKey::EC#dh_compute_key

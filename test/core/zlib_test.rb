@@ -1,4 +1,5 @@
 require_relative "check"
+require "stringio"
 require "zlib"
 
 check("Zlib::Inflate#inflate with a block", ["hello " * 1000, nil]) do
@@ -11,5 +12,14 @@ check("Zlib::Inflate#inflate with a block", ["hello " * 1000, nil]) do
   [output, returned]
 end
 check("Zlib::Inflate#inflate without a block", "hello") { Zlib::Inflate.new.inflate(Zlib.deflate("hello")) }
+check("Zlib::GzipWriter to a StringIO in UTF-8", ["é" * 100, 200]) do
+  io = StringIO.new
+  gzip = Zlib::GzipWriter.new(io)
+  gzip.write("é" * 100)
+  gzip.finish
+  text = Zlib::GzipReader.new(StringIO.new(io.string)).read
+  [text, text.bytesize]
+end
+check("Zlib::GzipReader#each_line", ["a\n", "b\n"]) { Zlib::GzipReader.new(StringIO.new(Zlib.gzip("a\nb\n"))).each_line.to_a }
 
 check_finish

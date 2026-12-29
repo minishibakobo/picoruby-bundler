@@ -12,8 +12,8 @@ module Bundler
         CC CXX LD AR CFLAGS CXXFLAGS LDFLAGS CONFIG SPINEL PRISM PICORB_DEBUG PICORB_NO_LIBC_ALLOC CPATH C_INCLUDE_PATH
         LIBRARY_PATH PKG_CONFIG_PATH PKG_CONFIG_LIBDIR SDKROOT MACOSX_DEPLOYMENT_TARGET
       ].freeze
-      HEADERS = %w[stdio.h stdlib.h math.h pthread.h sys/socket.h iconv.h ffi.h openssl/ssl.h].freeze
-      LIBRARIES = %w[c m ffi ssl crypto iconv].flat_map { |name| %w[a so dylib].map { |extension| "lib#{name}.#{extension}" } }.push("libc.so.6", "libm.so.6").freeze
+      HEADERS = %w[stdio.h stdlib.h math.h pthread.h sys/socket.h iconv.h].freeze
+      LIBRARIES = %w[c m iconv].flat_map { |name| %w[a so dylib].map { |extension| "lib#{name}.#{extension}" } }.push("libc.so.6", "libm.so.6").freeze
 
       def self.of(source, revision, files)
         compiler = Shellwords.split(ENV["CC"] || "gcc")
