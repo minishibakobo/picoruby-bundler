@@ -1,6 +1,6 @@
 ---
 name: run-gem-on-picoruby
-description: Use in picoruby-bundler to run a gem, framework, test runner or app on PicoRuby and find every difference from CRuby. Requests such as "make X run on PicoRuby", "get rspec/minitest/test-unit through", "Sinatra/Rails fails on PicoRuby", or in Japanese 「XをPicoRubyで動かしたい」「rspecを通したい」「RailsがPicoRubyで落ちる」. The steps from peeling the gaps one by one and listing them all, to routing each to the place in this repository or an issue and adding a test that compares the results.
+description: Use in picoruby-bundler to run a gem, framework, test runner or app on PicoRuby and find every difference from CRuby. Requests such as "make X run on PicoRuby", "get rspec/minitest/test-unit through", "Sinatra/Rails fails on PicoRuby", or in Japanese 「XをPicoRubyで動かしたい」「rspecを通したい」「RailsがPicoRubyで落ちる」. The steps from peeling the gaps one by one and listing them all, to routing each to the place in this repository or the report and adding a test that compares the results.
 ---
 
 # Run a gem on PicoRuby and find its differences
@@ -44,12 +44,12 @@ Example (rspec):
 
 | Gap | Goes to |
 | --- | --- |
-| How the files of `.bundle/picoruby` are written, or Bundler, RubyGems, RbConfig or the Rack handler on PicoRuby | This repository, following "Where changes go" in CLAUDE.md |
+| How the files of `.bundle/picoruby` are written, or Bundler, RubyGems or RbConfig on PicoRuby | This repository, following "Where changes go" in CLAUDE.md |
 | Any other CRuby standard library, C extension, or core class or method | The close-gap skill |
-| Needs a change to PicoRuby itself or mruby, or a new component | An issue, filed with the file-gap-issue skill |
+| Needs a change to PicoRuby itself or mruby, or a new component | The report to the person who asked, with the code that shows it and the line that causes it. An issue is made when they decide to fix it |
 
 ## 4. Add a test that compares the results
 
-- For a test runner, put a sample (one passing and one failing test) in `test/frameworks` and add it to `FRAMEWORKS` as described in "Samples in `test/frameworks`" in DEVELOPMENT.md. If gaps sent to issues remain, write the reason and the issue number in `test/frameworks/unsupported.txt`.
-- For a library, write tests for each method used: in `test/stdlib` for Bundler, RubyGems and RbConfig, and in `test/core` for the rest. Write the reason and the issue number for methods that cannot match in `<name>_unsupported.txt`.
+- For a test runner, put a sample (one passing and one failing test) in `test/frameworks` and add it to `FRAMEWORKS` as described in "Samples in `test/frameworks`" in DEVELOPMENT.md. If gaps remain, write the reason in `test/frameworks/unsupported.txt`.
+- For a library, write tests for each method used: in `test/stdlib` for Bundler, RubyGems and RbConfig, and in `test/core` for the rest. Write the reason for methods that cannot match in `<name>_unsupported.txt`.
 - For an app that runs as a server, add a script that sends the same requests to both and prints the responses side by side, as `test/sinatra` does. Stop servers after finding their PID with `lsof -nP -iTCP:<port> -sTCP:LISTEN`.

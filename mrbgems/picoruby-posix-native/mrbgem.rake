@@ -11,7 +11,7 @@ MRuby::Gem::Specification.new('picoruby-posix-native') do |spec|
   spec.add_dependency 'picoruby-cruby-core', gemdir: File.expand_path('../picoruby-cruby-core', __dir__)
   spec.add_dependency 'picoruby-encoding-iconv', gemdir: File.expand_path('../picoruby-encoding-iconv', __dir__)
 
-  spec.rbfiles = %w[glob io file_stat file_ops io_constants io_wait io_watch cooperative_io process_system kernel signal io_nonblock io_reopen io_transcode addrinfo socket_nonblock socket_tcp server_backlog argf thread].map { |name| "#{dir}/mrblib/#{name}.rb" }
+  spec.rbfiles = %w[glob io file_stat file_ops io_constants io_wait io_watch cooperative_io process_system kernel signal io_reopen io_transcode addrinfo socket_nonblock socket_tcp server_backlog argf thread].map { |name| "#{dir}/mrblib/#{name}.rb" }
 
   build.gems['mruby-io'].cc.defines << 'sysconf=posix_native_sysconf'
   cc.include_paths << "#{MRUBY_ROOT}/mrbgems" << "#{build.gems['mruby-task'].dir}/include"

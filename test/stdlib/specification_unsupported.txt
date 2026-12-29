@@ -1,13 +1,12 @@
-Gem::Specification#_dump: Marshal.dump of PicoRuby raises TypeError: can't dump Time, and the dump holds the spec's date as a Time
 Gem::Specification#activate: Bundler activated the gems in CRuby; PicoRuby has no activation, conflict check or extension build to run
 Gem::Specification#activate_dependencies: Bundler activated the gems in CRuby; PicoRuby has no activation, conflict check or extension build to run
 Gem::Specification#add_self_to_load_path: Bundler activated the gems in CRuby; PicoRuby has no activation, conflict check or extension build to run
 Gem::Specification#build_extensions: Bundler activated the gems in CRuby; PicoRuby has no activation, conflict check or extension build to run
-Gem::Specification#encode_with: serializes through Psych's tree builder and emitter (Psych::Visitors::YAMLTree, Psych::Visitors::Emitter, Gem::NoAliasYAMLTree), which PicoRuby's YAML does not have
-Gem::Specification#init_with: serializes through Psych's tree builder and emitter (Psych::Visitors::YAMLTree, Psych::Visitors::Emitter, Gem::NoAliasYAMLTree), which PicoRuby's YAML does not have
-Gem::Specification#to_yaml: serializes through Psych's tree builder and emitter (Psych::Visitors::YAMLTree, Psych::Visitors::Emitter, Gem::NoAliasYAMLTree), which PicoRuby's YAML does not have
-Gem::Specification#validate: the packaging checks of Gem::SpecificationPolicy call File::Stat#mode, which PicoRuby does not have
-Gem::Specification#yaml_initialize: serializes through Psych's tree builder and emitter (Psych::Visitors::YAMLTree, Psych::Visitors::Emitter, Gem::NoAliasYAMLTree), which PicoRuby's YAML does not have
+Gem::Specification#encode_with: the YAML form of a spec is for a gem that is built or installed, which RubyGems on CRuby does
+Gem::Specification#init_with: the YAML form of a spec is for a gem that is built or installed, which RubyGems on CRuby does
+Gem::Specification#to_yaml: the YAML form of a spec is for a gem that is built or installed, which RubyGems on CRuby does
+Gem::Specification#validate: the packaging checks of Gem::SpecificationPolicy are for a gem that is built, which RubyGems on CRuby does
+Gem::Specification#yaml_initialize: the YAML form of a spec is for a gem that is built or installed, which RubyGems on CRuby does
 Gem::Specification._load: needs Gem.load_yaml and Gem.load_safe_marshal, which PicoRuby does not run
 Gem::Specification.add_spec: the spec list is what Bundler resolved, written at bundle install; PicoRuby neither queries sources nor changes the list
 Gem::Specification.all=: the spec list is what Bundler resolved, written at bundle install; PicoRuby neither queries sources nor changes the list

@@ -7,5 +7,5 @@ compiler_caches: [/usr/lib/ccache, /usr/lib64/ccache]
 pass: [http_proxy, https_proxy, no_proxy, HTTP_PROXY, HTTPS_PROXY, NO_PROXY, SSL_CERT_FILE, SSL_CERT_DIR, CURL_CA_BUNDLE, GIT_SSL_CAINFO]
 commands: [git, gcc, make, tar, xz, patch, curl, openssl]
 headers: [ffi.h, openssl/ssl.h, yaml.h, zlib.h]
-constants: [FiddleNative, FFINative]
+constants: [CRubyApi]
 passes: { test: 100, "picoruby:verify": 1 }

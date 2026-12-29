@@ -15,9 +15,9 @@ This repository is the Bundler plugin gem `bundler-picoruby`. The gem ships `plu
 | `picoruby/bin/bundle.rb` | PicoRuby | Yes | The script `Gem.bin_path("bundler", "bundle")` returns. Execs `.bundle/picoruby/bin/bundle` with its arguments |
 | `lib/bundler/picoruby/install.rb` | CRuby | Yes | `bundle picoruby install` |
 | `picoruby/prefix` | PicoRuby | Yes | The files of a directory that `bundle picoruby install` makes: `boot.rb` and `rubygems/defaults/mruby.rb` |
-| `examples/build_config/host-bundler.rb` | PicoRuby build | Yes | The build config of `bundle picoruby build`. Loads PicoRuby's `build_config/default.rb`, defines `MRB_USE_ALL_SYMBOLS`, removes the gems named below under the regular expression engine, the socket library and the built-in libraries, raises the limit of the call depth, and adds the four gemboxes below |
-| `mrbgems/cruby-core.gembox` | PicoRuby build | Yes | The mrbgems for the language and core classes of CRuby, which need no operating system beyond a C library with `iconv`: `mruby-regexp`, `mruby-os-memsize`, `picoruby-time-native`, `picoruby-cruby-core`, `picoruby-strscan-mruby-regexp`, `picoruby-prism-native`, `picoruby-scale`, `picoruby-core-gaps`, `picoruby-encoding-iconv`, `picoruby-frame-native`, `picoruby-date-native`, `picoruby-json-native` and `picoruby-psych-native` |
-| `mrbgems/cruby-posix.gembox` | PicoRuby build | Yes | The mrbgems for CRuby's libraries on a POSIX system: `picoruby-mbedtls`, `mruby-socket`, `hal-task-poll`, `picoruby-thread-inside-c`, `picoruby-posix-native`, `picoruby-openssl-ssl` and `picoruby-fiddle-native` |
+| `examples/build_config/host-bundler.rb` | PicoRuby build | Yes | The build config of `bundle picoruby build`. Loads PicoRuby's `build_config/default.rb`, defines `MRB_USE_ALL_SYMBOLS`, removes the gems named below under the regular expression engine, the socket library and the built-in libraries, raises the limit of the call depth, leaves OpenSSL out of the link, and adds the two gemboxes below |
+| `mrbgems/cruby-core.gembox` | PicoRuby build | Yes | The mrbgems for the language and core classes of CRuby, which need no operating system beyond a C library with `iconv`: `mruby-regexp`, `mruby-os-memsize`, `picoruby-time-native`, `picoruby-cruby-core`, `picoruby-strscan-mruby-regexp`, `picoruby-prism-native`, `picoruby-scale`, `picoruby-core-gaps`, `picoruby-encoding-iconv`, `picoruby-frame-native` and `picoruby-cruby-api` |
+| `mrbgems/cruby-posix.gembox` | PicoRuby build | Yes | The mrbgems for CRuby's libraries on a POSIX system: `mruby-socket`, `hal-task-poll`, `picoruby-thread-inside-c` and `picoruby-posix-native` |
 | `mrbgems/picoruby-prism-native` | PicoRuby build | Yes | The mrbgem that defines `PrismNative`, `SyntaxError` with CRuby's message and `Ripper` |
 | `mrbgems/picoruby-strscan-mruby-regexp` | PicoRuby build | Yes | The mrbgem that runs PicoRuby's `StringScanner` on `mruby-regexp` |
 | `mrbgems/hal-task-poll` | PicoRuby build | Yes | The port of `mruby-task` whose scheduler waits for file descriptors, and `IOWatch`, by which `IO.select` names them |
@@ -28,9 +28,8 @@ This repository is the Bundler plugin gem `bundler-picoruby`. The gem ships `plu
 | `mrbgems/picoruby-cruby-core` | PicoRuby build | Yes | The mrbgem that has, in Ruby, what the core classes of mruby and the built-in gems lack of CRuby's |
 | `mrbgems/picoruby-time-native` | PicoRuby build | Yes | The mrbgem that defines `Time` |
 | `mrbgems/picoruby-core-gaps` | PicoRuby build | Yes | The mrbgem that corrects the VM, the compiler and the C code of mruby's core where gems meet a difference |
-| `mrbgems/picoruby-openssl-ssl` | PicoRuby build | Yes | The mrbgem that adds the TLS client of the openssl gem, `OpenSSL::SSL::SSLContext` and `SSLSocket`, and `OpenSSL::X509::Store` |
 | `mrbgems/picoruby-frame-native` | PicoRuby build | Yes | The mrbgem that defines `FrameNative`, the bindings of the frames on the call stack, and gives the frames of a backtrace CRuby's labels |
-| `mrbgems/picoruby-cruby-api` | PicoRuby build | Yes | The part of CRuby's C API that the C extensions below use, implemented on mruby |
+| `mrbgems/picoruby-cruby-api` | PicoRuby build | Yes | CRuby's C API on mruby, with which PicoRuby loads the C extensions that gems build with their `extconf.rb` |
 | `examples/rails` | CRuby | No | An example Rails app template |
 | `examples/rubicure` | CRuby and PicoRuby | No | An example script app that uses the rubicure gem |
 | `test` | CRuby and PicoRuby | No | Runs the same code on CRuby and PicoRuby and compares the results |
@@ -42,10 +41,10 @@ This repository is the Bundler plugin gem `bundler-picoruby`. The gem ships `plu
 | File | Depends on | Contents |
 | --- | --- | --- |
 | `boot.rb` | The plugin | Reads `boot.literals`, puts `LIBS` in front of `$LOAD_PATH` and CRuby's standard library directories (`STDLIB`) after it, and requires `rubygems` |
-| `boot.literals` | The same | The constants of `PicorubyBundler`: `HOME` (this directory), `CRUBY`, the paths of the scripts above, `LIBS` and `STDLIB`. `LIBS` holds `picoruby/lib` in the plugin's installed directory |
+| `boot.literals` | The same | The constants of `PicorubyBundler`: `HOME` (this directory), `CRUBY`, the paths of the scripts above, `EXTENSION_CACHE` and `EXTENSIONS` (where the built C extensions are, and those of the gems that come with CRuby), `LIBS` and `STDLIB`. `LIBS` holds `picoruby/lib` in the plugin's installed directory |
 | `rbconfig.literals`, `rubygems.literals` | The CRuby that ran `bundle install` | `RbConfig`, the RubyGems paths and the default gems |
 | `bin/ruby`, `bin/bundle` | The same | The commands that a process on PicoRuby finds as `ruby` and `bundle` |
-| `bundles/<absolute path of a Gemfile>/bundle.literals`, `rubygems.literals` | One `Gemfile` and its `Gemfile.lock` | The bundle's load path, the gems `Bundler.require` requires, the environment variables Bundler sets, and the gem specs |
+| `bundles/<absolute path of a Gemfile>/bundle.literals`, `rubygems.literals` | One `Gemfile` and its `Gemfile.lock` | The bundle's load path, its gems with C extensions, the gems `Bundler.require` requires, the environment variables Bundler sets, and the gem specs |
 
 Nothing outside `bundles` names an app's gems. PicoRuby boots with `picoruby -r .bundle/picoruby/boot.rb <script>` and has no bundle until `bundler/setup` is required.
 
@@ -91,7 +90,7 @@ A file time that goes backward, as when an older `Gemfile.lock` is restored with
 
 `plugins.rb` takes the registration of an older version of the plugin away. Bundler registers a plugin under the directory of its version, and refuses the command `picoruby` when the same plugin comes from another directory.
 
-`bundle picoruby build` builds PicoRuby in `.bundle/picoruby/src` of the app. It clones `PICORUBY_REPOSITORY` there with `--filter=blob:none` when the directory is not a git checkout, fetches when `PICORUBY_REVISION` is missing, checks out `PICORUBY_REVISION`, and initializes the submodules in `PICORUBY_SUBMODULES` and theirs with `--depth 1`: the ones the host build compiles (`picoruby-mruby/lib/mruby`, `mruby-compiler` with its Prism, `mruby-bin-mrbc` and `picoruby-machine/lib/estalloc`). It then runs `rake -m -j <processors> -C <source> MRUBY_CONFIG=examples/build_config/host-bundler.rb` with the CRuby that runs Bundler, outside the bundle's environment, so the binary is `<source>/build/host/bin/picoruby`. `<source>/build/build_inputs.json` records what went into the binary, and a build whose inputs are the same is skipped without starting mruby's rake: `BuildInputs` (`lib/bundler/picoruby/build_inputs.rb`) takes the contents, not the times, of the files of `mrbgems` and `examples/build_config`, the revision of PicoRuby and any change in its checkout, the CRuby, the version of the compiler, the variables that the build reads, and the headers and libraries of the system. When only sources differ, they get a new file time and rake builds what depends on them. rake does not see every other change that asks for a new object file, such as a define, so then, and after a build that failed, `<source>/build` is removed first. With `ccache` on `PATH` the compiler runs through it, told to know the compiler by its contents, and what is compiled again is only what differs. The sources of the gems and libraries are downloaded once into `~/.cache/picoruby-bundler`, or `$XDG_CACHE_HOME/picoruby-bundler`, and their SHA256 is checked on each use. `Bundler::Picoruby.binary`, which `bundle picoruby exec` and `bundle picoruby doctor` run, is the binary in `PICORUBY`, else that built binary when it exists, else `picoruby` on `PATH`.
+`bundle picoruby build` builds PicoRuby in `.bundle/picoruby/src` of the app. It clones `PICORUBY_REPOSITORY` there with `--filter=blob:none` when the directory is not a git checkout, fetches when `PICORUBY_REVISION` is missing, checks out `PICORUBY_REVISION`, and initializes the submodules in `PICORUBY_SUBMODULES` and theirs with `--depth 1`: the ones the host build compiles (`picoruby-mruby/lib/mruby`, `mruby-compiler` with its Prism, `mruby-bin-mrbc` and `picoruby-machine/lib/estalloc`). It then runs `rake -m -j <processors> -C <source> MRUBY_CONFIG=examples/build_config/host-bundler.rb` with the CRuby that runs Bundler, outside the bundle's environment, so the binary is `<source>/build/host/bin/picoruby`. `<source>/build/build_inputs.json` records what went into the binary, and a build whose inputs are the same is skipped without starting mruby's rake: `BuildInputs` (`lib/bundler/picoruby/build_inputs.rb`) takes the contents, not the times, of the files of `mrbgems` and `examples/build_config`, the revision of PicoRuby and any change in its checkout, the CRuby, the version of the compiler, the variables that the build reads, and the headers and libraries of the system. When only sources differ, they get a new file time and rake builds what depends on them. rake does not see every other change that asks for a new object file, such as a define, so then, and after a build that failed, `<source>/build` is removed first. With `ccache` on `PATH` the compiler runs through it, told to know the compiler by its contents, and what is compiled again is only what differs. `Bundler::Picoruby.binary`, which `bundle picoruby exec` and `bundle picoruby doctor` run, is the binary in `PICORUBY`, else that built binary when it exists, else `picoruby` on `PATH`.
 
 | Build | Directory in `<source>` | Command |
 | --- | --- | --- |
@@ -119,7 +118,7 @@ The build config needs the following.
 
 - Start from PicoRuby's `build_config/default.rb`. It has what picoruby-bundler uses and defines `MRB_USE_REFINEMENTS`, so that `Module#refine` and `using` exist as in CRuby.
 - Leave out each built-in gem that has the same name as a CRuby library your app needs and that the build initializes at boot. On PicoRuby, `require "<name>"` takes such a gem without looking at your gems. A built-in gem the build initializes on require (`lazy_init`), as `default.rb` does `picoruby-logger`, `picoruby-drb`, `picoruby-uri` and `picoruby-net-http`, is taken only when no file of that name is on `$LOAD_PATH`. A built-in gem `picoruby-<name>` or `mruby-<name>` is required as `<name>`, unless its `mrbgem.rake` sets another `require_name`, and also as each name in its `require_features`; `mruby-task-thread` and `mruby-task-monitor` are also required as `thread` and `monitor`. Leaving out a gem also leaves out the gems only it depends on; a gem that another gem of the build depends on stays in, so leave out that gem too.
-- Add the gemboxes of [mrbgems](mrbgems) that your app needs, as `gembox "<path to mrbgems>/cruby-core"`: `cruby-core` has the mrbgems for the language and core classes, `cruby-posix` those for CRuby's libraries on a POSIX system, `rails` the C extensions of the gems that Rails apps use, and `gems` those of other gems. Without `rails`, the build needs neither nokogiri nor herb.
+- Add the gemboxes of [mrbgems](mrbgems) that your app needs, as `gembox "<path to mrbgems>/cruby-core"`: `cruby-core` has the mrbgems for the language and core classes and for C extensions, and `cruby-posix` those for CRuby's libraries on a POSIX system.
 - Define `MRB_USE_ALL_SYMBOLS`, so that `Symbol.all_symbols` exists as in CRuby.
 
 [examples/build_config/host-bundler.rb](examples/build_config/host-bundler.rb) is the build config of `bundle picoruby build` and a starting point for one of your own. [mrbgems/README.md](mrbgems/README.md) says which built-in gems it leaves out or replaces and why.
@@ -141,6 +140,7 @@ With `PICORUBY` unset, each task first runs `rake picoruby`, which builds PicoRu
 | `rake test:stdlib` | Runs each test in `test/stdlib` on CRuby and PicoRuby, and checks that both exit 0, print no `NG` line and the same standard output, and that every name in `<name>_methods.txt` is checked |
 | `rake test:frameworks` | Runs the minitest, test-unit and rspec samples in `test/frameworks` on CRuby and PicoRuby, and checks that the result of each test, the summary line and the exit status match |
 | `rake test:prefix` | Runs `bundle picoruby install` into a temporary directory and `ruby`, `gem` and `bundle` of it, with a `PATH` whose CRuby fails when it is started. It needs the network |
+| `rake test:extension` | Builds the C extension of `test/extension/probe` with its `extconf.rb` for CRuby and for PicoRuby, and checks that `probe_test.rb` prints the same with both. It has the functions of the C API, and the ways to use them, that no gem of the other tests has. It also checks what `bundle picoruby doctor` says of an extension |
 | `rake test:sinatra` | Starts the Sinatra app in `test/sinatra` on CRuby and on PicoRuby, runs `sinatra_probe.rb` against each, and checks that the two outputs match after the normalization described under "Sinatra" |
 
 `rake test:bundles` runs `bundle install` on each `Gemfile`, one after another, before the tasks that need it. Before running `test/core/run.rb`, `test/stdlib/run.rb`, `test/frameworks/run.rb` or `test/sinatra/run.rb` directly, run `BUNDLE_GEMFILE=<Gemfile> bundle install` with `test/core/Gemfile`, `test/core/json_2/Gemfile`, `test/stdlib/bundler_require_fixtures/Gemfile`, `test/frameworks/Gemfile` or `test/sinatra/Gemfile`. Each test in `test/stdlib` is stopped after `RUN_TIMEOUT` seconds (default 120). To run some of them, list their names.
@@ -171,15 +171,13 @@ The tests expect UTF-8, so `run.rb` starts both in `C.UTF-8` when the locale is 
 
 `json` and `json_common` run against json 3.3.2, the default gem of CRuby 4.1.0. `json_2`, `json_common_2` and `json_add` run the same files, and `json_add_test.rb`, against the json 2 of `test/core/json_2/Gemfile`, since json 3 has no `json/add` and many apps still lock json 2. On CRuby these call `gem "json", <version>`; on PicoRuby `setup.rb` puts the gem's `lib` in front of the load path. `JSON_2_VERSION=2.21.2 PICORUBY=<binary> ruby test/core/run.rb json_2 json_common_2 json_add` runs them against another installed version. The method lists are `json_methods.txt` for json 3 and `json_2_methods.txt` for json 2, written by `dump_methods.rb`.
 
-`fiddle` and `ffi` run only on a PicoRuby that defines `FiddleNative` and `FFINative`, which need libffi. On any other, `run.rb` prints `SKIP <name>: <reason>` in place of `PASS` or `FAIL`, and the task still exits 0. `REQUIRED_CONSTANTS` in `run.rb` names the constant and the reason.
-
 ### Samples in `test/frameworks`
 
 `FRAMEWORKS` in `test/frameworks/run.rb` holds, for each tool, the command to start (`command`), a lambda that extracts each test's result from the output (`results`), and a regular expression for the summary line (`summary`). The samples `minitest_sample.rb`, `test_unit_sample.rb` and `rspec_sample_spec.rb` each have one passing and one failing test.
 
 A tool listed in `test/frameworks/unsupported.txt` as `<tool>: <reason>` is skipped with its reason printed.
 
-`EXEC_CHECKS` in `test/frameworks/run.rb` runs commands that start `ruby`, directly or through `bundle exec`, under `bundle picoruby exec`, and checks that each prints PicoRuby's `RUBY_ENGINE`. `NESTED_CHECKS` runs commands that start a gem's command through `bundle exec` under `bundle picoruby exec` and under `bundle exec`, and checks that the output and the exit status match. `BUILT_CHECKS` puts a link to the binary under test where `bundle picoruby build` leaves its binary in `test/frameworks`, runs `bundle picoruby exec ruby` and `.bundle/picoruby/bin/ruby` with `PICORUBY` unset and no `picoruby` on `PATH`, and checks that each prints PicoRuby's `RUBY_ENGINE`.
+`EXEC_CHECKS` in `test/frameworks/run.rb` runs commands that start `ruby`, directly or through `bundle exec`, under `bundle picoruby exec`, and checks that each prints `picoruby`, the start of PicoRuby's `RUBY_DESCRIPTION`. `NESTED_CHECKS` runs commands that start a gem's command through `bundle exec` under `bundle picoruby exec` and under `bundle exec`, and checks that the output and the exit status match. `BUILT_CHECKS` puts a link to the binary under test where `bundle picoruby build` leaves its binary in `test/frameworks`, runs `bundle picoruby exec ruby` and `.bundle/picoruby/bin/ruby` with `PICORUBY` unset and no `picoruby` on `PATH`, and checks that each prints `picoruby`, the start of PicoRuby's `RUBY_DESCRIPTION`.
 
 ### Sinatra
 
@@ -208,11 +206,11 @@ The task prints `PASS sinatra` when the outputs match. Otherwise it prints `FAIL
 
 | | macOS 27 on arm64, clang | Linux x86_64, gcc |
 | --- | --- | --- |
-| `bundle picoruby build`, with the OpenSSL of Homebrew on macOS | Checked | Checked |
+| `bundle picoruby build` | Checked, also without `CFLAGS` and `LDFLAGS` | Checked |
 | `bundle picoruby install` into the versions of rbenv, then `bundle install`, `bin/rails db:prepare`, `server` and `test` in the example app | Checked | Checked without rbenv |
 | `rake test` and `rake picoruby:verify` | Checked | Checked, also without `LANG` and right after a clone |
 
-Not checked: macOS on x86_64, Linux on arm64, and the example app on Linux after `d8669c8`.
+Not checked: macOS on x86_64, Linux on arm64, and on Linux the extensions of openssl, zlib, digest, stringio, etc and io-nonblock.
 
 ## Tools
 
@@ -225,5 +223,4 @@ To find what takes time, measure with `tools/rack_benchmark.rb`, find the functi
 | `tools/linux_verify.rb [<commit>]` | Builds a commit and runs every test and `picoruby:verify` on it in an empty environment, with a CRuby of its own. Linux only. The verify-linux skill says how to report it |
 | `tools/rb_api.rb defs\|calls\|call-names\|gvars\|consts <file-or-dir>... [-- <name>...]` | Lists, with Prism, the methods a Ruby file defines, the calls it makes, the global variables it reads, writes and aliases, or the qualified constants it names, limited to the names after `--` (for `consts`, the names that start with one of them). A directory stands for every `.rb` file under it |
 | `tools/api_gap.rb <cruby-api> <picoruby-api> <source>...` | For each method name in CRuby's API list that the sources call, prints whether PicoRuby's list has it too, CRuby's owners, and the number of calls with the first one |
-| `tools/native_gems.rb <app>...` | Lists the gems in each app's `Gemfile.lock` that have C extensions or a platform |
 | `tools/testunit_faults.rb <log> [<marker>]` | Groups the failures, errors and omissions in test-unit output by cause. With a marker, reads the section of the log from that line to the next line starting with `-- ` |

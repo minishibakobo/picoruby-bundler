@@ -140,3 +140,6 @@ class IO
     end
   end
 end
+
+CRubyFeatures.register("io/wait") {}
+CRubyFeatures::LOADED["io/wait"] = true

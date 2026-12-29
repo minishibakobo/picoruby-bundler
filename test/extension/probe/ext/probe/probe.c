@@ -98,6 +98,39 @@ static VALUE survivors(VALUE self, VALUE count) {
   return rb_ary_new_from_args(2, text, number);
 }
 
+typedef struct { VALUE text; } holder_t;
+static void holder_mark(void *data) { rb_gc_mark(((holder_t *)data)->text); }
+static const rb_data_type_t holder_type = { "holder", { holder_mark, RUBY_DEFAULT_FREE, NULL }, 0, 0, RUBY_TYPED_FREE_IMMEDIATELY };
+static VALUE holder_new(int argc, VALUE *argv, VALUE klass) { return rb_class_new_instance(argc, argv, klass); }
+static VALUE keyed_new(int argc, VALUE *argv, VALUE klass) { return rb_class_new_instance_pass_kw(argc, argv, klass); }
+static VALUE holder_allocate(VALUE klass) { return TypedData_Wrap_Struct(klass, &holder_type, 0); }
+static VALUE holder_initialize(VALUE self, VALUE text) {
+  holder_t *holder = rb_check_typeddata(self, &holder_type);
+  if (!holder) DATA_PTR(self) = holder = ALLOC(holder_t);
+  holder->text = Qnil;
+  rb_call_super(0, 0);
+  holder->text = rb_str_dup(text);
+  return self;
+}
+static VALUE define_later(VALUE self) { return rb_define_module("ProbeLater"); }
+static VALUE holder_text(VALUE self) { return ((holder_t *)rb_check_typeddata(self, &holder_type))->text; }
+static VALUE fill(VALUE data) { *(VALUE *)data = rb_sprintf("filled %d", 1); return Qnil; }
+static VALUE fill_and_fail(VALUE data) { ((holder_t *)data)->text = rb_sprintf("failed %d", 1); rb_raise(rb_eRuntimeError, "after"); }
+static VALUE holder_fill(VALUE self, VALUE count) {
+  holder_t *holder = rb_check_typeddata(self, &holder_type);
+  int tag;
+  VALUE filled, failed;
+  rb_protect(fill, (VALUE)&holder->text, &tag);
+  for (long i = 0; i < NUM2LONG(count); i++) rb_sprintf("garbage %ld", i);
+  rb_gc_start();
+  filled = rb_str_dup(holder->text);
+  rb_protect(fill_and_fail, (VALUE)holder, &tag);
+  rb_set_errinfo(Qnil);
+  for (long i = 0; i < NUM2LONG(count); i++) rb_sprintf("garbage %ld", i);
+  rb_gc_start();
+  failed = rb_str_dup(holder->text);
+  return rb_ary_new_from_args(2, filled, failed);
+}
 static void at_end(VALUE text) { printf("end %s\n", StringValueCStr(text)); fflush(stdout); }
 static VALUE ends(VALUE self) {
   rb_set_end_proc(at_end, rb_str_new_cstr("first"));
@@ -115,6 +148,14 @@ void Init_probe(void) {
   FUNCTION(sets, 0); FUNCTION(coerce, 2); FUNCTION(relop, 2); FUNCTION(frozen, 1); FUNCTION(frozen2, 0); FUNCTION(update, 1); FUNCTION(splat, 1); FUNCTION(names, 0); FUNCTION(provide, 0);
   FUNCTION(quit, 0); FUNCTION(version, 0); FUNCTION(maybe, 1); FUNCTION(descriptors, 1); FUNCTION(locks, 0); FUNCTION(garbage, 1);
   FUNCTION(pack, 5); FUNCTION(unpack, 4); FUNCTION(nest, 2); FUNCTION(pair, 2); FUNCTION(pointers, 0); FUNCTION(survivors, 1); FUNCTION(ends, 0); FUNCTION(lacking, 0);
+  FUNCTION(define_later, 0);
+  VALUE holder = rb_define_class_under(probe, "Holder", rb_cObject);
+  rb_define_alloc_func(holder, holder_allocate);
+  rb_define_singleton_method(holder, "new", holder_new, -1);
+  rb_define_singleton_method(rb_define_class_under(probe, "Keyed", rb_cObject), "new", keyed_new, -1);
+  rb_define_method(holder, "initialize", holder_initialize, 1);
+  rb_define_method(holder, "text", holder_text, 0);
+  rb_define_method(holder, "fill", holder_fill, 1);
   VALUE sink = rb_define_class_under(probe, "Sink", rb_cObject);
   rb_define_method(sink, "<<", rb_io_addstr, 1);
   rb_define_method(sink, "print", rb_io_print, -1);

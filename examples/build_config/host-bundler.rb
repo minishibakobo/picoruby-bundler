@@ -1,5 +1,7 @@
 load File.join(MRUBY_ROOT, "build_config", "default.rb")
 
+%w[host host/mrbc].each { |name| MRuby.targets[name].linker.libraries -= %w[ssl crypto] }
+
 MRuby.targets["host"].instance_eval do
   mrbgems = File.expand_path("../../mrbgems", __dir__)
   cc.flags.flatten!
@@ -14,7 +16,6 @@ MRuby.targets["host"].instance_eval do
   cc.defines << "MRB_USE_C_STACK_CHECK"
   cc.defines << "MRB_REGEXP_STACK_LIMIT=1000000"
   cc.defines << "MRB_REGEXP_STEP_LIMIT=100000000"
-  cc.defines << %(MBEDTLS_USER_CONFIG_FILE='"#{mrbgems}/picoruby-openssl-ssl/include/tls_user_config.h"')
   %w[
     picoruby-logger
     picoruby-net-http
@@ -45,6 +46,16 @@ MRuby.targets["host"].instance_eval do
     mruby-io-stat
     picoruby-marshal
     picoruby-prism
+    picoruby-openssl
+    picoruby-digest
+    picoruby-zlib
+    picoruby-bigdecimal
+    picoruby-etc
+    picoruby-base64
+    mruby-stringio
+    picoruby-benchmark
+    picoruby-base16
+    picoruby-uri
   ].each { |name| gems.delete name }
   %w[cruby-core cruby-posix].each { |name| gembox "#{mrbgems}/#{name}" }
 end
