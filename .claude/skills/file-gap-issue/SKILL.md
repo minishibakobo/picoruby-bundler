@@ -36,7 +36,7 @@ Example of a symptom table:
 Write the body in `tmp/issues/<topic>.md`. Give only the body to a subagent that has not seen the work, and have it list sentences the reader would not use, sentences that could be misread, and inconsistencies. Rewrite the body from the top with the points you accept, then file it.
 
 ```
-gh issue create --repo bash0C7/picoruby-bundler --title "<the difference in one sentence>" --body-file tmp/issues/<topic>.md
+gh issue create --repo minishibakobo/picoruby-bundler --title "<the difference in one sentence>" --body-file tmp/issues/<topic>.md
 ```
 
 ## Link it from the tests

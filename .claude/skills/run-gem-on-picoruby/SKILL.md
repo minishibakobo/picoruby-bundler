@@ -44,7 +44,7 @@ Example (rspec):
 
 | Gap | Goes to |
 | --- | --- |
-| How the files of `.bundle/picoruby` are written, or Bundler, RubyGems, RbConfig or the Rack handler on PicoRuby | This repository, following "Where changes go" in CLAUDE.md |
+| How the files of `.bundle/picoruby` are written, or Bundler, RubyGems or RbConfig on PicoRuby | This repository, following "Where changes go" in CLAUDE.md |
 | Any other CRuby standard library, C extension, or core class or method | The close-gap skill |
 | Needs a change to PicoRuby itself or mruby, or a new component | An issue, filed with the file-gap-issue skill |
 
