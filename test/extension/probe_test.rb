@@ -64,6 +64,11 @@ try("sink") { Probe::Sink.new.tap { |sink| (sink << "a" << 1).print("b", :c); si
 def litter = 5_000.times { "garbage #{it} " * 3 }
 try("holder") { holders = Array.new(20) { Probe::Holder.new("text #{it}") }; litter; GC.start; litter; holders.map(&:text).uniq.size }
 try("holder fill") { Array.new(20) { Probe::Holder.new("a").fill(3_000) }.uniq }
+class Probe::Keyed
+  attr_reader :given
+  def initialize(*values, **options) = @given = [values, options]
+end
+try("new with keywords") { [Probe::Keyed.new(1, a: 2).given, Probe::Keyed.new(a: 2).given, Probe::Keyed.new(1).given, Probe::Keyed.new({ a: 2 }).given] }
 autoload :ProbeLater, "./later"
 try("defined while an autoload waits") { Probe.define_later.name }
 try("ends") { Probe.ends }

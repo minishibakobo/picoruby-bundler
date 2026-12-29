@@ -9,4 +9,8 @@ check("StringIO#read outbuf without length", ["cdef", "cdef"]) { io = StringIO.n
 
 check("StringIO#set_encoding", %w[ASCII-8BIT ASCII-8BIT ASCII-8BIT UTF-8]) { io = StringIO.new("a").set_encoding(Encoding::BINARY); [io.external_encoding, io.read.encoding, StringIO.new("a".b).external_encoding, StringIO.new("a").external_encoding].map(&:name) }
 
+check("StringIO.new with keywords", ["a", "a", "a", "a", true, "UTF-8"]) { [{ binmode: true }, { mode: "r" }, { textmode: true }, { flags: File::RDONLY }].map { StringIO.new(+"a", **it).read } + [StringIO.new(+"a", "r", binmode: true).external_encoding == Encoding::BINARY, StringIO.new(+"a", external_encoding: "UTF-8").read.encoding.to_s] }
+check("StringIO.open with a keyword and a block", "a") { StringIO.open(+"a", binmode: true) { it.read } }
+check_raises("StringIO.new with textmode and binmode", ArgumentError, "both textmode and binmode specified") { StringIO.new(+"a", textmode: true, binmode: true) }
+
 check_finish

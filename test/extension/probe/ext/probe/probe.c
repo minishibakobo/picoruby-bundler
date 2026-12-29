@@ -102,6 +102,7 @@ typedef struct { VALUE text; } holder_t;
 static void holder_mark(void *data) { rb_gc_mark(((holder_t *)data)->text); }
 static const rb_data_type_t holder_type = { "holder", { holder_mark, RUBY_DEFAULT_FREE, NULL }, 0, 0, RUBY_TYPED_FREE_IMMEDIATELY };
 static VALUE holder_new(int argc, VALUE *argv, VALUE klass) { return rb_class_new_instance(argc, argv, klass); }
+static VALUE keyed_new(int argc, VALUE *argv, VALUE klass) { return rb_class_new_instance_pass_kw(argc, argv, klass); }
 static VALUE holder_allocate(VALUE klass) { return TypedData_Wrap_Struct(klass, &holder_type, 0); }
 static VALUE holder_initialize(VALUE self, VALUE text) {
   holder_t *holder = rb_check_typeddata(self, &holder_type);
@@ -151,6 +152,7 @@ void Init_probe(void) {
   VALUE holder = rb_define_class_under(probe, "Holder", rb_cObject);
   rb_define_alloc_func(holder, holder_allocate);
   rb_define_singleton_method(holder, "new", holder_new, -1);
+  rb_define_singleton_method(rb_define_class_under(probe, "Keyed", rb_cObject), "new", keyed_new, -1);
   rb_define_method(holder, "initialize", holder_initialize, 1);
   rb_define_method(holder, "text", holder_text, 0);
   rb_define_method(holder, "fill", holder_fill, 1);

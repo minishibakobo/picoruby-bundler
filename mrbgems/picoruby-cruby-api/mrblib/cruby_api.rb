@@ -1,7 +1,7 @@
 module CRubyApi
   def self.ended_thread = Thread.new {}
 
-  def self.new_with_keywords(klass, arguments, options) = klass.new(*arguments, **options)
+  def self.new_with_keywords(klass, arguments, options) = Class.instance_method(:new).bind_call(klass, *arguments, **options)
 
   def self.call(receiver, name, arguments, keywords, block)
     options = keywords ? arguments.pop : {}
