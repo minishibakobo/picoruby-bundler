@@ -78,5 +78,7 @@ namespace :test do
 
   task(prefix: :picoruby_binary) { run_suite("prefix") }
 
+  task(spinel: :picoruby_binary) { run_suite("spinel") }
+
   task(:build_inputs) { run_suite("build_inputs") }
 end

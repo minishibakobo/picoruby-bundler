@@ -8,6 +8,7 @@ require "rubygems/package"
 require "shellwords"
 require_relative "picoruby/build_inputs"
 require_relative "picoruby/extensions"
+require_relative "picoruby/spinel"
 
 module Bundler
   module Picoruby
@@ -62,17 +63,23 @@ module Bundler
       Bundler.which(ENV["PICORUBY"] || (File.executable?(built) ? built : "picoruby"))
     end
 
-    def self.build(source, kind = "release")
+    def self.build(source, kind = "release", spinel: nil)
       config, directory = BUILDS.fetch(kind).values_at(:config, :directory)
       build, binary = File.join(source, directory), built_binary(source, kind)
       record = build_record(source, kind)
-      return true if File.directory?(File.join(source, ".git")) && build_inputs(source).built?(record, binary)
+      return true if File.directory?(File.join(source, ".git")) && build_inputs(source, spinel).built?(record, binary)
       return false unless check_out(source)
-      inputs = build_inputs(source)
+      inputs = build_inputs(source, spinel)
+      environment = build_environment(source, directory).merge(spinel_environment(spinel))
       discard_stale_objects(build, record, inputs)
-      return false unless Bundler.with_unbundled_env { system(build_environment(source, directory), RbConfig.ruby, "-S", "rake", "-m", "-j", Etc.nprocessors.to_s, "-C", source, "MRUBY_CONFIG=#{config}") }
+      return false unless Bundler.with_unbundled_env { system(environment, RbConfig.ruby, "-S", "rake", "-m", "-j", Etc.nprocessors.to_s, "-C", source, "MRUBY_CONFIG=#{config}") }
       inputs.write(record, binary)
       true
+    end
+
+    def self.spinel_environment(spinel)
+      return {} if spinel.nil?
+      { "SPINEL" => Spinel.compiler, "PICORUBY_BUNDLER_SPINEL" => Spinel.write(File.join(dir, "spinel"), spinel, Bundler.default_gemfile.to_s) }
     end
 
     def self.check_out(source)
@@ -89,9 +96,9 @@ module Bundler
 
     def self.build_record(source, kind = "release") = File.join(source, BUILDS.fetch(kind)[:directory], "build_inputs.json")
 
-    def self.build_inputs(source)
+    def self.build_inputs(source, spinel = nil)
       root = File.expand_path("../..", __dir__)
-      Bundler.with_unbundled_env { BuildInputs.of(source, PICORUBY_REVISION, BUILD_FILES.to_h { |path| [path.delete_prefix("#{root}/"), path] }) }
+      Bundler.with_unbundled_env { BuildInputs.of(source, PICORUBY_REVISION, BUILD_FILES.to_h { |path| [path.delete_prefix("#{root}/"), path] }, spinel) }
     end
 
     def self.build_environment(source, directory)
@@ -114,9 +121,20 @@ module Bundler
     def self.build_command(args)
       kind = args == ["--profile"] ? "profile" : "release"
       return fail_with(USAGE, 1) unless args.empty? || kind == "profile"
-      return fail_with("picoruby: build of PicoRuby #{PICORUBY_REVISION} failed", 1) unless build(source_dir, kind)
+      return fail_with("picoruby: build of PicoRuby #{PICORUBY_REVISION} failed", 1) unless build(source_dir, kind, spinel: Spinel.inputs(Bundler.definition))
       puts built_binary(source_dir, kind)
       0
+    rescue Spinel::Error => error
+      fail_with("picoruby: #{error.message}", 1)
+    end
+
+    def self.spinel_problem(binary)
+      inputs = Spinel.inputs(Bundler.definition)
+      return "PicoRuby is not built with the gems of the :spinel group (#{inputs["names"].join(", ")})" if inputs && binary.nil?
+      return if binary.nil?
+      own = File.expand_path(binary) == built_binary(source_dir)
+      return if !own && (inputs.nil? || ENV["PICORUBY"])
+      Spinel.problem(BuildInputs.read(build_record(source_dir)).dig("inputs", "spinel"), inputs)
     end
 
     def self.install(args)
@@ -150,6 +168,8 @@ module Bundler
       return fail_with("picoruby: binary not found (run bundle picoruby build, set PICORUBY or put picoruby on PATH)", 127) if binary.nil?
       ruby = File.join(dir, "bin", "ruby")
       return fail_with("picoruby: #{ruby} not found (run bundle install)", 127) unless File.file?(ruby)
+      problem = spinel_problem(binary)
+      return fail_with("picoruby: #{problem} (run bundle picoruby build)", 1) if problem
       ENV["PICORUBY"] = File.expand_path(binary)
       ENV["PATH"] = [File.join(dir, "bin"), ENV["PATH"]].join(File::PATH_SEPARATOR)
       script = resolve(cmd)
@@ -184,6 +204,9 @@ module Bundler
       else
         out, status = Open3.capture2e(binary, "-e", "puts RUBY_DESCRIPTION")
         checks << [status.success? && out.start_with?("picoruby"), "picoruby binary: #{binary} RUBY_DESCRIPTION=#{out.strip.inspect}"]
+        names = Spinel.names(Bundler.definition.dependencies)
+        problem = spinel_problem(binary)
+        checks << [problem.nil?, "gems of the :spinel group: #{problem || names.join(", ")}"] if problem || names.any?
       end
 
       lock = Bundler.default_lockfile.to_s
@@ -206,7 +229,7 @@ module Bundler
     end
 
     def self.extension_checks(binary)
-      Extensions.report(binary, Extensions.records(Bundler.definition.specs))
+      Extensions.report(binary, Extensions.records(Bundler.definition.specs.reject { Spinel.names(Bundler.definition.dependencies).include?(it.name) }))
     rescue GemNotFound => error
       [[false, "gems of the bundle: #{error.message.lines.first.chomp}"]]
     end
@@ -238,10 +261,12 @@ module Bundler
 
     def self.write_bundle(dir, gemfile, dependencies, specs)
       bundle = bundle_dir(dir, gemfile)
+      compiled = Spinel.names(dependencies)
+      loaded = specs.reject { compiled.include?(it.name) }
       write_file(File.join(bundle, "rubygems.literals"), rubygems_literals(specs))
       write_file(File.join(bundle, "bundle.literals"), literals(
-        "load_path" => gem_dirs(specs).select { File.directory?(it) }.uniq,
-        "extensions" => Extensions.records(specs),
+        "load_path" => gem_dirs(loaded).select { File.directory?(it) }.uniq,
+        "extensions" => Extensions.records(loaded),
         "requires" => requires(dependencies),
         "environment" => bundle_environment(gemfile),
         "bundle_path" => Bundler.bundle_path.to_s

@@ -15,10 +15,10 @@ module Bundler
       HEADERS = %w[stdio.h stdlib.h math.h pthread.h sys/socket.h iconv.h].freeze
       LIBRARIES = %w[c m iconv].flat_map { |name| %w[a so dylib].map { |extension| "lib#{name}.#{extension}" } }.push("libc.so.6", "libm.so.6").freeze
 
-      def self.of(source, revision, files)
+      def self.of(source, revision, files, spinel = nil)
         compiler = Shellwords.split(ENV["CC"] || "gcc")
         flags = Shellwords.split(ENV["CFLAGS"].to_s)
-        new(
+        new({
           "revision" => revision,
           "checkout" => run("git", "-C", source, "rev-parse", "HEAD") + digest(run("git", "-C", source, "diff", "HEAD", "--submodule=diff", "--", ".", ":!build")),
           "ruby" => RUBY_DESCRIPTION,
@@ -27,7 +27,7 @@ module Bundler
           "headers" => digest(run(*compiler, *flags, "-E", "-x", "c", "-", stdin_data: HEADERS.map { |name| "#if __has_include(<#{name}>)\n#include <#{name}>\n#endif\n" }.join)),
           "libraries" => LIBRARIES.to_h { |name| [name, library(run(*compiler, "-print-file-name=#{name}").strip)] }.compact,
           "files" => files.to_h { |path, file| [path, digest(File.binread(file))] }
-        )
+        }.merge({ "spinel" => spinel }.compact))
       end
 
       def self.run(*command, stdin_data: "")

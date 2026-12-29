@@ -1,3 +1,5 @@
+require "json"
+
 load File.join(MRUBY_ROOT, "build_config", "default.rb")
 
 %w[host host/mrbc].each { |name| MRuby.targets[name].linker.libraries -= %w[ssl crypto] }
@@ -58,4 +60,11 @@ MRuby.targets["host"].instance_eval do
     picoruby-uri
   ].each { |name| gems.delete name }
   %w[cruby-core cruby-posix].each { |name| gembox "#{mrbgems}/#{name}" }
+  (ENV["PICORUBY_BUNDLER_SPINEL"] ? JSON.parse(File.read(ENV["PICORUBY_BUNDLER_SPINEL"])) : []).each do |compiled|
+    gem(gemdir: compiled["directory"]) do |spec|
+      spec.lazy_init = true
+      spec.require_name = compiled["feature"]
+      spec.require_features = compiled["features"]
+    end
+  end
 end
