@@ -1,4 +1,3 @@
-# Runs probe_test.rb with the extension of probe/ on CRuby and on PicoRuby, each built from its extconf.rb, and compares the output.
 require "bundler"
 require "open3"
 require "tmpdir"

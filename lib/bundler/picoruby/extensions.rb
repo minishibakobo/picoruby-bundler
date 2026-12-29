@@ -13,14 +13,12 @@ require_relative "../../../mrbgems/picoruby-cruby-api/headers"
 
 module Bundler
   module Picoruby
-    # Builds the C extensions of the gems for PicoRuby, each with the extconf.rb of its gem as it is.
     module Extensions
       DLEXT = "mrbso"
       LIBRARY = "picoruby-api"
       NAME = "picoruby_target"
       CACHE = File.join(ENV["XDG_CACHE_HOME"] || File.join(Dir.home, ".cache"), "picoruby-bundler", "extensions").freeze
 
-      # What a build depends on: the functions PicoRuby has and the headers they were made for. PicoRuby wrote them down before it asked for a build.
       class Target
         def initialize(digest)
           @digest = digest
@@ -29,7 +27,6 @@ module Bundler
 
         def directory = File.join(CACHE, @digest)
 
-        # Every Ruby that a build starts loads this first
         def environment = @environment ||= Extensions.create(File.join(directory, "api")) { prepare(it) }.then { { "RUBYOPT" => "-r#{NAME}", "RUBYLIB" => it } }
 
         private
@@ -61,7 +58,6 @@ module Bundler
         end
       end
 
-      # A gem as PicorubyBundler reads it from bundle.literals
       def self.records(specs)
         specs.map { [it, features(it)] }.reject { |spec, features| spec.extensions.empty? && features.empty? }.map do |spec, features|
           directory = !spec.extensions.empty? && !spec.default_gem? && !(spec.source.is_a?(Source::Rubygems) || spec.source.nil?)
@@ -76,13 +72,10 @@ module Bundler
 
       def self.source_of(spec) = (spec.source.remotes.last if spec.respond_to?(:source) && spec.source.is_a?(Source::Rubygems)).then { (it || Gem.sources.sources.first.uri).to_s }
 
-      # A gem in a directory of the user changes without a new version, so what its extensions are built from is part of their name
       def self.contents(spec)
         files = spec.extensions.map { File.dirname(it) }.uniq.flat_map { |directory| Dir.glob("#{directory}/**/*.{c,cc,cpp,h,rb,y,rl,S}", base: spec.full_gem_path) }.sort
         ::Digest::SHA256.hexdigest(files.map { "#{it}\n#{File.binread(File.join(spec.full_gem_path, it))}" }.join)[0, 12]
       end
-      # The names that Ruby files require its extensions by. A gem built for several versions of Ruby has a directory for each.
-      # The specification of a gem that comes with Ruby lists its files, that of an installed one does not.
       def self.features(spec)
         suffix = ".#{RbConfig::CONFIG.fetch("DLEXT")}"
         built = spec.full_require_paths.flat_map { |directory| Dir.glob("**/*#{suffix}", base: directory) }
@@ -96,12 +89,10 @@ module Bundler
         Array.new([Etc.nprocessors, records.size].min) { Thread.new { [].tap { |built| while (record = queue.pop) do built << build(target, record) end } } }.flat_map(&:value)
       end
 
-      # Returns the directory of the built extensions, or nil
       def self.build(target, record)
         directory = File.join(target.directory, record.fetch("full_name"))
         return directory if File.directory?(directory)
         log = "#{directory}.log"
-        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         create(directory) do |temporary|
           warn "picoruby: building the C extension of #{record.fetch("full_name")}"
           Dir.mktmpdir("picoruby-extension") { compile(record, it, temporary, log) }
@@ -126,8 +117,6 @@ module Bundler
         File.write(log, "#{results.join("\n")}\n")
       end
 
-      # The build works on what the gem has as it comes, since a build leaves its marks in the directories of an installed gem.
-      # A gem that came without the source of its extension is fetched with it.
       def self.source(record, work)
         directory = File.join(work, record.fetch("full_name"))
         package = record.fetch("package") || (fetch(record, work) unless record.fetch("from_directory"))
@@ -145,7 +134,6 @@ module Bundler
         Gem::RemoteFetcher.fetcher.download(spec, record.fetch("source"), work)
       end
 
-      # Makes a directory that is there only when it is complete, once for all processes
       def self.create(directory)
         FileUtils.mkdir_p(File.dirname(directory))
         File.open("#{directory}.lock", File::CREAT | File::RDWR) do |lock|

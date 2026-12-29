@@ -116,7 +116,6 @@ rb_io_close 0 close
 rb_io_eof 0 eof?
 rb_io_binmode 0 binmode
 rb_io_ascii8bit_binmode 0 binmode
-rb_io_addstr 0 << 1
 rb_io_closed_p 0 closed?
 rb_io_descriptor 0 fileno
 rb_io_timeout 0 timeout

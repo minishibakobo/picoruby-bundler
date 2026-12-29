@@ -45,7 +45,6 @@ static VALUE locks(VALUE self) {
   return INT2FIX(taken);
 }
 
-/* Holds one object in a variable and one in a buffer while it makes many others */
 static VALUE garbage(VALUE self, VALUE count) {
   VALUE holder, kept = rb_sprintf("kept %d", 1), *many = ALLOCV_N(VALUE, holder, 1000);
   for (int i = 0; i < 1000; i++) many[i] = rb_sprintf("%d", i);
@@ -56,9 +55,67 @@ static VALUE garbage(VALUE self, VALUE count) {
   return rb_ary_new_from_args(2, kept, LONG2NUM(sum));
 }
 
+static VALUE pack(VALUE self, VALUE integer, VALUE count, VALUE size, VALUE nails, VALUE flags) {
+  VALUE words = rb_str_new(NULL, NUM2LONG(count) * NUM2LONG(size));
+  int sign = rb_integer_pack(integer, RSTRING_PTR(words), NUM2SIZET(count), NUM2SIZET(size), NUM2SIZET(nails), NUM2INT(flags));
+  return rb_ary_new_from_args(2, INT2FIX(sign), words);
+}
+static VALUE unpack(VALUE self, VALUE words, VALUE size, VALUE nails, VALUE flags) {
+  return rb_integer_unpack(RSTRING_PTR(words), RSTRING_LEN(words) / NUM2LONG(size), NUM2SIZET(size), NUM2SIZET(nails), NUM2INT(flags));
+}
+
+static VALUE nest_body(VALUE list, VALUE depth, int again) {
+  if (again) return ID2SYM(rb_intern("again"));
+  if (NIL_P(rb_ary_entry(list, 0))) rb_raise(rb_eRuntimeError, "nothing inside");
+  return rb_ary_new_from_args(2, depth, rb_funcall(rb_path2class("Probe"), rb_intern("nest"), 2, rb_ary_entry(list, 0), rb_funcall(depth, '+', 1, INT2FIX(1))));
+}
+static VALUE nest(VALUE self, VALUE list, VALUE depth) { return rb_exec_recursive(nest_body, list, depth); }
+static VALUE pair_body(VALUE left, VALUE right, int again) {
+  if (again) return Qtrue;
+  return rb_funcall(rb_path2class("Probe"), rb_intern("pair"), 2, rb_ary_entry(left, 0), rb_ary_entry(right, 0));
+}
+static VALUE pair(VALUE self, VALUE left, VALUE right) { return rb_exec_recursive_paired(pair_body, left, right, right); }
+
+static VALUE memory(VALUE size) { return (VALUE)xcalloc(1, NUM2SIZET(size)); }
+static VALUE nothing(VALUE unused) { return Qnil; }
+static VALUE no_rescue(VALUE unused, VALUE error) { return Qnil; }
+static VALUE pointers(VALUE self) {
+  int tag = 1;
+  VALUE protected = rb_protect(memory, INT2FIX(64), &tag), ensured = rb_ensure(memory, INT2FIX(64), nothing, Qnil), rescued = rb_rescue(memory, INT2FIX(64), no_rescue, Qnil);
+  VALUE result = rb_ary_new_from_args(4, INT2FIX(tag), INT2FIX(protected != 0), INT2FIX(ensured != 0), INT2FIX(rescued != 0));
+  xfree((void *)protected);
+  xfree((void *)ensured);
+  xfree((void *)rescued);
+  return result;
+}
+static VALUE text_of(VALUE number) { return rb_sprintf("text %ld", NUM2LONG(number)); }
+static VALUE survivors(VALUE self, VALUE count) {
+  int tag;
+  VALUE text = rb_protect(text_of, INT2FIX(1), &tag), number = rb_ensure(rb_Integer, rb_str_new_cstr("123456789012345678901234567890"), nothing, Qnil);
+  for (long i = 0; i < NUM2LONG(count); i++) rb_sprintf("garbage %ld", i);
+  rb_gc_start();
+  return rb_ary_new_from_args(2, text, number);
+}
+
+static void at_end(VALUE text) { printf("end %s\n", StringValueCStr(text)); fflush(stdout); }
+static VALUE ends(VALUE self) {
+  rb_set_end_proc(at_end, rb_str_new_cstr("first"));
+  rb_set_end_proc(at_end, rb_str_new_cstr("second"));
+  return rb_funcall(rb_define_module_id(rb_intern("Unused")), rb_intern("name"), 0);
+}
+
+void Init_plus(VALUE probe);
+
 void Init_probe(void) {
   VALUE probe = rb_define_module("Probe");
 #define FUNCTION(name, count) rb_define_singleton_method(probe, #name, name, count)
   FUNCTION(sets, 0); FUNCTION(coerce, 2); FUNCTION(relop, 2); FUNCTION(frozen, 1); FUNCTION(frozen2, 0); FUNCTION(update, 1); FUNCTION(splat, 1); FUNCTION(names, 0); FUNCTION(provide, 0);
   FUNCTION(quit, 0); FUNCTION(version, 0); FUNCTION(maybe, 1); FUNCTION(descriptors, 1); FUNCTION(locks, 0); FUNCTION(garbage, 1);
+  FUNCTION(pack, 5); FUNCTION(unpack, 4); FUNCTION(nest, 2); FUNCTION(pair, 2); FUNCTION(pointers, 0); FUNCTION(survivors, 1); FUNCTION(ends, 0);
+  VALUE sink = rb_define_class_under(probe, "Sink", rb_cObject);
+  rb_define_method(sink, "<<", rb_io_addstr, 1);
+  rb_define_method(sink, "print", rb_io_print, -1);
+  rb_define_method(sink, "puts", rb_io_puts, -1);
+  rb_define_method(sink, "printf", rb_io_printf, -1);
+  Init_plus(probe);
 }

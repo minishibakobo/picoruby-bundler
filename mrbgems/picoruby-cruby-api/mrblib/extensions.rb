@@ -1,4 +1,3 @@
-# Finds and loads the C extensions that a gem's own extconf.rb built for PicoRuby.
 module CRubyExtensions
   DLEXT = CRubyFeatures::EXTENSION
   SUFFIX = /\.(?:so|bundle|dll|#{DLEXT})\z/
@@ -7,7 +6,6 @@ module CRubyExtensions
   @gems = []
 
   class << self
-    # Takes the directories of the Ruby files, the directory of the built extensions and the features of each gem. The block builds what is not there yet.
     def use(gems, &builder)
       @gems = gems.map { Entry.new(*it) }
       @builder = builder
@@ -43,7 +41,6 @@ module CRubyExtensions
 
     private
 
-    # An extension is built next to the Ruby files of its gem in name only: a path among them stands for one among the extensions
     def inside(gem, name)
       return name unless name.start_with?("/")
       library = gem.libraries.find { name.start_with?(it) && name[it.size] == "/" }

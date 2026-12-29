@@ -2,7 +2,6 @@ require "digest"
 require "fileutils"
 require "rbconfig"
 
-# The headers of CRuby, with the places that read the memory of an object changed to ask PicoRuby.
 module CRubyApiHeaders
   Change = Struct.new(:file, :from, :to)
 
@@ -11,18 +10,19 @@ module CRubyApiHeaders
     "rfile" => %w[RFILE RFile], "robject" => %w[ROBJECT RObject], "rregexp" => %w[RREGEXP RRegexp], "rmatch" => %w[RMATCH RMatch]
   }.freeze
 
+  def self.declare(*functions) = "#ifdef __cplusplus\nextern \"C\" {\n#endif\n#{functions.map { "#{it};\n" }.join}#ifdef __cplusplus\n}\n#endif"
+
   CHANGES = VIEWS.map do |file, (macro, type)|
     Change.new("ruby/internal/core/#{file}.h", /^#define #{macro}\(obj\) +RBIMPL_CAST\(\(struct #{type} \*\)\(obj\)\)$/,
-               "struct #{type} *picoruby_#{macro.downcase}(VALUE obj);\n#define #{macro}(obj) picoruby_#{macro.downcase}((VALUE)(obj))")
+               "#{declare("struct #{type} *picoruby_#{macro.downcase}(VALUE obj)")}\n#define #{macro}(obj) picoruby_#{macro.downcase}((VALUE)(obj))")
   end + [
     Change.new("ruby/internal/core/rarray.h", /RARRAY\(a\)->as\.heap\.ptr/, "picoruby_array_values(a)"),
-    Change.new("ruby/internal/core/rarray.h", /^struct RArray \{$/, "const VALUE *picoruby_array_values(VALUE array);\nVALUE rb_ary_entry(VALUE array, long index);\nvoid rb_ary_store(VALUE array, long index, VALUE value);\n\nstruct RArray {"),
+    Change.new("ruby/internal/core/rarray.h", /^struct RArray \{$/, "#{declare("const VALUE *picoruby_array_values(VALUE array)", "VALUE rb_ary_entry(VALUE array, long index)", "void rb_ary_store(VALUE array, long index, VALUE value)")}\n\nstruct RArray {"),
     Change.new("ruby/internal/core/rarray.h", /^#define RARRAY_AREF\(a, i\) .*$/, "#define RARRAY_AREF(a, i) rb_ary_entry(a, i)"),
     Change.new("ruby/internal/core/rarray.h", /^    RARRAY_PTR_USE\(ary, ptr,\n +RB_OBJ_WRITE\(ary, &ptr\[i\], v\)\);$/, "    rb_ary_store(ary, i, v);"),
     Change.new("ruby/internal/encoding/encoding.h", /(RB_ENCODING_SET_INLINED\(VALUE obj, int encindex\)\n\{\n).*?\n\}/m, "\\1    void rb_enc_set_index(VALUE obj, int encindex);\n    rb_enc_set_index(obj, encindex);\n}")
   ]
 
-  # Extensions built with other headers do not fit
   def self.digest
     headers, arch_headers = RbConfig::CONFIG.fetch_values("rubyhdrdir", "rubyarchhdrdir")
     files = [headers, arch_headers].uniq.flat_map { |directory| Dir.glob("#{directory}/**/*.h").sort.map { [it.delete_prefix(directory), it] } }.uniq(&:last)

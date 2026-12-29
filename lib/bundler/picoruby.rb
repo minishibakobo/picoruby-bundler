@@ -370,7 +370,6 @@ module Bundler
       end
     end
 
-    # PicoRuby itself says which extensions it lacks. Without a PicoRuby, or when one of them fails, a script gets them when it needs them.
     def self.build_extensions(dir, gemfile)
       binary = self.binary or return
       environment = { "PICORUBY" => File.expand_path(binary), "BUNDLE_GEMFILE" => gemfile }

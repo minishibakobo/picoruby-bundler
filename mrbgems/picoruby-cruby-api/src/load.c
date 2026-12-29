@@ -24,13 +24,11 @@ digest(mrb_state *mrb, mrb_value self)
   return mrb_str_new_cstr(mrb, cruby_api_digest);
 }
 
-/* Loads a shared library and calls its Init_ function. */
 static mrb_value
 load(mrb_state *mrb, mrb_value self)
 {
   const char *path, *name;
   mrb_get_args(mrb, "zz", &path, &name);
-  /* A library loaded later with symbols of the same names must not take the calls of this one. */
   void *library = dlopen(path, RTLD_NOW);
   if (!library) library = dlopen(path, RTLD_LAZY);
   if (!library) mrb_raise(mrb, mrb_class_get(mrb, "LoadError"), dlerror());

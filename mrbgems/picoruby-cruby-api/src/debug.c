@@ -26,7 +26,6 @@ helper(const char *name, int argc, const VALUE *argv)
   return rb_funcallv(rb_const_get(rb_cObject, rb_intern("CRubyApi")), rb_intern(name), argc, argv);
 }
 
-/* Frames */
 VALUE
 (rb_debug_inspector_open)(rb_debug_inspector_func_t function, void *data)
 {
@@ -53,7 +52,6 @@ VALUE
   return NIL_P(binding) ? Qnil : rb_funcall(binding, rb_intern("receiver"), 0);
 }
 
-/* Events. A trace point of PicoRuby sees the exceptions that raise raises. */
 VALUE
 (rb_tracepoint_new)(VALUE thread, rb_event_flag_t events, void (*function)(VALUE, void *), void *data)
 {

@@ -7,8 +7,6 @@
 #include <ruby.h>
 #include <ruby/thread.h>
 
-/* A function that C code calls without the lock of CRuby runs on a thread of its own, and the threads of PicoRuby go on
-   meanwhile. Only when there is no other thread does it run in place. */
 typedef struct {
   void *(*function)(void *);
   void *argument, *result;
@@ -46,7 +44,6 @@ run_outside(void *data)
   return NULL;
 }
 
-/* Runs what the function wants to have run by PicoRuby's thread. Answers whether the function has ended. */
 static bool
 serve(outside_t *call)
 {
@@ -82,7 +79,6 @@ wait_outside(VALUE data)
   return Qnil;
 }
 
-/* An exception that another thread raised here ends the function first. */
 static void
 end_outside(outside_t *call)
 {
@@ -109,7 +105,6 @@ void *
   pthread_cond_init(&call.answered, NULL);
   pthread_t thread;
   int state = 0;
-  /* The signals stay with PicoRuby's thread */
   sigset_t all, saved;
   sigfillset(&all);
   pthread_sigmask(SIG_SETMASK, &all, &saved);

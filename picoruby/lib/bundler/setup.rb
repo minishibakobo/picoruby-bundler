@@ -29,7 +29,6 @@ module Bundler
 
   def self.original_env = PicorubyBundler.original_env
 
-  # The environment as it was, without what Bundler itself had put there
   def self.unbundled_env
     environment = original_env.reject { |key, _| key.start_with?("BUNDLE_", "BUNDLER_") }
     environment["RUBYOPT"] = environment["RUBYOPT"].split.reject { it.include?("bundler/setup") }.join(" ") if environment["RUBYOPT"]

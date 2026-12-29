@@ -1,7 +1,6 @@
 #ifndef PICORUBY_CRUBY_API_CRUBY_H
 #define PICORUBY_CRUBY_API_CRUBY_H
 
-/* The headers of CRuby and those of mruby in one C file. Both name their structs and a few macros alike: CRuby's get another name here. */
 #define RUBY_EXPORT 1
 #define RArray CRubyArray
 #define RBasic CRubyBasic
@@ -57,7 +56,7 @@
 #undef snprintf
 #undef vsnprintf
 #undef errno
-#define errno (*__errno_location())
+#define errno (*rb_orig_errno_ptr())
 
 typedef struct RTypedData typed_data_t;
 

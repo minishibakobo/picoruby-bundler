@@ -17,7 +17,7 @@ JSON_2_TESTS = { "json_2" => "json", "json_common_2" => "json_common", "json_add
 
 def environment_of(name)
   return {} unless JSON_2_TESTS.key?(name)
-  json = Gem::Specification.find_all_by_name("json", JSON_2_VERSION).first or abort("run.rb: json #{JSON_2_VERSION} is not installed (BUNDLE_GEMFILE=test/core/json_2/Gemfile bundle install)")
+  Gem::Specification.find_all_by_name("json", JSON_2_VERSION).first or abort("run.rb: json #{JSON_2_VERSION} is not installed (BUNDLE_GEMFILE=test/core/json_2/Gemfile bundle install)")
   { "JSON_VERSION" => JSON_2_VERSION, "CORE_BUNDLE" => "json_2" }
 end
 

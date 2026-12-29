@@ -4,7 +4,6 @@ require "rubygems/installer"
 module PicorubyBundler
   EXTENSION_CACHE = File.join(ENV["XDG_CACHE_HOME"] || File.join(Dir.home, ".cache"), "picoruby-bundler", "extensions")
 
-  # Has the CRuby that made this directory build the extensions of a gem with its extconf.rb, and answers whether they are there
   def self.build(spec, arguments)
     return false unless File.executable?(CRUBY)
     require "tempfile"

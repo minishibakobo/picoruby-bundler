@@ -49,11 +49,9 @@ MRuby::Gem::Specification.new('picoruby-cruby-api') do |spec|
     file(object => [source, *needed]) { cc.run(object, source) }
   end
 
-  # The table of the functions is made from what the code above defines, by the name in the object files: the headers call
-  # many functions by another one. So it goes into the object of load.c, the last one that is compiled.
   symbols = "#{generated}/symbols.list"
   file(load_object => ["#{dir}/src/load.c", prototypes, *written, *needed]) do
-    declared = CRubyApiFunctions.prototypes(File.read(prototypes))
+    declared = CRubyApiFunctions.names(File.read(prototypes))
     parts = [load_object, missing, exports].map { "#{it.delete_suffix('.c').delete_suffix(exts.object)}.part#{exts.object}" }
     cc.run(parts[0], "#{dir}/src/load.c")
     defined = CRubyApiFunctions.defined([*written, parts[0]])
@@ -64,7 +62,6 @@ MRuby::Gem::Specification.new('picoruby-cruby-api') do |spec|
     cc.run(parts[2], exports)
     sh 'ld', '-r', '-o', load_object, *parts
   end
-  # A program that has no use for this gem can be linked before that object is made
   write.call(symbols, CRubyApiFunctions.symbol_list('', RUBY_PLATFORM.include?('darwin'))) unless File.exist?(symbols)
   build.linker.flags << (RUBY_PLATFORM.include?('darwin') ? "-Wl,-exported_symbols_list,#{symbols}" : "-Wl,--dynamic-list=#{symbols}")
   build.linker.flags_after_libraries << '-ldl' unless RUBY_PLATFORM.include?('darwin')

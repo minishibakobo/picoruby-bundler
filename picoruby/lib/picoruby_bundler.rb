@@ -50,7 +50,6 @@ module PicorubyBundler
       $LOAD_PATH[index, 0] = paths.reject { $LOAD_PATH.include?(it) }
     end
 
-    # The extensions of a bundle go before those of the gems that come with Ruby
     def use_extensions(records = [], file = nil)
       names = records.map { it["name"] }
       @extensions = records + EXTENSIONS.reject { names.include?(it["name"]) }
@@ -61,7 +60,6 @@ module PicorubyBundler
       CRubyExtensions.use(@extensions.map { [it["libraries"], @extension_directories[it["extension_dir"]], it] }) { build_extensions([it]) }
     end
 
-    # What PicoRuby answers itself needs no extension
     def build_missing_extensions
       missing = CRubyExtensions.missing.reject { |record| record["features"].any? && record["features"].all? { provided?(it) } }
       build_extensions(missing) unless missing.empty?

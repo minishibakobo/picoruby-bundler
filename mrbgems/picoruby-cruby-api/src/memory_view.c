@@ -1,7 +1,6 @@
 #include <ruby.h>
 #include <ruby/memory_view.h>
 
-/* The class keeps the address of the entry that its extension registered. */
 static ID
 entry_name(void)
 {

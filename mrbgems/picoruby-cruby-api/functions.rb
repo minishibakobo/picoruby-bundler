@@ -1,7 +1,6 @@
 require "digest"
 require "open3"
 
-# Writes functions.c: the functions of CRuby's C API that equal a method, from methods.txt and the prototypes in the headers of CRuby.
 module CRubyApiFunctions
   Prototype = Struct.new(:type, :name, :parameters)
   HEADERS = %w[ruby/ruby.h ruby/encoding.h ruby/io.h ruby/re.h ruby/st.h ruby/thread.h ruby/debug.h ruby/util.h ruby/ractor.h ruby/random.h ruby/memory_view.h ruby/thread_native.h].freeze
@@ -14,13 +13,22 @@ module CRubyApiFunctions
     "size_t" => "return NUM2SIZET(%s);", "double" => "return NUM2DBL(%s);", "ID" => "return SYM2ID(%s);", "_Bool" => "return RTEST(%s);"
   }.freeze
 
-  # text is the output of the preprocessor for HEADERS
-  def self.prototypes(text)
+  def self.declarations(text)
     text = text.gsub(/^#.*$/, "").gsub(/__extension__/, "")
     nil while text.gsub!(/__attribute__\s*\(\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\)/, " ")
     nil while text.gsub!(/\{[^{}]*\}/, ";")
-    text.split(";").filter_map do |declaration|
-      line = declaration.gsub(/\s+/, " ").strip
+    text.split(";").map { it.gsub(/\s+/, " ").strip }
+  end
+
+  def self.names(text)
+    declarations(text).filter_map do |line|
+      before, name = line.match(/\A((?:\w+[ *]+)+?)((?:rb_|ruby_|onig)\w+) ?\(/)&.captures
+      name unless name.nil? || before.match?(/\b(?:static|typedef|return)\b/)
+    end.uniq
+  end
+
+  def self.prototypes(text)
+    declarations(text).filter_map do |line|
       next unless line =~ /\A(?:extern )?((?:const )?(?:unsigned |struct |enum )?\w+(?: const)?(?: long| int)?[ *]+)((?:rb_|ruby_|onig)\w+) ?\((.*)\)\z/
       type, name, list = $1, $2, $3
       next if list =~ /\(/ || type.start_with?("static", "return")
@@ -48,7 +56,6 @@ module CRubyApiFunctions
     "rb_cStat" => "File::Stat", "rb_cMatch" => "MatchData", "rb_mWaitReadable" => "IO::WaitReadable", "rb_mWaitWritable" => "IO::WaitWritable"
   }.freeze
 
-  # The variables of the headers that hold a class or a module, and what CRubyApi.classes sets them to
   def self.classes(text) = text.scan(/^extern .*?\bVALUE (rb_[cme][A-Z]\w*);/).flatten.uniq.sort.to_h { [it, CLASSES[it] || it[4..]] }
 
   def self.classes_source(classes)
@@ -74,20 +81,17 @@ module CRubyApiFunctions
     text.lines.filter_map { it.split.then { |words| words.last[NAMES, 1] if words.size == 3 } }.uniq.sort
   end
 
-  def self.missing(defined, prototypes) = (prototypes.map(&:name) - defined).sort
+  def self.missing(defined, names) = (names - defined).sort
 
-  # A function that the headers have and PicoRuby lacks raises NotImplementedError. An extconf.rb that asks for it is told that it is not there.
-  def self.missing_source(defined, prototypes)
+  def self.missing_source(defined, names)
     <<~C
       /* Written by functions.rb */
       __attribute__((noreturn)) void cruby_api_missing(const char *name);
 
-      #{missing(defined, prototypes).map { "__attribute__((noreturn)) void #{it}(void) { cruby_api_missing(#{it.inspect}); }" }.join("\n")}
+      #{missing(defined, names).map { "__attribute__((noreturn)) void #{it}(void) { cruby_api_missing(#{it.inspect}); }" }.join("\n")}
     C
   end
 
-  # The table of all that an extension may use, which also keeps the linker from leaving any of it out
-  # What ruby/version.h declares: the version of the CRuby whose headers these are
   def self.version_source
     texts = { 'version' => RUBY_VERSION, 'release_date' => RUBY_RELEASE_DATE, 'platform' => RUBY_PLATFORM, 'description' => RUBY_DESCRIPTION, 'copyright' => RUBY_COPYRIGHT, 'engine' => RUBY_ENGINE }
     api = [RbConfig::CONFIG['MAJOR'], RbConfig::CONFIG['MINOR'], 0].join(', ')

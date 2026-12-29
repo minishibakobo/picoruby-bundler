@@ -1,9 +1,7 @@
 module CRubyFeatures
   LOADERS = {}
   LOADED = {}
-  # The suffix of the extensions that PicoRuby loads
   EXTENSION = "mrbso"
-  # The directories whose files a require by full path names as well as one by the name of the feature
   DIRECTORIES = []
 
   def self.register(*features, &loader) = features.each { LOADERS[it] = loader }
@@ -14,7 +12,6 @@ module CRubyFeatures
     LOADERS.keys.find { it == name } if name
   end
 
-  # What a full path stands for among the features of PicoRuby itself, or nil
   def self.name_of(path)
     return unless String === path && path.start_with?("/")
     directory = DIRECTORIES.find { path.start_with?(it) && path[it.size] == "/" } or return

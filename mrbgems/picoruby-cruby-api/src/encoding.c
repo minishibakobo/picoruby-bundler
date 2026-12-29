@@ -242,7 +242,6 @@ rb_enc_from_encoding(rb_encoding *encoding)
 
 VALUE rb_obj_encoding(VALUE object) { return rb_enc_from_encoding(rb_enc_get(object)); }
 
-/* A String of PicoRuby in US-ASCII is one in UTF-8: the bytes and what the methods answer are the same. */
 VALUE
 rb_enc_associate_index(VALUE string, int index)
 {

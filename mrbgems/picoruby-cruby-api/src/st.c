@@ -1,6 +1,5 @@
 #include "cruby.h"
 
-/* The tables of ruby/st.h: buckets in table->entries, and the entries in the order they were added, which st_foreach keeps. */
 typedef struct entry {
   st_data_t key, record;
   st_index_t hash;

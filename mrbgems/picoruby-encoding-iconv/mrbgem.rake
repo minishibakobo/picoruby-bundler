@@ -7,6 +7,6 @@ MRuby::Gem::Specification.new('picoruby-encoding-iconv') do |spec|
   spec.add_dependency 'picoruby-cruby-core', gemdir: File.expand_path('../picoruby-cruby-core', __dir__)
   spec.add_dependency 'picoruby-core-gaps', gemdir: File.expand_path('../picoruby-core-gaps', __dir__)
 
-  spec.linker.libraries << 'iconv' if RUBY_PLATFORM.include?('darwin')
+  build.linker.libraries << 'iconv' if RUBY_PLATFORM.include?('darwin')
   spec.rbfiles = %w[tables japanese transcoder encode converter integer].map { |name| "#{dir}/mrblib/#{name}.rb" }
 end

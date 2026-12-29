@@ -50,17 +50,14 @@ module CRubyApi
     end
   end
 
-  # events and the answer are bits: 1 to read, 2 for urgent data, 4 to write
   def self.wait_for(descriptor, events, timeout)
     io = IO.for_fd(descriptor, autoclose: false)
     ready = IO.select(events & 1 == 0 ? nil : [io], events & 4 == 0 ? nil : [io], events & 2 == 0 ? nil : [io], timeout) or return false
     (ready[0].empty? ? 0 : 1) | (ready[1].empty? ? 0 : 4) | (ready[2].empty? ? 0 : 2)
   end
 
-  # Whether other threads can run while this one waits. While PicoRuby ends, no thread runs.
   def self.others? = Thread.__on_task? && Thread.list.size > 1
 
-  # The other threads take a turn, or all wait until the descriptor has something to read
   def self.run_others(descriptor)
     thread = Thread.current
     IOWatch.start(thread, [descriptor], [])
@@ -75,22 +72,26 @@ end
 module CRubyApi
   @on_raise = {}
 
-  # Writes down for the builds what the functions are, in the directory of the extensions for this C API, and answers its digest
   def self.describe(cache)
     path = File.join(cache, digest, "functions")
     unless File.file?(path)
-      require "fileutils"
-      FileUtils.mkdir_p(File.dirname(path))
+      make_directory(File.dirname(path))
       File.write("#{path}.#{Process.pid}", exports.join("\n"))
       File.rename("#{path}.#{Process.pid}", path)
     end
     digest
   end
 
-  # Whether PicoRuby has the feature itself and needs no extension for it
+  def self.make_directory(path)
+    return if File.directory?(path)
+    make_directory(File.dirname(path))
+    Dir.mkdir(path)
+  rescue Errno::EEXIST
+    raise unless File.directory?(path)
+  end
+
   def self.provides?(feature) = [feature, "#{feature}.so"].any? { CRubyFeatures::LOADERS.key?(it) || $LOADED_FEATURES.include?(it) || !Kernel.__send__(:extern, it).nil? }
 
-  # The locations below the C function, and the binding of each that has one. A binding whose location mruby leaves out stands beside nil.
   def self.frames
     locations = caller_locations(0).to_a
     frames = []
@@ -121,7 +122,6 @@ module CRubyApi
     CRubyCoreRaise.on_raise = nil if @on_raise.empty?
   end
 
-  # As in CRuby, a trace point sees nothing of what happens while one runs
   def self.raised(exception)
     return if @tracing || exception.frozen?
     @tracing = true

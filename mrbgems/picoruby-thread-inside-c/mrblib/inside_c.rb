@@ -14,7 +14,6 @@ class Thread
 
     alias __kernel_sleep_outside_c __kernel_sleep
 
-    # A block that a C function calls gives way in sleep too
     def __kernel_sleep(args)
       return __kernel_sleep_outside_c(args) unless args.size < 2 && __on_task? && __inside_c?
       start = Task.tick

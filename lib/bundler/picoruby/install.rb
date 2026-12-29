@@ -5,7 +5,6 @@ module Bundler
       COMMANDS_OF_RUBY = %w[bundle bundler gem].freeze
       ROOT = File.expand_path("../../..", __dir__)
       BUILD_FILES = %w[lib/bundler/picoruby/build_gem.rb lib/bundler/picoruby/extensions.rb mrbgems/picoruby-cruby-api/headers.rb].freeze
-      # What the PicoRuby that is being installed says of its C API and of the features it is asked about
       DESCRIBE = "puts CRubyApi.describe(ARGV.shift), ARGV.select { CRubyApi.provides?(it) }"
 
       def self.run(prefix, binary)
@@ -75,7 +74,6 @@ module Bundler
       def self.on_picoruby? = RUBY_DESCRIPTION.start_with?("picoruby")
       def self.source_of_build = on_picoruby? && File.directory?(File.join(PicorubyBundler::HOME, "build")) ? File.join(PicorubyBundler::HOME, "build") : ROOT
 
-      # The extensions of the gems that come with Ruby
       def self.copy_extensions(to, binary)
         FileUtils.rm_rf(to)
         directories = on_picoruby? ? [RbConfig::CONFIG.fetch("rubyarchdir")] : build_default_extensions(binary)

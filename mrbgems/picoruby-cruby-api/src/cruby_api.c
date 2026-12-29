@@ -28,7 +28,7 @@ typedef struct {
 
 typedef struct {
   VALUE (*function)(VALUE);
-  VALUE argument;
+  VALUE argument, result;
 } body_t;
 
 extern MRC_THREAD_LOCAL mrb_state *global_mrb;
@@ -43,8 +43,6 @@ static mrb_value errinfo, jump, wrapped, kept_globals;
 #define ERROR_CLASS(name) mrb_class_get(state, name)
 #define TAG_RAISE 6
 
-/* CRuby's GC finds the objects that C code holds in its variables by scanning the C stack. mruby's keeps whatever a C function
-   made until it returns. So when a function has made many, its part of the arena becomes what the stack still names. */
 #ifdef MRB_GC_STRESS
 #define COLLECT_AFTER 0
 #else
@@ -64,7 +62,6 @@ collect_when_many(VALUE held_now)
   if (state->gc.arena_idx > scope.limit) collect(held_now);
 }
 
-/* Runs C code of an extension; what the arena holds by then stays. `stack` is where the frames of the running call begin. */
 static mrb_value
 run_scoped(const char *stack, mrb_protect_error_func *body, void *data, mrb_bool *failed)
 {
@@ -77,7 +74,6 @@ run_scoped(const char *stack, mrb_protect_error_func *body, void *data, mrb_bool
   return result;
 }
 
-/* Runs a function for C code on another thread, whose stack collect does not see: what it makes stays until the call ends. */
 void *
 cruby_api_run_kept(void *(*function)(void *), void *argument)
 {
@@ -133,7 +129,6 @@ free_boxed_number(mrb_state *mrb, void *pointer)
   mrb_free(mrb, pointer);
 }
 
-/* An ID below 256 is the character of an operator, as in rb_funcall(a, '+', 1, b). Any other is a symbol of mruby moved up by ID_OFFSET. */
 #define ID_OFFSET 256
 static mrb_sym operators[256];
 
@@ -196,8 +191,6 @@ held(mrb_value value)
   return object;
 }
 
-/* A value from a function during which CRuby's GC could run too. Functions that only read an object do not come here, since C
-   code calls them before the memory of a new object is filled in. */
 static VALUE
 made(mrb_value value)
 {
@@ -246,7 +239,6 @@ static VALUE (*alloc_function(struct RClass *klass))(VALUE)
 
 static uintptr_t serial;
 
-/* Remembers that the C code of the running call has reached the object, whose marks may change until the call ends. */
 static void
 touch(mrb_value object, typed_data_t *typed)
 {
@@ -359,7 +351,6 @@ keep_globals(void)
 #define MRB_HEAP_PAGE_SIZE 1024
 #endif
 
-/* Keeps what the data that the running calls have reached hold in memory of their own, and answers how much that is */
 static size_t
 keep_wrapped(void)
 {
@@ -374,7 +365,6 @@ keep_wrapped(void)
   return work;
 }
 
-/* The layout of a page of mruby's heap, which gc.c keeps to itself */
 typedef struct page {
   void *freelist;
   struct page *next, *free_next;
@@ -392,7 +382,18 @@ compare_pages(const void *a, const void *b)
   return x < y ? -1 : x > y;
 }
 
-/* The object of mruby that a word of the stack names, if it names one */
+static struct RBasic *
+object_in(const char *objects, uintptr_t word)
+{
+  size_t size = mrb_objspace_page_slot_size();
+  uintptr_t offset = word - (uintptr_t)objects;
+  if (word < (uintptr_t)objects || offset >= MRB_HEAP_PAGE_SIZE * size || offset % size != 0) return NULL;
+  struct RBasic *object = (struct RBasic *)word;
+  int whites = 3;
+  if (object->tt == MRB_TT_FREE || (object->gc_color & (state->gc.current_white_part ^ whites) & whites)) return NULL;
+  return object;
+}
+
 static struct RBasic *
 object_at(uintptr_t word)
 {
@@ -403,13 +404,22 @@ object_at(uintptr_t word)
     if ((uintptr_t)pages[middle] <= word) low = middle;
     else high = middle;
   }
-  size_t size = mrb_objspace_page_slot_size();
-  uintptr_t offset = word - (uintptr_t)pages[low];
-  if (word < (uintptr_t)pages[low] || offset >= MRB_HEAP_PAGE_SIZE * size || offset % size != 0) return NULL;
-  struct RBasic *object = (struct RBasic *)word;
-  int whites = 3;
-  if (object->tt == MRB_TT_FREE || (object->gc_color & (state->gc.current_white_part ^ whites) & whites)) return NULL;
-  return object;
+  return object_in(pages[low], word);
+}
+
+#define NEWEST 32
+
+static bool
+is_object(VALUE value)
+{
+  if (RB_SPECIAL_CONST_P(value) || (value & 7)) return false;
+  for (int i = state->gc.arena_idx; i > scope.arena && i > state->gc.arena_idx - NEWEST; i--) {
+    if ((VALUE)state->gc.arena[i - 1] == value) return true;
+  }
+  for (page_t *page = (page_t *)state->gc.heaps; page; page = page->next) {
+    if (object_in((const char *)page->objects, value)) return true;
+  }
+  return false;
 }
 
 static void
@@ -681,7 +691,6 @@ char *
   mrb_value string = from_value(string_value(value));
   int width = memchr(RSTRING_PTR(string), 0, RSTRING_LEN(string)) ? rb_enc_mbminlen(rb_enc_get(*value)) : 1;
   if (width > 1) {
-    /* The end of a string of wide characters is a wide one */
     static const char end[4];
     for (mrb_int i = 0; i + width <= RSTRING_LEN(string); i += width) {
       if (memcmp(RSTRING_PTR(string) + i, end, (size_t)width) == 0) mrb_raise(state, ERROR_CLASS("ArgumentError"), "string contains null char");
@@ -805,7 +814,6 @@ call_function(mrb_state *mrb, mrb_value self)
   call_t call;
   bool keywords = mrb->c->ci->kw;
   mrb_get_args(mrb, "*&", &argv, &argc, &call.block);
-  /* mruby moves keywords into the arguments when there are any */
   call.keywords = keywords && !mrb->c->ci->kw;
   call.name = mrb->c->ci->mid;
   call.owner = mrb->c->ci->u.target_class;
@@ -1039,7 +1047,6 @@ int
   return typed && rb_typeddata_inherited_p(type_of(typed), type);
 }
 
-/* What RTYPEDDATA(object) and the like read. Those of an object with typed data are its own memory, the others a copy made for the reading. */
 #define VIEWS 16
 #define NEXT_VIEW(views) (memset(&views[(index = (index + 1) % VIEWS)], 0, sizeof(views[0])), &views[index])
 
@@ -1443,7 +1450,6 @@ call_block(mrb_state *mrb, mrb_value self)
   mrb_value block;
   mrb_int argc;
   mrb_get_args(mrb, "*&", &argv, &argc, &block);
-  /* The function that made the block may be long gone */
   mrb_state *saved_state = state;
   mrb_state *saved_global = global_mrb;
   state = mrb;
@@ -1457,7 +1463,6 @@ call_block(mrb_state *mrb, mrb_value self)
   mrb_bool failed = FALSE;
   mrb_value result = run_scoped(__builtin_frame_address(0), block_body, &body, &failed);
   while (RARRAY_LEN(wrapped) > wrapped_start) keep_marked_objects(mrb_ary_pop(mrb, wrapped));
-  /* The block may have been given a pointer to the data of the function that made it */
   keep_wrapped();
   keep_globals();
   serial = saved_serial;
@@ -2008,7 +2013,8 @@ static mrb_value
 ensure_body(mrb_state *mrb, void *data)
 {
   body_t *body = data;
-  return from_value(body->function(body->argument));
+  body->result = body->function(body->argument);
+  return is_object(body->result) ? mrb_obj_value((void *)body->result) : mrb_nil_value();
 }
 
 VALUE
@@ -2019,7 +2025,7 @@ VALUE
   mrb_value result = run_scoped(NULL, ensure_body, &data, &failed);
   cleanup(cleanup_argument);
   if (failed) mrb_exc_raise(state, result);
-  return to_value(result);
+  return data.result;
 }
 
 void
@@ -2076,7 +2082,7 @@ VALUE
   mrb_value result = run_scoped(NULL, ensure_body, &data, &failed);
   current_call = call;
   if (tag) *tag = failed ? TAG_RAISE : 0;
-  if (!failed) return to_value(result);
+  if (!failed) return data.result;
   keep(&errinfo, result);
   keep(&jump, result);
   return Qnil;
@@ -2100,7 +2106,7 @@ VALUE
   mrb_bool failed = FALSE;
   mrb_value result = run_scoped(NULL, ensure_body, &data, &failed);
   current_call = call;
-  if (!failed) return to_value(result);
+  if (!failed) return data.result;
   if (mrb_break_p(result) || !mrb_obj_is_kind_of(state, result, ERROR_CLASS("StandardError"))) mrb_exc_raise(state, result);
   return rescue ? rescue(rescue_argument, to_value(result)) : Qnil;
 }
@@ -2113,7 +2119,7 @@ VALUE
   mrb_bool failed = FALSE;
   mrb_value result = run_scoped(NULL, ensure_body, &data, &failed);
   current_call = call;
-  if (!failed) return to_value(result);
+  if (!failed) return data.result;
   mrb_bool rescued = FALSE;
   va_list classes;
   va_start(classes, rescue_argument);
@@ -2135,7 +2141,7 @@ int
 (ruby_native_thread_p)(void)
 {
   if (pthread_equal(main_thread, pthread_self())) return 1;
-  fputs("PicoRuby cannot run a callback of ffi on a thread that a C library started\n", stderr);
+  fputs("PicoRuby cannot run a callback on a thread that a C library started\n", stderr);
   abort();
 }
 
@@ -2366,22 +2372,6 @@ st_index_t
   st_index_t hash = (st_index_t)14695981039346656037ull;
   for (long i = 0; i < length; i++) hash = (hash ^ ((const unsigned char *)bytes)[i]) * (st_index_t)1099511628211ull;
   return hash;
-}
-
-int
-(rb_integer_pack)(VALUE integer, void *words, size_t count, size_t size, size_t nails, int flags)
-{
-  if (count != 1 || size != sizeof(long long)) mrb_raise(state, ERROR_CLASS("NotImplementedError"), "rb_integer_pack packs one word of 64 bits");
-  int sign = long_of(call_values(integer, "<=>", 1, &(VALUE){ INT2FIX(0) })) < 0 ? -1 : long_of(call_values(integer, "<=>", 1, &(VALUE){ INT2FIX(0) })) > 0 ? 1 : 0;
-  int bits = int_of(call_values(integer, "bit_length", 0, NULL));
-  if (bits > 64) {
-    memset(words, 0, size);
-    return sign * 2;
-  }
-  VALUE mask = unsigned_integer(UINT64_MAX);
-  unsigned long long number = unsigned_long(call_values(integer, "&", 1, &mask));
-  memcpy(words, &number, size);
-  return bits == 64 && sign < 0 && number != 0 ? -2 : sign;
 }
 
 void

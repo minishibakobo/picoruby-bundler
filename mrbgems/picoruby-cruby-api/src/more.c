@@ -9,7 +9,6 @@
 #include <ruby/thread_native.h>
 #include <ruby/vm.h>
 
-/* Numbers */
 VALUE (rb_int2big)(intptr_t number) { return rb_ll2inum(number); }
 VALUE (rb_int2inum)(intptr_t number) { return rb_ll2inum(number); }
 VALUE (rb_uint2big)(uintptr_t number) { return rb_ull2inum(number); }
@@ -70,7 +69,6 @@ VALUE (rb_check_to_int)(VALUE value) { return RB_INTEGER_TYPE_P(value) ? value :
 VALUE (rb_check_to_integer)(VALUE value, const char *method) { return RB_INTEGER_TYPE_P(value) ? value : rb_check_convert_type(value, T_FIXNUM, "Integer", method); }
 VALUE (rb_check_to_float)(VALUE value) { return rb_obj_is_kind_of(value, rb_cNumeric) ? rb_to_float(value) : Qnil; }
 
-/* Types */
 static bool
 of_type(VALUE value, int type)
 {
@@ -98,7 +96,6 @@ VALUE (rb_check_array_type)(VALUE value) { return rb_check_convert_type(value, T
 VALUE (rb_check_hash_type)(VALUE value) { return rb_check_convert_type(value, T_HASH, "Hash", "to_hash"); }
 VALUE (rb_any_to_s)(VALUE object) { return rb_sprintf("#<%s:%p>", rb_obj_classname(object), (void *)object); }
 
-/* Names */
 ID (rb_intern2)(const char *name, rb_len_t length) { return rb_intern3(name, length, rb_utf8_encoding()); }
 ID (rb_intern_str)(VALUE name) { return rb_to_id(name); }
 ID (rb_sym2id)(VALUE symbol) { return RB_STATIC_SYM_P(symbol) ? RSHIFT((unsigned long)symbol, RUBY_SPECIAL_SHIFT) : rb_to_id(symbol); }
@@ -110,7 +107,6 @@ ID (rb_check_id_cstr)(const char *name, rb_len_t length, rb_encoding *encoding) 
 VALUE (rb_check_symbol_cstr)(const char *name, rb_len_t length, rb_encoding *encoding) { return ID2SYM(rb_intern3(name, length, encoding)); }
 ID (rb_id_attrset)(ID id) { return rb_intern_str(rb_sprintf("%s=", rb_id2name(id))); }
 
-/* Classes and methods */
 VALUE (rb_define_class_id)(ID unused1, VALUE super) { return rb_class_new(super); }
 VALUE (rb_define_class_id_under)(VALUE outer, ID name, VALUE super) { return (rb_define_class_under)(outer, rb_id2name(name), super); }
 VALUE (rb_define_module_id_under)(VALUE outer, ID name) { return (rb_define_module_under)(outer, rb_id2name(name)); }
@@ -138,7 +134,6 @@ VALUE (rb_eval_string)(const char *code) { return rb_funcall(rb_const_get(rb_cOb
 static VALUE evaluate(VALUE code) { return rb_eval_string((const char *)code); }
 VALUE (rb_eval_string_protect)(const char *code, int *tag) { return rb_protect(evaluate, (VALUE)code, tag); }
 
-/* Calls */
 VALUE (rb_funcallv_public)(VALUE receiver, ID name, int argc, const VALUE *argv) { return rb_funcallv(receiver, name, argc, argv); }
 
 static VALUE
@@ -187,7 +182,6 @@ VALUE (rb_enumeratorize_with_size)(VALUE object, VALUE name, int argc, const VAL
 VALUE (rb_enumeratorize_with_size_kw)(VALUE object, VALUE name, int argc, const VALUE *argv, rb_enumerator_size_func *unused1, int unused2) { return rb_enumeratorize(object, name, argc, argv); }
 void (rb_throw)(const char *tag, VALUE value) { rb_throw_obj(ID2SYM(rb_intern(tag)), value); }
 
-/* Strings */
 VALUE (rb_str_new_static)(const char *bytes, rb_len_t length) { return (rb_str_new)(bytes, length); }
 VALUE (rb_utf8_str_new_static)(const char *bytes, rb_len_t length) { return (rb_utf8_str_new)(bytes, length); }
 VALUE (rb_usascii_str_new)(const char *bytes, rb_len_t length) { return (rb_utf8_str_new)(bytes, length); }
@@ -264,7 +258,6 @@ VALUE
 
 VALUE (rb_get_path_no_checksafe)(VALUE object) { return rb_get_path(object); }
 
-/* Arrays, hashes and structs */
 VALUE (rb_ary_hidden_new)(rb_len_t capacity) { return rb_ary_new_capa(capacity); }
 VALUE (rb_ary_freeze)(VALUE array) { return rb_obj_freeze(array); }
 void (rb_ary_modify)(VALUE array) { rb_check_frozen(array); }
@@ -299,7 +292,6 @@ VALUE
   return klass;
 }
 
-/* Memory and the GC. Objects of mruby do not move. */
 VALUE (rb_gc_location)(VALUE object) { return object; }
 void (rb_gc_mark_movable)(VALUE object) { rb_gc_mark(object); }
 void (rb_gc_mark_maybe)(VALUE unused1) { }
@@ -325,7 +317,6 @@ int (ruby_stack_check)(void) { return 0; }
 void (rb_assert_failure)(const char *file, int line, const char *name, const char *condition) { fprintf(stderr, "Assertion Failed: %s:%d:%s:%s\n", file, line, name ? name : "", condition); abort(); }
 void (rb_fatal)(const char *format, ...) { va_list list; va_start(list, format); vfprintf(stderr, format, list); va_end(list); abort(); }
 
-/* Objects */
 VALUE (rb_obj_hide)(VALUE object) { return object; }
 VALUE (rb_obj_reveal)(VALUE object, VALUE unused1) { return object; }
 VALUE (rb_obj_freeze)(VALUE object) { return rb_str_freeze(object); }
@@ -334,7 +325,6 @@ VALUE (rb_obj_frozen_p)(VALUE object) { return OBJ_FROZEN(object) ? Qtrue : Qfal
 void (rb_error_frozen_object)(VALUE object) { rb_exc_raise(rb_exc_new_str(rb_eFrozenError, rb_sprintf("can't modify frozen %s: %+"PRIsVALUE, rb_obj_classname(object), object))); }
 void (rb_copy_generic_ivar)(VALUE to, VALUE from) { VALUE names = rb_obj_instance_variables(from); for (long i = 0; i < rb_array_len(names); i++) rb_ivar_set(to, SYM2ID(rb_ary_entry(names, i)), rb_ivar_get(from, SYM2ID(rb_ary_entry(names, i)))); }
 
-/* Errors */
 int (rb_errno)(void) { return errno; }
 void (rb_errno_set)(int number) { errno = number; }
 int *(rb_errno_ptr)(void) { return &errno; }
@@ -382,15 +372,59 @@ static VALUE verbose, debug;
 VALUE *(rb_ruby_verbose_ptr)(void) { verbose = rb_gv_get("$VERBOSE"); return &verbose; }
 VALUE *(rb_ruby_debug_ptr)(void) { debug = rb_gv_get("$DEBUG"); return &debug; }
 
-/* Files. The buffers of an IO are PicoRuby's, so C code gets the descriptor. */
 VALUE (rb_io_taint_check)(VALUE io) { rb_check_frozen(io); return io; }
 VALUE (rb_io_get_io)(VALUE object) { return rb_convert_type(object, T_FILE, "IO", "to_io"); }
 VALUE (rb_io_check_io)(VALUE object) { return rb_check_convert_type(object, T_FILE, "IO", "to_io"); }
 VALUE (rb_io_get_write_io)(VALUE io) { return io; }
 VALUE (rb_io_path)(VALUE io) { return rb_respond_to(io, rb_intern("path")) ? rb_funcall(io, rb_intern("path"), 0) : Qnil; }
-VALUE (rb_io_print)(int argc, const VALUE *argv, VALUE io) { return rb_funcallv(io, rb_intern("print"), argc, argv); }
-VALUE (rb_io_puts)(int argc, const VALUE *argv, VALUE io) { return rb_funcallv(io, rb_intern("puts"), argc, argv); }
-VALUE (rb_io_printf)(int argc, const VALUE *argv, VALUE io) { return rb_funcallv(io, rb_intern("printf"), argc, argv); }
+static char *bytes_of(VALUE string) { return RSTR_PTR(mrb_str_ptr(mrb_obj_value((void *)string))); }
+static size_t size_of(VALUE string) { return RSTR_LEN(mrb_str_ptr(mrb_obj_value((void *)string))); }
+
+VALUE (rb_io_addstr)(VALUE io, VALUE text) { rb_io_write(io, text); return io; }
+VALUE (rb_io_printf)(int argc, const VALUE *argv, VALUE io) { if (argc > 0) rb_io_write(io, rb_f_sprintf(argc, argv)); return Qnil; }
+
+VALUE
+(rb_io_print)(int argc, const VALUE *argv, VALUE io)
+{
+  VALUE line = argc == 0 ? rb_gv_get("$_") : Qnil, between = rb_gv_get("$,"), end = rb_gv_get("$\\");
+  if (argc == 0) rb_io_write(io, line);
+  for (int i = 0; i < argc; i++) {
+    if (i > 0 && !NIL_P(between)) rb_io_write(io, between);
+    rb_io_write(io, argv[i]);
+  }
+  if (argc > 0 && !NIL_P(end)) rb_io_write(io, end);
+  return Qnil;
+}
+
+static VALUE
+puts_array(VALUE array, VALUE io, int again)
+{
+  if (again) return rb_io_puts(1, &(VALUE){ rb_str_new_cstr("[...]") }, io);
+  for (long i = 0; i < rb_array_len(array); i++) rb_io_puts(1, &(VALUE){ rb_ary_entry(array, i) }, io);
+  return Qnil;
+}
+
+VALUE
+(rb_io_puts)(int argc, const VALUE *argv, VALUE io)
+{
+  if (argc == 0) rb_io_write(io, rb_str_new_cstr("\n"));
+  for (int i = 0; i < argc; i++) {
+    VALUE text = rb_check_string_type(argv[i]);
+    if (NIL_P(text)) {
+      VALUE array = rb_check_array_type(argv[i]);
+      if (!NIL_P(array)) {
+        rb_exec_recursive(puts_array, array, io);
+        continue;
+      }
+      text = rb_obj_as_string(argv[i]);
+    }
+    size_t size = size_of(text);
+    if (size == 0) rb_io_write(io, rb_str_new_cstr("\n"));
+    else if (bytes_of(text)[size - 1] == '\n') rb_io_write(io, text);
+    else rb_funcall(io, rb_intern("write"), 2, text, rb_str_new_cstr("\n"));
+  }
+  return Qnil;
+}
 void (rb_io_check_closed)(rb_io_t *file) { if (!file) rb_raise(rb_eIOError, "closed stream"); }
 void (rb_io_check_initialized)(rb_io_t *file) { if (!file) rb_raise(rb_eIOError, "uninitialized stream"); }
 
@@ -436,7 +470,6 @@ int (rb_thread_wait_fd)(int descriptor) { return rb_io_wait_readable(descriptor)
 int (rb_thread_fd_writable)(int descriptor) { return rb_io_wait_writable(descriptor); }
 void (rb_thread_fd_close)(int unused1) { }
 
-/* Threads. A thread of PicoRuby goes on until the C function returns, so there is no lock to give away and nothing interrupts it. */
 void (rb_thread_check_ints)(void) { }
 int (rb_thread_interrupted)(VALUE unused1) { return 0; }
 bool (rb_thread_lock_native_thread)(void) { return false; }
@@ -445,7 +478,6 @@ void (rb_thread_wait_for)(struct timeval interval) { rb_funcall(rb_mKernel, rb_i
 int (rb_thread_alone)(void) { return rb_array_len(rb_funcall(rb_cThread, rb_intern("list"), 0)) == 1; }
 VALUE (rb_mutex_synchronize)(VALUE mutex, VALUE (*function)(VALUE), VALUE argument) { rb_mutex_lock(mutex); return rb_ensure(function, argument, rb_mutex_unlock, mutex); }
 
-/* Time */
 VALUE (rb_time_new)(time_t seconds, long microseconds) { return rb_time_nano_new(seconds, microseconds * 1000); }
 VALUE (rb_time_timespec_new)(const struct timespec *time, int offset) { VALUE result = rb_time_nano_new(time->tv_sec, time->tv_nsec); return offset == INT_MAX ? result : offset == INT_MAX - 1 ? rb_funcall(result, rb_intern("utc"), 0) : rb_funcall(result, rb_intern("localtime"), 1, INT2NUM(offset)); }
 struct timeval (rb_time_timeval)(VALUE time) { struct timespec exact = rb_time_timespec(time); return (struct timeval){ .tv_sec = exact.tv_sec, .tv_usec = exact.tv_nsec / 1000 }; }
@@ -453,7 +485,6 @@ struct timeval (rb_time_interval)(VALUE number) { double seconds = rb_num2dbl(nu
 struct timespec (rb_time_timespec_interval)(VALUE number) { struct timeval interval = rb_time_interval(number); return (struct timespec){ .tv_sec = interval.tv_sec, .tv_nsec = interval.tv_usec * 1000 }; }
 void (rb_timespec_now)(struct timespec *time) { clock_gettime(CLOCK_REALTIME, time); }
 
-/* Ractors. There is one, so its storage is that of the process. */
 struct rb_ractor_local_key_struct {
   const struct rb_ractor_local_storage_type *type;
   VALUE value;
@@ -503,7 +534,6 @@ const signed char ruby_digit36_to_number_table[256] = {
 };
 VALUE rb_fs = Qnil;
 
-/* What only some extensions call */
 VALUE (rb_str_encode_ospath)(VALUE path) { return path; }
 VALUE (rb_set_new_capa)(size_t size) { return rb_set_new(); }
 VALUE (rb_yield_splat_kw)(VALUE values, int keywords) { return rb_yield_splat(values); }
@@ -619,3 +649,189 @@ void (rb_native_cond_destroy)(rb_nativethread_cond_t *cond) { pthread_cond_destr
 void (rb_native_cond_signal)(rb_nativethread_cond_t *cond) { pthread_cond_signal(cond); }
 void (rb_native_cond_broadcast)(rb_nativethread_cond_t *cond) { pthread_cond_broadcast(cond); }
 void (rb_native_cond_wait)(rb_nativethread_cond_t *cond, rb_nativethread_lock_t *lock) { pthread_cond_wait(cond, lock); }
+
+typedef struct {
+  size_t count, size, nails;
+  bool least_word_first, least_byte_first;
+} words_t;
+
+static words_t
+words_of(size_t count, size_t size, size_t nails, int flags)
+{
+  int words = flags & (INTEGER_PACK_MSWORD_FIRST | INTEGER_PACK_LSWORD_FIRST);
+  int bytes = flags & (INTEGER_PACK_MSBYTE_FIRST | INTEGER_PACK_LSBYTE_FIRST | INTEGER_PACK_NATIVE_BYTE_ORDER);
+  if (words == 0 && count > 1) rb_raise(rb_eArgError, "word order not specified");
+  if (words == (INTEGER_PACK_MSWORD_FIRST | INTEGER_PACK_LSWORD_FIRST)) rb_raise(rb_eArgError, "unexpected word order");
+  if (bytes == 0 && size > 1) rb_raise(rb_eArgError, "byte order not specified");
+  if (bytes & (bytes - 1)) rb_raise(rb_eArgError, "unexpected byte order");
+  if (size == 0) rb_raise(rb_eArgError, "invalid wordsize %"PRIuSIZE, size);
+  if (size > SSIZE_MAX || count > (SIZE_MAX / 16) / size) rb_raise(rb_eArgError, "too big words: %"PRIuSIZE" * %"PRIuSIZE, count, size);
+  if (nails >= size * CHAR_BIT) rb_raise(rb_eArgError, "too big nails: %"PRIuSIZE, nails);
+#ifdef WORDS_BIGENDIAN
+  bool native = false;
+#else
+  bool native = true;
+#endif
+  return (words_t){ count, size, nails, words == INTEGER_PACK_LSWORD_FIRST, bytes == INTEGER_PACK_NATIVE_BYTE_ORDER ? native : bytes == INTEGER_PACK_LSBYTE_FIRST };
+}
+
+static size_t
+place_of(const words_t *words, size_t word, size_t byte, unsigned *width)
+{
+  size_t bits = words->size * CHAR_BIT - words->nails, before = byte * CHAR_BIT;
+  *width = before >= bits ? 0 : bits - before < CHAR_BIT ? (unsigned)(bits - before) : CHAR_BIT;
+  return (words->least_word_first ? word : words->count - 1 - word) * words->size + (words->least_byte_first ? byte : words->size - 1 - byte);
+}
+
+static unsigned
+hex_digit(const char *digits, size_t length, size_t place)
+{
+  return place < length ? (unsigned)ruby_digit36_to_number_table[(unsigned char)digits[length - 1 - place]] : 0;
+}
+
+int
+(rb_integer_pack)(VALUE integer, void *buffer, size_t count, size_t size, size_t nails, int flags)
+{
+  words_t words = words_of(count, size, nails, flags);
+  integer = rb_to_int(integer);
+  bool negative = RTEST(rb_funcall(integer, '<', 1, INT2FIX(0))), complement = negative && flags & INTEGER_PACK_2COMP;
+  VALUE magnitude = rb_funcall(integer, rb_intern("abs"), 0), text = rb_funcall(magnitude, rb_intern("to_s"), 1, INT2FIX(16));
+  const char *digits = bytes_of(text);
+  size_t length = size_of(text), next = 0;
+  unsigned held = 0, waiting = 0, carry = 1;
+  for (size_t word = 0; word < count; word++) {
+    for (size_t byte = 0; byte < size; byte++) {
+      unsigned width;
+      size_t place = place_of(&words, word, byte, &width);
+      if (waiting < width) {
+        unsigned value = hex_digit(digits, length, next) | hex_digit(digits, length, next + 1) << 4;
+        next += 2;
+        if (complement) {
+          value = (value ^ 0xff) + carry;
+          carry = value >> CHAR_BIT;
+          value &= 0xff;
+        }
+        held |= value << waiting;
+        waiting += CHAR_BIT;
+      }
+      ((unsigned char *)buffer)[place] = (unsigned char)(held & ((1u << width) - 1));
+      held >>= width;
+      waiting -= width;
+    }
+  }
+  size_t bits = count * (size * CHAR_BIT - nails), used = NUM2SIZET(rb_funcall(magnitude, rb_intern("bit_length"), 0));
+  RB_GC_GUARD(text);
+  if (used == 0) return 0;
+  bool over = used > bits;
+  if (over && complement && used == bits + 1) over = NUM2SIZET(rb_funcall(rb_funcall(magnitude, '-', 1, INT2FIX(1)), rb_intern("bit_length"), 0)) > bits;
+  return (negative ? -1 : 1) * (over ? 2 : 1);
+}
+
+VALUE
+(rb_integer_unpack)(const void *buffer, size_t count, size_t size, size_t nails, int flags)
+{
+  words_t words = words_of(count, size, nails, flags);
+  size_t bits = count * (size * CHAR_BIT - nails), length = bits / CHAR_BIT + 1, filled = 0;
+  VALUE bytes = rb_str_new(NULL, length), text = rb_str_new(NULL, length * 2 + 1);
+  unsigned char *values = (unsigned char *)bytes_of(bytes);
+  char *digits = bytes_of(text);
+  memset(values, 0, length);
+  unsigned held = 0, waiting = 0;
+  for (size_t word = 0; word < count; word++) {
+    for (size_t byte = 0; byte < size; byte++) {
+      unsigned width;
+      size_t place = place_of(&words, word, byte, &width);
+      held |= (((const unsigned char *)buffer)[place] & ((1u << width) - 1)) << waiting;
+      waiting += width;
+      if (waiting < CHAR_BIT) continue;
+      values[filled++] = (unsigned char)held;
+      held >>= CHAR_BIT;
+      waiting -= CHAR_BIT;
+    }
+  }
+  if (waiting) values[filled] = (unsigned char)held;
+  bool negative = flags & INTEGER_PACK_NEGATIVE;
+  if (flags & INTEGER_PACK_2COMP) {
+    if (bits && values[(bits - 1) / CHAR_BIT] >> (bits - 1) % CHAR_BIT & 1) negative = true;
+    if (negative) {
+      values[bits / CHAR_BIT] |= (unsigned char)(0xff << bits % CHAR_BIT);
+      unsigned carry = 1;
+      for (size_t i = 0; i < length; i++) {
+        unsigned value = (values[i] ^ 0xff) + carry;
+        values[i] = (unsigned char)value;
+        carry = value >> CHAR_BIT;
+      }
+      if (carry) rb_bug("rb_integer_unpack: no room for the magnitude");
+    }
+  }
+  digits[0] = negative ? '-' : '+';
+  for (size_t i = 0; i < length; i++) {
+    digits[1 + i * 2] = ruby_hexdigits[values[length - 1 - i] >> 4];
+    digits[2 + i * 2] = ruby_hexdigits[values[length - 1 - i] & 15];
+  }
+  RB_GC_GUARD(bytes);
+  return rb_str_to_inum(text, 16, 0);
+}
+
+typedef struct recursion {
+  VALUE (*function)(VALUE, VALUE, int);
+  VALUE thread, object, paired, argument;
+  ID name;
+  struct recursion *before;
+} recursion_t;
+
+static recursion_t *recursions;
+
+static VALUE
+recursion_body(VALUE data)
+{
+  recursion_t *recursion = (recursion_t *)data;
+  return recursion->function(recursion->object, recursion->argument, 0);
+}
+
+static VALUE
+recursion_end(VALUE data)
+{
+  recursion_t **place = &recursions;
+  while (*place != (recursion_t *)data) place = &(*place)->before;
+  *place = (*place)->before;
+  return Qnil;
+}
+
+static VALUE
+run_recursive(VALUE (*function)(VALUE, VALUE, int), VALUE object, VALUE paired, VALUE argument)
+{
+  recursion_t recursion = { function, rb_thread_current(), object, paired, argument, rb_frame_this_func(), recursions };
+  for (recursion_t *outer = recursions; outer; outer = outer->before) {
+    if (outer->name == recursion.name && outer->thread == recursion.thread && outer->object == object && outer->paired == paired) return function(object, argument, 1);
+  }
+  recursions = &recursion;
+  return rb_ensure(recursion_body, (VALUE)&recursion, recursion_end, (VALUE)&recursion);
+}
+
+VALUE (rb_exec_recursive)(VALUE (*function)(VALUE, VALUE, int), VALUE object, VALUE argument) { return run_recursive(function, object, 0, argument); }
+VALUE (rb_exec_recursive_paired)(VALUE (*function)(VALUE, VALUE, int), VALUE object, VALUE paired, VALUE argument) { return run_recursive(function, object, paired, argument); }
+
+typedef struct {
+  void (*function)(VALUE);
+  VALUE data;
+} end_proc_t;
+
+static VALUE
+run_end_proc(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, data))
+{
+  end_proc_t *end = (end_proc_t *)NUM2ULL(data);
+  end->function(end->data);
+  return Qnil;
+}
+
+void
+(rb_set_end_proc)(void (*function)(VALUE), VALUE data)
+{
+  end_proc_t *end = ALLOC(end_proc_t);
+  *end = (end_proc_t){ function, data };
+  rb_gc_register_address(&end->data);
+  rb_block_call(rb_mKernel, rb_intern("at_exit"), 0, NULL, run_end_proc, ULL2NUM((uintptr_t)end));
+}
+
+VALUE (rb_define_module_id)(ID name) { return rb_module_new(); }

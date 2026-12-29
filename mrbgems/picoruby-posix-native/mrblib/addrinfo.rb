@@ -9,6 +9,5 @@ class Addrinfo
   def ipv6_unique_local? = ipv6? && __address_bytes[0] & 0xfe == 0xfc
   def ipv6_v4mapped? = ipv6? && __address_bytes[0, 12] == [0] * 10 + [0xff, 0xff]
 
-  # Where struct sockaddr_in and sockaddr_in6 have the address
   def __address_bytes = to_sockaddr.byteslice(ipv4? ? 4 : 8, ipv4? ? 4 : 16).bytes
 end
