@@ -1,5 +1,5 @@
 require_relative "check"
-gem "ruby-ll", "2.2.0" if RUBY_ENGINE == "ruby"
+gem "ruby-ll", "2.2.0" if RUBY_DESCRIPTION.start_with?("ruby")
 require "ll/setup"
 require_relative "libll_fixtures/sample_parser"
 

@@ -19,16 +19,11 @@ PROGRAM = <<~RUBY
   puts JSON.generate(engine: RUBY_ENGINE, status: Rack::MockRequest.new(->(_) { [200, {}, ["ok"]] }).get("/").status)
 RUBY
 PLUGIN = "plugin \"bundler-picoruby\", path: #{File.expand_path("../..", __dir__).inspect}\n"
-UNPACK = <<~RUBY
-  require #{File.expand_path("../../mrbgems/picoruby-cruby-api/extension.rb", __dir__).inspect}
-  sources = CRubyExtension.unpack(Struct.new(:name, :build_dir).new("probe", Dir.pwd), "racc", "1.8.1", "4a7f6929691dbec8b5209a0b373bc2614882b55fc5d2e447a21aaa691303d62f")
-  puts File.file?(File.join(sources, "ext/racc/cparse/cparse.c"))
-RUBY
-
 EXTENSION_GEM = {
   "probe.gemspec" => "Gem::Specification.new(\"probe\", \"1.0.0\") do |spec|\n  spec.summary = spec.author = \"probe\"\n  spec.files = [\"lib/probe.rb\"]\n  spec.extensions = [\"ext/probe/extconf.rb\"]\nend\n",
   "ext/probe/extconf.rb" => "require \"mkmf\"\ncreate_makefile(\"probe/probe\")\n",
-  "lib/probe.rb" => "Probe = :loaded\n"
+  "ext/probe/probe.c" => "#include <ruby.h>\nstatic VALUE answer(VALUE self) { return INT2FIX(42); }\nvoid Init_probe(void) { rb_define_singleton_method(rb_define_module(\"Probe\"), \"answer\", answer, 0); }\n",
+  "lib/probe.rb" => "require \"probe/probe\"\n"
 }.freeze
 
 def make_repository(directory, files)
@@ -95,18 +90,18 @@ results = Dir.mktmpdir do |root|
     check("bundle install", /Bundle complete! 3 Gemfile dependencies/, run(app, "bundle", "install")),
     check("bundle install again", /Bundle complete!/, run(app, "bundle", "install")),
     check("the gems are in the prefix", "1", [Dir.glob(File.join(version, "gems", "rackup-*")).size.to_s, 0]),
-    check("ruby with bundler/setup", '{"engine":"mruby","status":200}', run(app, "ruby", "program.rb")),
-    check("bundle exec ruby", '{"engine":"mruby","status":200}', run(app, "bundle", "exec", "ruby", "program.rb")),
+    check("ruby with bundler/setup", '{"engine":"ruby","status":200}', run(app, "ruby", "program.rb")),
+    check("bundle exec ruby", '{"engine":"ruby","status":200}', run(app, "bundle", "exec", "ruby", "program.rb")),
     check("bundle exec with a command of a gem", /\ARack \d/, run(app, "bundle", "exec", "rackup", "--version")),
-    check("a C extension that is not built in", /C extension of bcrypt_pbkdf-1\.1\.1 is not built into PicoRuby/, run(app, "gem", "install", "bcrypt_pbkdf", "-v", "1.1.1")),
+    check("gem install of a C extension", /Successfully installed bcrypt_pbkdf-1\.1\.1/, run(app, "gem", "install", "bcrypt_pbkdf", "-v", "1.1.1")),
+    check("a gem with its C extension", "32", run(app, "ruby", "-e", "require \"bcrypt_pbkdf\"; puts BCryptPbkdf.key(\"a\", \"b\", 32, 1).bytesize")),
     check("bundle install of a C extension from git", /Bundle complete!/, run(extension, "bundle", "install")),
-    check("a gem from git without its C extension", "loaded", run(extension, "ruby", "-rbundler/setup", "-e", "require \"probe\"; puts Probe")),
+    check("a gem from git with its C extension", "42", run(extension, "ruby", "-rbundler/setup", "-e", "require \"probe\"; puts Probe.answer")),
     check("bundle install with the plugin", /Bundle complete!/, run(maker, "bundle", "install")),
     check("bundle picoruby install", /#{Regexp.escape(again)}\z/, run(maker, "bundle", "picoruby", "install", again, environment: { "PICORUBY" => File.expand_path(ENV.fetch("PICORUBY")) })),
     check("CRuby installs the commands and the libraries", "[]", [(%w[bin/ruby bin/gem bin/bundle bin/picoruby lib/picoruby/boot.rb] - made.keys).inspect, made.size > 500 ? 0 : 1]),
     check("the files are those that CRuby installs", "[]", [(made.to_a - files(again).to_a | files(again).to_a - made.to_a).map(&:first).uniq.inspect, 0]),
     check("gem install in what PicoRuby installed", /Successfully installed rake-13\.3\.0/, run(app, "gem", "install", "rake", "-v", "13.3.0", environment: { "PATH" => [File.join(again, "bin"), cruby, "/usr/bin", "/bin"].join(":") })),
-    check("unpack the sources of an extension", "true", run(maker, "ruby", "-e", UNPACK)),
     check("no index of all gems is read", "[]", [Dir.glob(File.join(root, "home", "**", "specs.4.8*"), File::FNM_DOTMATCH).inspect, 0])
   ]
 end

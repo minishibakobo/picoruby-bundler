@@ -1,0 +1,5 @@
+source "https://rubygems.org"
+
+plugin "bundler-picoruby", path: "../.."
+
+gem "probe", path: "probe"

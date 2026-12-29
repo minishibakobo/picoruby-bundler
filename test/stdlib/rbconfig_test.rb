@@ -11,7 +11,7 @@ check("RbConfig::CONFIG UNICODE_VERSION shape", true) { RbConfig::CONFIG["UNICOD
 check("RbConfig::TOPDIR directory", true) { File.directory?(RbConfig::TOPDIR) }
 check("RbConfig::DESTDIR", "") { RbConfig::DESTDIR }
 
-COMMAND_KEYS = %w[bindir ruby_install_name RUBY_INSTALL_NAME EXEEXT]
+COMMAND_KEYS = %w[DLEXT bindir ruby_install_name RUBY_INSTALL_NAME EXEEXT]
 
 def table_digest(table)
   sum = 0

@@ -2,8 +2,8 @@ require_relative "check"
 require "open3"
 require "rbconfig"
 
-PRELUDE = RUBY_ENGINE == "ruby" ? "" : "load ENV[\"PICO_SETUP\"]; "
-INTERPRETER = RUBY_ENGINE == "ruby" ? RbConfig.ruby : ENV.fetch("PICORUBY", "picoruby")
+PRELUDE = RUBY_DESCRIPTION.start_with?("ruby") ? "" : "load ENV[\"PICO_SETUP\"]; "
+INTERPRETER = RUBY_DESCRIPTION.start_with?("ruby") ? RbConfig.ruby : ENV.fetch("PICORUBY", "picoruby")
 
 check("Kernel#system with a command string", [true, false]) { [system("true"), system("false")] }
 check("Kernel#system with an unknown command", nil) { system("nonesuchcommand_for_the_probe") }
@@ -416,8 +416,8 @@ check("Open3.popen3 with pgroup", true) do
   require "open3"
 require "rbconfig"
 
-PRELUDE = RUBY_ENGINE == "ruby" ? "" : "load ENV[\"PICO_SETUP\"]; "
-INTERPRETER = RUBY_ENGINE == "ruby" ? RbConfig.ruby : ENV.fetch("PICORUBY", "picoruby")
+PRELUDE = RUBY_DESCRIPTION.start_with?("ruby") ? "" : "load ENV[\"PICO_SETUP\"]; "
+INTERPRETER = RUBY_DESCRIPTION.start_with?("ruby") ? RbConfig.ruby : ENV.fetch("PICORUBY", "picoruby")
   Open3.popen3("sleep", "5", pgroup: true) do |stdin, stdout, stderr, thread|
     leader = Process.getpgid(thread.pid) == thread.pid
     Process.kill("KILL", thread.pid)

@@ -5,3 +5,4 @@ plugin "bundler-picoruby", path: "../.."
 
 gem "sinatra"
 gem "rackup"
+gem "puma"

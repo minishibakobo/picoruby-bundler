@@ -99,7 +99,7 @@ outputs = {}
 
 begin
   servers << start_server("picoruby", picoruby_port, "bundle", "picoruby", "exec", "rackup")
-  servers << start_server("cruby", cruby_port, "bundle", "exec", "rackup", "-r", File.join(ROOT, "picoruby/lib/rackup/handler/picoruby.rb"), "-s", "picoruby")
+  servers << start_server("cruby", cruby_port, "bundle", "exec", "rackup")
   servers.each { |server| wait_until_ready(server) }
   servers.each { |server| outputs[server[:name]] = normalize(probe(server), server[:port]) + answer_beside_idle_connection(server) + end_by_term(server) }
 rescue => e

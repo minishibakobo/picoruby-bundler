@@ -1,5 +1,5 @@
 require_relative "check"
-ENV["BUNDLE_GEMFILE"] = File.join(__dir__, "bundler_require_fixtures/Gemfile") if RUBY_ENGINE == "ruby"
+ENV["BUNDLE_GEMFILE"] = File.join(__dir__, "bundler_require_fixtures/Gemfile") if RUBY_DESCRIPTION.start_with?("ruby")
 require "bundler/setup"
 require "rubygems"
 require "stringio"

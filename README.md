@@ -43,7 +43,7 @@ bin/rails server
 
 Without rbenv, take any directory and put its `bin` in front of `PATH`.
 
-Its gems are apart from those of CRuby. It compiles no C extension: a gem whose extension is built into PicoRuby runs with that, and `gem install` warns of any other.
+Its gems are apart from those of CRuby. The C extension of a gem is built there by the CRuby that made the directory, so that one has to stay.
 
 ### One command on PicoRuby
 
@@ -70,19 +70,15 @@ Run `bundle picoruby install <directory>` or `bundle picoruby build` again. `ins
 
 ## Gems with C extensions
 
-PicoRuby has these built in. An extension runs with every version of its gem that has the same major and minor number, and with 0.x only the version that is built in. For another version `require` raises a `LoadError` that names both; pin the gem in the `Gemfile` then, as with `gem "msgpack", "~> 1.8.0"`.
+The gem's own `extconf.rb` builds its extension, with nothing here written for any gem. `bundle install` builds those of the bundle, and `bundle picoruby exec` and `bundle picoruby` build at their start what is still missing. The results stay in `~/.cache/picoruby-bundler/extensions`, in a directory for each version of the C API, and other apps use them too. `<gem>.log` next to them has the output of the build. An extension needs what it needs on CRuby: a C compiler and the libraries that its `extconf.rb` looks for. A gem that comes compiled for CRuby is built from the gem of the `ruby` platform.
 
-| Used for | Gems |
-| --- | --- |
-| Rails | bcrypt, date, herb 0.11.3, json, nokogiri 1.19.x, psych, racc, sqlite3 |
-| Others | ffi, fiddle, msgpack, oga, ox, redcarpet, RedCloth, ruby-ll, syslog |
-
-- herb renders the ERB of Rails 8.2. Pin it with `gem "herb", "0.11.3"`, or set `config.action_view.erb_implementation = :erubi`.
-- prism and ripper use the parser in PicoRuby, Prism 2.1.0, whichever version of the [prism](https://rubygems.org/gems/prism) gem the bundle has. What a later version added is not there.
+- An extension that calls a function PicoRuby does not have is built, and the call raises `NotImplementedError` with its name. `have_func` in `extconf.rb` answers no for it.
+- strscan does not build, since it reads inside CRuby's regular expressions. PicoRuby has its own `StringScanner`.
+- `ripper` needs the [prism](https://rubygems.org/gems/prism) gem in the bundle.
 
 ## When something does not run
 
-- `bundle picoruby doctor` tells whether everything that `exec` needs is in place, and which gems ask for a later prism.
+- `bundle picoruby doctor` tells whether everything that `exec` needs is in place.
 - The next section lists what differs from CRuby.
 
 ## Known limitations

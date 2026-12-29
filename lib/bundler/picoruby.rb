@@ -7,6 +7,7 @@ require "rbconfig"
 require "rubygems/package"
 require "shellwords"
 require_relative "picoruby/build_inputs"
+require_relative "picoruby/extensions"
 
 module Bundler
   module Picoruby
@@ -23,9 +24,6 @@ module Bundler
     BUILD_RULES = BUILD_FILES.map { |path| path.delete_prefix("#{File.expand_path("../..", __dir__)}/") }.grep(%r{\Aexamples/|\Alib/|\.gembox\z|\Amrbgems/[^/]+/[^/]+\.(rake|rb)\z}).freeze
     PICORUBY_REPOSITORY = "https://github.com/picoruby/picoruby.git".freeze
     PICORUBY_REVISION = "09dbb9d040f47916896aae265a44b62241381e14".freeze
-    PRISM_VERSION = "2.1.0".freeze
-    PRISM_SHA256 = "1c0a7c6dea0e93183390fb123f007564dbe663198e2f86ad87204151147601f3".freeze
-    DOWNLOADS = File.join(ENV["XDG_CACHE_HOME"] || File.join(Dir.home, ".cache"), "picoruby-bundler").freeze
     PICORUBY_SUBMODULES = %w[mrbgems/picoruby-mruby/lib/mruby mrbgems/mruby-compiler mrbgems/mruby-bin-mrbc mrbgems/picoruby-machine/lib/estalloc].freeze
     STDLIB_KEYS = %w[sitelibdir sitearchdir sitedir vendorlibdir vendorarchdir vendordir rubylibdir rubyarchdir].freeze
     PREFIX_KEYS = { "PATH" => File::PATH_SEPARATOR, "RUBYLIB" => File::PATH_SEPARATOR, "RUBYOPT" => " " }.freeze
@@ -188,9 +186,6 @@ module Bundler
         checks << [status.success? && out.start_with?("picoruby"), "picoruby binary: #{binary} RUBY_DESCRIPTION=#{out.strip.inspect}"]
       end
 
-      prism = prism_dir(dir)
-      checks << [File.directory?(prism), "Ruby files of the Prism in PicoRuby: #{prism} #{File.directory?(prism) ? "exists" : "missing (run bundle install)"}"]
-      refusing_prism(Bundler.definition.specs).each { |name, requirement| checks << [false, "#{name} needs prism #{requirement}, and PicoRuby has #{PRISM_VERSION}"] }
 
       lock = Bundler.default_lockfile.to_s
       gemfile = Bundler.default_gemfile.to_s
@@ -215,39 +210,7 @@ module Bundler
       write_bundle(dir, gemfile, dependencies, specs)
     end
 
-    def self.prism_dir(dir) = File.join(dir, "prism-#{PRISM_VERSION}")
-
-    def self.refusing_prism(specs)
-      specs.flat_map do |spec|
-        spec.runtime_dependencies.select { it.name == "prism" && !it.requirement.satisfied_by?(Gem::Version.new(PRISM_VERSION)) }.map { [spec.full_name, it.requirement.to_s] }
-      end
-    end
-
-    def self.unpack_prism(dir)
-      return if File.directory?(prism_dir(dir))
-      archive = fetch_prism or return warn("picoruby: cannot fetch prism #{PRISM_VERSION}, whose Ruby files the Prism in PicoRuby needs; run bundle install again to retry")
-      temporary = "#{prism_dir(dir)}.#{Process.pid}"
-      Gem::Package.new(archive).extract_files(temporary, "lib/*")
-      File.rename(temporary, prism_dir(dir))
-    rescue Errno::ENOTEMPTY, Errno::EEXIST
-      FileUtils.rm_rf(temporary)
-    end
-
-    def self.fetch_prism
-      require "open-uri"
-      archive = File.join(DOWNLOADS, "prism-#{PRISM_VERSION}.gem")
-      return archive if prism_archive?(archive)
-      FileUtils.mkdir_p(DOWNLOADS)
-      File.binwrite(archive, URI.open("https://rubygems.org/downloads/prism-#{PRISM_VERSION}.gem", "rb", &:read))
-      archive if prism_archive?(archive)
-    rescue OpenURI::HTTPError, SocketError, SystemCallError, Timeout::Error, OpenSSL::SSL::SSLError => error
-      warn "picoruby: #{error.message} (#{error.class})"
-    end
-
-    def self.prism_archive?(path) = File.file?(path) && ::Digest::SHA256.file(path).hexdigest == PRISM_SHA256
-
     def self.write_home(dir)
-      unpack_prism(dir)
       write_file(File.join(dir, "rbconfig.literals"), rbconfig_literals(dir))
       write_file(File.join(dir, "rubygems.literals"), rubygems_literals([]))
       write_file(File.join(dir, "bin", "ruby"), ruby_command_source(["-r", File.join(dir, "boot.rb"), File.join(BIN, "ruby.rb")], binary_lookup_source(dir)), 0o755)
@@ -257,6 +220,9 @@ module Bundler
         "CRUBY" => RbConfig.ruby,
         "SETUP_BUNDLE" => File.join(COMMANDS, "setup_bundle.rb"),
         "ASK_RUBYGEMS" => File.join(COMMANDS, "ask_rubygems.rb"),
+        "BUILD_EXTENSIONS" => File.join(COMMANDS, "build_extensions.rb"),
+        "EXTENSION_CACHE" => Extensions::CACHE,
+        "EXTENSIONS" => Extensions.records(Bundler.rubygems.default_stubs.map(&:to_spec)),
         "BUNDLE_COMMAND" => File.join(BIN, "bundle.rb"),
         "LIBS" => [LIB],
         "STDLIB" => stdlib_dirs
@@ -269,8 +235,10 @@ module Bundler
       write_file(File.join(bundle, "rubygems.literals"), rubygems_literals(specs))
       write_file(File.join(bundle, "bundle.literals"), literals(
         "load_path" => gem_dirs(specs).select { File.directory?(it) }.uniq,
-        "requires" => requires(dependencies, specs),
-        "environment" => bundle_environment(gemfile)
+        "extensions" => Extensions.records(specs),
+        "requires" => requires(dependencies),
+        "environment" => bundle_environment(gemfile),
+        "bundle_path" => Bundler.bundle_path.to_s
       ))
     end
 
@@ -350,7 +318,7 @@ module Bundler
     end
 
     def self.rbconfig_literals(dir)
-      command = { "bindir" => File.join(dir, "bin"), "ruby_install_name" => "ruby", "RUBY_INSTALL_NAME" => "ruby", "EXEEXT" => "" }
+      command = { "bindir" => File.join(dir, "bin"), "DLEXT" => Extensions::DLEXT, "ruby_install_name" => "ruby", "RUBY_INSTALL_NAME" => "ruby", "EXEEXT" => "" }
       literals(
         "TOPDIR" => RbConfig::TOPDIR,
         "DESTDIR" => RbConfig::DESTDIR,
@@ -394,19 +362,19 @@ module Bundler
 
     def self.gem_dirs(specs) = specs.reject { it.name == "bundler" }.map(&:full_require_paths).reverse.flatten
 
-    def self.requires(dependencies, specs)
-      extensions = specs.to_h { [it.name, it.extensions.empty? ? nil : extension_features(it)] }
+    def self.requires(dependencies)
       dependencies.select(&:should_include?).flat_map do |dep|
         Array(dep.autorequire || dep.name).map do |file|
-          [dep.name, dep.groups.map(&:to_s), (file == true ? dep.name : file), dep.autorequire.nil?, extensions[dep.name]]
+          [dep.name, dep.groups.map(&:to_s), (file == true ? dep.name : file), dep.autorequire.nil?]
         end
       end
     end
 
-    def self.extension_features(spec)
-      ext = ".#{RbConfig::CONFIG.fetch("DLEXT")}"
-      built = Dir.glob("**/*#{ext}", base: spec.extension_dir).reject { it.include?(".dSYM/") }
-      (built + spec.files.select { it.end_with?(ext) }).map { it.delete_suffix(ext) }.uniq.sort
+    # PicoRuby itself says which extensions it lacks. Without a PicoRuby, or when one of them fails, a script gets them when it needs them.
+    def self.build_extensions(dir, gemfile)
+      binary = self.binary or return
+      environment = { "PICORUBY" => File.expand_path(binary), "BUNDLE_GEMFILE" => gemfile }
+      Bundler.with_unbundled_env { system(environment, File.join(dir, "bin", "ruby"), "-e", 'PicorubyBundler.setup; PicorubyBundler.build_missing_extensions') }
     end
 
     def self.stdlib_dirs = STDLIB_KEYS.map { RbConfig::CONFIG.fetch(it) }
@@ -416,11 +384,14 @@ module Bundler
         module PicorubyBundler
           eval(File.read(#{File.join(dir, "boot.literals").inspect})).each { |name, value| const_set(name, value) }
         end
-        $LOAD_PATH.unshift(File.join(PicorubyBundler::HOME, "prism-\#{Prism::VERSION}", "lib")) if defined?(Prism::VERSION)
         $LOAD_PATH.unshift(*PicorubyBundler::LIBS)
         $LOAD_PATH.concat(PicorubyBundler::STDLIB)
+        require "picoruby_bundler"
+        PicorubyBundler.use_extensions
         require "rubygems"
-        ENV["RACKUP_HANDLER"] ||= "picoruby"
+        # Gems ask for the engine to learn whether they can use the extensions made for CRuby, and here they can
+        Object.__send__(:remove_const, :RUBY_ENGINE)
+        RUBY_ENGINE = "ruby"
       RUBY
     end
   end

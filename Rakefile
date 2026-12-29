@@ -66,13 +66,13 @@ namespace :test do
 
   task(compile: :picoruby_binary) { run_suite("compile", "static/compile.rb") }
 
-  multitask suites: ["test:build_inputs", "test:core", "test:stdlib", "test:frameworks", "test:sinatra", "test:prefix"]
+  multitask suites: ["test:build_inputs", "test:core", "test:stdlib", "test:frameworks", "test:sinatra", "test:prefix", "test:extension"]
 
   task bundles: :picoruby_binary do
     GEMFILES.each { |gemfile| install_bundle(gemfile) }
   end
 
-  %w[core stdlib frameworks sinatra].each do |name|
+  %w[core stdlib frameworks sinatra extension].each do |name|
     task(name => :bundles) { run_suite(name) }
   end
 
