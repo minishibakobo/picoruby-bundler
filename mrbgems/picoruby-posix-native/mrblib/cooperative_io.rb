@@ -246,6 +246,7 @@ class BasicSocket
 
   def initialize(*args)
     __coio_socket_initialize(*args)
+    self.sync = true
     CRubyCoreCoio.set_nonblock(self, true) unless @__coio_connecting
   end
 

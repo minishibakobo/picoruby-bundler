@@ -207,6 +207,22 @@ VALUE (rb_str_unlocktmp)(VALUE string) { return string; }
 VALUE (rb_str_drop_bytes)(VALUE string, rb_len_t length) { return rb_str_replace(string, rb_str_subseq(string, length, RSTR_LEN(mrb_str_ptr(mrb_obj_value((void *)string))) - length)); }
 VALUE (rb_str_export)(VALUE string) { return string; }
 VALUE (rb_str_export_locale)(VALUE string) { return string; }
+static VALUE encode(VALUE data) { return rb_funcall(((VALUE *)data)[0], rb_intern("encode"), 1, ((VALUE *)data)[1]); }
+
+VALUE
+(rb_str_conv_enc)(VALUE string, rb_encoding *from, rb_encoding *to)
+{
+  if (!to || !from || to == from) return string;
+  if (to == rb_ascii8bit_encoding() || (rb_enc_asciicompat(to) && RTEST(rb_funcall(string, rb_intern("ascii_only?"), 0)))) {
+    return rb_enc_get(string) == to ? string : rb_enc_associate(rb_str_dup(string), to);
+  }
+  int failed;
+  VALUE converted = rb_protect(encode, (VALUE)(VALUE[]){ string, rb_enc_from_encoding(to) }, &failed);
+  if (!failed) return converted;
+  rb_set_errinfo(Qnil);
+  return string;
+}
+
 VALUE (rb_str_conv_enc_opts)(VALUE string, rb_encoding *from, rb_encoding *to, int flags, VALUE options) { return rb_str_conv_enc(string, from, to); }
 VALUE (rb_str_vcatf)(VALUE string, const char *format, va_list list) { return rb_str_concat(string, rb_vsprintf(format, list)); }
 VALUE (rb_enc_vsprintf)(rb_encoding *encoding, const char *format, va_list list) { return rb_enc_associate(rb_vsprintf(format, list), encoding); }
@@ -835,3 +851,128 @@ void
 }
 
 VALUE (rb_define_module_id)(ID name) { return rb_module_new(); }
+
+void (rb_lastline_set)(VALUE line) { rb_gv_set("$_", line); }
+
+static int
+mode_of(const char *text)
+{
+  const char *rest = text + 1;
+  int mode = 0;
+  switch (*text) {
+    case 'r': mode = FMODE_READABLE; break;
+    case 'w': mode = FMODE_WRITABLE | FMODE_TRUNC | FMODE_CREATE; break;
+    case 'a': mode = FMODE_WRITABLE | FMODE_APPEND | FMODE_CREATE; break;
+    default: rb_raise(rb_eArgError, "invalid access mode %s", text);
+  }
+  for (; *rest && *rest != ':'; rest++) {
+    if (*rest == 'b') mode |= FMODE_BINMODE;
+    else if (*rest == 't') mode |= FMODE_TEXTMODE;
+    else if (*rest == '+') mode |= FMODE_READWRITE;
+    else if (*rest == 'x' && *text == 'w') mode |= FMODE_EXCL;
+    else rb_raise(rb_eArgError, "invalid access mode %s", text);
+  }
+  if ((mode & FMODE_BINMODE) && (mode & FMODE_TEXTMODE)) rb_raise(rb_eArgError, "invalid access mode %s", text);
+  return mode;
+}
+
+static int
+mode_of_flags(int flags)
+{
+  int access = flags & O_ACCMODE, mode = access == O_RDONLY ? FMODE_READABLE : access == O_WRONLY ? FMODE_WRITABLE : FMODE_READWRITE;
+  if (flags & O_APPEND) mode |= FMODE_APPEND;
+  if (flags & O_TRUNC) mode |= FMODE_TRUNC;
+  if (flags & O_CREAT) mode |= FMODE_CREATE;
+  if (flags & O_EXCL) mode |= FMODE_EXCL;
+  return mode;
+}
+
+static int
+flags_of_mode(int mode)
+{
+  int access = mode & FMODE_READWRITE, flags = access == FMODE_READABLE ? O_RDONLY : access == FMODE_WRITABLE ? O_WRONLY : O_RDWR;
+  if (mode & FMODE_APPEND) flags |= O_APPEND;
+  if (mode & FMODE_TRUNC) flags |= O_TRUNC;
+  if (mode & FMODE_CREATE) flags |= O_CREAT;
+  if (mode & FMODE_EXCL) flags |= O_EXCL;
+  return flags;
+}
+
+static void
+read_encodings(VALUE external, VALUE internal, rb_encoding **to, rb_encoding **from, int *mode)
+{
+  VALUE text = rb_check_string_type(external);
+  if (!NIL_P(text)) {
+    if (NIL_P(internal)) {
+      VALUE parts = rb_funcall(text, rb_intern("split"), 2, rb_str_new_cstr(":"), INT2FIX(2));
+      text = rb_ary_entry(parts, 0);
+      internal = rb_ary_entry(parts, 1);
+    }
+    if (RTEST(rb_funcall(text, rb_intern("match?"), 1, rb_reg_new_str(rb_str_new_cstr("\\Abom\\|utf"), 1)))) {
+      if (mode) *mode |= FMODE_SETENC_BY_BOM;
+      text = rb_str_substr(text, 4, NUM2LONG(rb_str_length(text)) - 4);
+    }
+    external = text;
+  }
+  if (!NIL_P(internal) && RTEST(rb_equal(internal, rb_str_new_cstr("-")))) internal = Qnil;
+  rb_encoding *outside = NIL_P(external) ? NULL : rb_to_encoding(external), *inside = NIL_P(internal) ? NULL : rb_to_encoding(internal);
+  bool converts = outside && inside && outside != inside;
+  *to = converts ? inside : outside;
+  *from = converts ? outside : NULL;
+}
+
+static VALUE
+option(VALUE options, const char *name)
+{
+  return NIL_P(options) ? Qnil : rb_hash_lookup2(options, ID2SYM(rb_intern(name)), Qnil);
+}
+
+int
+(rb_io_extract_encoding_option)(VALUE options, rb_encoding **to, rb_encoding **from, enum rb_io_mode *mode)
+{
+  VALUE both = option(options, "encoding"), external = option(options, "external_encoding"), internal = option(options, "internal_encoding");
+  if (!NIL_P(both) && (!NIL_P(external) || !NIL_P(internal))) {
+    rb_warn("Ignoring encoding parameter '%"PRIsVALUE"': %s_encoding is used", both, NIL_P(external) ? "internal" : "external");
+    both = Qnil;
+  }
+  if (NIL_P(both) && NIL_P(external) && NIL_P(internal)) return 0;
+  int found = 0;
+  read_encodings(NIL_P(both) ? external : both, internal, to, from, &found);
+  if (mode) *mode |= found;
+  return 1;
+}
+
+void
+(rb_io_extract_modeenc)(VALUE *mode, VALUE *permission, VALUE options, int *flags, enum rb_io_mode *result, rb_io_enc_t *encodings)
+{
+  *encodings = (rb_io_enc_t){ .ecopts = Qnil };
+  if (!NIL_P(option(options, "mode"))) {
+    if (!NIL_P(*mode)) rb_raise(rb_eArgError, "mode specified twice");
+    *mode = option(options, "mode");
+  }
+  if (permission && !NIL_P(option(options, "perm"))) {
+    if (!NIL_P(*permission)) rb_raise(rb_eArgError, "perm specified twice");
+    *permission = option(options, "perm");
+  }
+  int found = FMODE_READABLE;
+  if (RB_INTEGER_TYPE_P(*mode)) {
+    found = mode_of_flags(NUM2INT(*mode));
+  }
+  else if (!NIL_P(*mode)) {
+    StringValue(*mode);
+    const char *text = StringValueCStr(*mode), *colon = strchr(text, ':');
+    found = mode_of(text);
+    if (colon) read_encodings(rb_str_new_cstr(colon + 1), Qnil, &encodings->enc, &encodings->enc2, &found);
+  }
+  if (!NIL_P(option(options, "flags"))) found |= mode_of_flags(NUM2INT(option(options, "flags")) | flags_of_mode(found));
+  if (RTEST(option(options, "binmode"))) found |= FMODE_BINMODE;
+  if (RTEST(option(options, "textmode"))) found |= FMODE_TEXTMODE;
+  if ((found & FMODE_BINMODE) && (found & FMODE_TEXTMODE)) rb_raise(rb_eArgError, "both textmode and binmode specified");
+  if (!NIL_P(options)) {
+    enum rb_io_mode more = 0;
+    if (rb_io_extract_encoding_option(options, &encodings->enc, &encodings->enc2, &more)) found |= more;
+  }
+  if ((found & FMODE_BINMODE) && !encodings->enc && !encodings->enc2) encodings->enc = rb_ascii8bit_encoding();
+  *flags = flags_of_mode(found);
+  *result = found;
+}

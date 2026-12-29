@@ -49,7 +49,6 @@ MRuby::Gem::Specification.new('picoruby-cruby-api') do |spec|
     file(object => [source, *needed]) { cc.run(object, source) }
   end
 
-  symbols = "#{generated}/symbols.list"
   file(load_object => ["#{dir}/src/load.c", prototypes, *written, *needed]) do
     declared = CRubyApiFunctions.names(File.read(prototypes))
     parts = [load_object, missing, exports].map { "#{it.delete_suffix('.c').delete_suffix(exts.object)}.part#{exts.object}" }
@@ -57,12 +56,12 @@ MRuby::Gem::Specification.new('picoruby-cruby-api') do |spec|
     defined = CRubyApiFunctions.defined([*written, parts[0]])
     write.call(missing, CRubyApiFunctions.missing_source(defined, declared))
     write.call(exports, CRubyApiFunctions.exports_source(defined, CRubyApiFunctions.missing(defined, declared), CRubyApiHeaders.digest))
-    write.call(symbols, CRubyApiFunctions.symbol_list(File.read(exports), RUBY_PLATFORM.include?('darwin')))
     cc.run(parts[1], missing)
     cc.run(parts[2], exports)
     sh 'ld', '-r', '-o', load_object, *parts
   end
-  write.call(symbols, CRubyApiFunctions.symbol_list('', RUBY_PLATFORM.include?('darwin'))) unless File.exist?(symbols)
+  symbols = "#{generated}/symbols.list"
+  write.call(symbols, CRubyApiFunctions.symbol_list(RUBY_PLATFORM.include?('darwin')))
   build.linker.flags << (RUBY_PLATFORM.include?('darwin') ? "-Wl,-exported_symbols_list,#{symbols}" : "-Wl,--dynamic-list=#{symbols}")
   build.linker.flags_after_libraries << '-ldl' unless RUBY_PLATFORM.include?('darwin')
 end

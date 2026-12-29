@@ -73,7 +73,8 @@ module CRubyApiFunctions
     C
   end
 
-  NAMES = /\A_?((?:rb|ruby|rbimpl|onig|onigenc|picoruby)_\w+)\z/
+  PREFIXES = %w[rb ruby rbimpl onig onigenc picoruby].freeze
+  NAMES = /\A_?((?:#{PREFIXES.join("|")})_\w+)\z/
 
   def self.defined(objects)
     text, status = Open3.capture2("nm", "-g", RUBY_PLATFORM.include?("darwin") ? "-U" : "--defined-only", *objects)
@@ -114,9 +115,9 @@ module CRubyApiFunctions
     C
   end
 
-  def self.symbol_list(exports, darwin)
-    names = exports.scan(/^extern char (\w+)\[\];/).flatten
-    darwin ? names.map { "_#{it}\n" }.join : "{\n#{(names.empty? ? ["mrb_open"] : names).map { "  #{it};\n" }.join}};\n"
+  def self.symbol_list(darwin)
+    patterns = PREFIXES.map { "#{it}_*" }
+    darwin ? patterns.map { "_#{it}\n" }.join : "{\n#{patterns.map { "  #{it};\n" }.join}};\n"
   end
 
   def self.function(prototype, receiver, method, arguments)

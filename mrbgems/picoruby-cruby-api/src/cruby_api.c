@@ -29,6 +29,8 @@ typedef struct {
 typedef struct {
   VALUE (*function)(VALUE);
   VALUE argument, result;
+  struct RBasic *first;
+  int kept;
 } body_t;
 
 extern MRC_THREAD_LOCAL mrb_state *global_mrb;
@@ -261,7 +263,9 @@ typed_data(mrb_value object)
   data->type = source->type;
   source->data = NULL;
   source->type = NULL;
-  return data->data;
+  typed_data_t *typed = data->data;
+  typed->fields_obj = 0;
+  return typed;
 }
 
 static mrb_sym
@@ -757,19 +761,19 @@ VALUE
 VALUE
 (rb_define_module)(const char *name)
 {
-  return (VALUE)mrb_define_module(state, name);
+  return (VALUE)mrb_vm_define_module(state, mrb_obj_value(state->object_class), mrb_intern_cstr(state, name));
 }
 
 VALUE
 (rb_define_module_under)(VALUE outer, const char *name)
 {
-  return (VALUE)mrb_define_module_under(state, class_ptr(outer), name);
+  return (VALUE)mrb_vm_define_module(state, from_value(outer), mrb_intern_cstr(state, name));
 }
 
 VALUE
 (rb_define_class_under)(VALUE outer, const char *name, VALUE super)
 {
-  return (VALUE)mrb_define_class_under(state, class_ptr(outer), name, class_ptr(super));
+  return (VALUE)mrb_vm_define_class(state, from_value(outer), from_value(super), mrb_intern_cstr(state, name));
 }
 
 static mrb_value
@@ -908,7 +912,7 @@ void
 VALUE
 (rb_define_class)(const char *name, VALUE super)
 {
-  return (VALUE)mrb_define_class(state, name, class_ptr(super));
+  return (VALUE)mrb_vm_define_class(state, mrb_obj_value(state->object_class), from_value(super), mrb_intern_cstr(state, name));
 }
 
 static void
@@ -1381,8 +1385,7 @@ VALUE
     mrb_no_method_error(state, current_call->name, mrb_nil_value(), "super: no superclass method '%n'", current_call->name);
   }
   copy_arguments(values, argc, argv);
-  if (!MRB_METHOD_PROC_P(method)) mrb_raise(state, ERROR_CLASS("NotImplementedError"), "super into a C function of PicoRuby");
-  const struct RProc *proc = MRB_METHOD_PROC(method);
+  const struct RProc *proc = MRB_METHOD_PROC_P(method) ? MRB_METHOD_PROC(method) : mrb_proc_new_cfunc(state, MRB_METHOD_FUNC(method));
   if (!MRB_PROC_CFUNC_P(proc) || MRB_PROC_CFUNC(proc) != call_function) {
     return made(mrb_yield_with_class(state, mrb_obj_value((void *)proc), argc, values, from_value(current_call->self), owner));
   }
@@ -1648,13 +1651,6 @@ VALUE
 {
   take_encoding(from_value(string), bytes, length, encoding == rb_ascii8bit_encoding());
   return rb_str_cat(string, bytes, length);
-}
-
-VALUE
-(rb_str_conv_enc)(VALUE string, rb_encoding *from, rb_encoding *to)
-{
-  if (!to || to == from) return string;
-  return rb_funcall(string, rb_intern("encode"), 1, rb_utf8_str_new_cstr(to->name));
 }
 
 VALUE
@@ -2013,8 +2009,27 @@ static mrb_value
 ensure_body(mrb_state *mrb, void *data)
 {
   body_t *body = data;
+  int start = mrb_gc_arena_save(mrb);
   body->result = body->function(body->argument);
+  body->kept = mrb_gc_arena_save(mrb);
+  if (body->kept > start) body->first = mrb->gc.arena[start];
   return is_object(body->result) ? mrb_obj_value((void *)body->result) : mrb_nil_value();
+}
+
+static mrb_value
+run_body(body_t *body, mrb_bool *failed)
+{
+  int start = mrb_gc_arena_save(state);
+  mrb_value result = run_scoped(NULL, ensure_body, body, failed);
+  if (*failed) {
+    keep_wrapped();
+  }
+  else if (body->kept > start) {
+    state->gc.arena[start] = body->first;
+    state->gc.arena_idx = body->kept;
+    mrb_gc_protect(state, result);
+  }
+  return result;
 }
 
 VALUE
@@ -2022,7 +2037,7 @@ VALUE
 {
   body_t data = { body, body_argument };
   mrb_bool failed = FALSE;
-  mrb_value result = run_scoped(NULL, ensure_body, &data, &failed);
+  mrb_value result = run_body(&data, &failed);
   cleanup(cleanup_argument);
   if (failed) mrb_exc_raise(state, result);
   return data.result;
@@ -2079,7 +2094,7 @@ VALUE
   body_t data = { body, argument };
   call_t *call = current_call;
   mrb_bool failed = FALSE;
-  mrb_value result = run_scoped(NULL, ensure_body, &data, &failed);
+  mrb_value result = run_body(&data, &failed);
   current_call = call;
   if (tag) *tag = failed ? TAG_RAISE : 0;
   if (!failed) return data.result;
@@ -2104,7 +2119,7 @@ VALUE
   body_t data = { body, body_argument };
   call_t *call = current_call;
   mrb_bool failed = FALSE;
-  mrb_value result = run_scoped(NULL, ensure_body, &data, &failed);
+  mrb_value result = run_body(&data, &failed);
   current_call = call;
   if (!failed) return data.result;
   if (mrb_break_p(result) || !mrb_obj_is_kind_of(state, result, ERROR_CLASS("StandardError"))) mrb_exc_raise(state, result);
@@ -2117,7 +2132,7 @@ VALUE
   body_t data = { body, body_argument };
   call_t *call = current_call;
   mrb_bool failed = FALSE;
-  mrb_value result = run_scoped(NULL, ensure_body, &data, &failed);
+  mrb_value result = run_body(&data, &failed);
   current_call = call;
   if (!failed) return data.result;
   mrb_bool rescued = FALSE;
