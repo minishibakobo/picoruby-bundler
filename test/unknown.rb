@@ -8,6 +8,7 @@ require_relative "marked_picoruby"
 class ChangedCRuby
   STARTER = /^\s*[A-Z]+\(\w+\);\n/
   EXISTING = /^RUBY_EXTERN VALUE (rb_c\w+);/
+  CONSTANT = /\A[A-Z]\w*(?:::[A-Z]\w*)*\z/
 
   attr_reader :source, :ruby, :function
 
@@ -27,7 +28,7 @@ class ChangedCRuby
     start(original)
     File.write(File.join(@source, "lib", "#{@library}.rb"), "class #{@other}\n  def #{@entry}(number) = \"\#{number * #{@factor}} from the library\"\nend\n")
     build
-    @existing = Inputs.shell(@ruby, "--disable-gems", "-e", "puts ObjectSpace.each_object(Module).find { |mod| mod.singleton_methods(false).include?(:#{@added}) }.name").strip
+    @existing = Inputs.shell(@ruby, "--disable-gems", "-e", "puts ObjectSpace.each_object(Module).select { |mod| mod.singleton_methods(false).include?(:#{@added}) }.map(&:name)").lines(chomp: true).grep(CONSTANT).sample
   end
 
   def program
@@ -59,9 +60,10 @@ class ChangedCRuby
   end
 
   def definitions(original)
-    existing = Dir.glob("include/ruby/**/*.h", base: original).sort.flat_map { |file| File.read(File.join(original, file)).scan(EXISTING) }.flatten.uniq.sample
+    existing = Dir.glob("ruby/**/*.h", base: File.join(original, "include")).sort.flat_map { |file| File.read(File.join(original, "include", file)).scan(EXISTING).flatten.map { |name| [file, name] } }.uniq(&:last).sample(2)
     <<~TEXT
       #include "ruby/ruby.h"
+      #{existing.map { |header, _| "#include \"#{header}\"" }.join("\n")}
 
       VALUE
       #{@function}(VALUE number)
@@ -79,7 +81,7 @@ class ChangedCRuby
       #{@starter}(void)
       {
           rb_define_method(rb_define_class("#{@holder}", rb_cObject), "#{@entry}", #{@entry}, 1);
-          rb_define_singleton_method(#{existing}, "#{@added}", #{@entry}, 1);
+          #{existing.map { |_, name| "rb_define_singleton_method(#{name}, \"#{@added}\", #{@entry}, 1);" }.join("\n    ")}
       }
     TEXT
   end
