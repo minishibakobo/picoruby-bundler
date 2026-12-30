@@ -3,13 +3,6 @@ module CRubyApi
 
   def self.new_with_keywords(klass, arguments, options) = Class.instance_method(:new).bind_call(klass, *arguments, **options)
 
-  def self.call(receiver, name, arguments, keywords, block)
-    options = keywords ? arguments.pop : {}
-    receiver.__send__(name, *arguments, **options, &block)
-  end
-
-  def self.evaluate(code) = eval(code, TOPLEVEL_BINDING)
-
   def self.path_to_class(path)
     found = Object.const_get(path)
     raise TypeError, "#{path} does not refer to class/module" unless Module === found
@@ -18,42 +11,10 @@ module CRubyApi
     raise ArgumentError, "undefined class/module #{path}"
   end
 
-  def self.coerce_compare(left, right, name)
-    return nil unless right.respond_to?(:coerce)
-    left, right = right.coerce(left)
-    left.__send__(name, right)
-  end
-
-  def self.warning(message, category)
-    warn_always(message, category) if $VERBOSE
-  end
-
-  def self.warn_always(message, category)
-    return if $VERBOSE.nil? || category && !Warning[category]
-    location = caller_locations(1, 1)&.first
-    warn(location ? "#{location.path}:#{location.lineno}: warning: #{message}" : "warning: #{message}")
-  end
-
-  def self.ascii_only(symbol) = symbol.to_s.ascii_only?
-
   def self.encoding_name(name)
     Encoding.find(name).name
   rescue ArgumentError
     nil
-  end
-
-  def self.encoding_of(object)
-    case object
-    when Encoding then object.name
-    when Regexp then object.encoding.name
-    when IO then (object.external_encoding || Encoding.default_external).name
-    end
-  end
-
-  def self.wait_for(descriptor, events, timeout)
-    io = IO.for_fd(descriptor, autoclose: false)
-    ready = IO.select(events & 1 == 0 ? nil : [io], events & 4 == 0 ? nil : [io], events & 2 == 0 ? nil : [io], timeout) or return false
-    (ready[0].empty? ? 0 : 1) | (ready[1].empty? ? 0 : 4) | (ready[2].empty? ? 0 : 2)
   end
 
   def self.others? = Thread.__on_task? && Thread.list.size > 1
@@ -115,11 +76,6 @@ module CRubyApi
   def self.on_raise(point, &block)
     @on_raise[point] = block
     CRubyCoreRaise.on_raise = method(:raised)
-  end
-
-  def self.off_raise(point)
-    @on_raise.delete(point)
-    CRubyCoreRaise.on_raise = nil if @on_raise.empty?
   end
 
   def self.raised(exception)

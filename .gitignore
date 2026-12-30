@@ -1,7 +1,5 @@
 /tmp/
-/test/**/.bundle/
+.bundle/
+Gemfile.lock
 /test/cache/
 /test/generated/
-/examples/rubicure/.bundle/
-/examples/rubicure/Gemfile.lock
-/upstream/mruby/build_config.rb.lock

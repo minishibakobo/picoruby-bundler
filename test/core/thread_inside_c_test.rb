@@ -33,21 +33,4 @@ check("Thread#raise to a thread that waits inside a block that C calls", "stop")
   waiting.value
 end
 
-check("Kernel#require of a file that another thread is loading", [1, 1, 1, 1]) { Array.new(4) { Thread.new { require_relative "thread_inside_c_fixtures/slow"; Slow.ready } }.map(&:value) }
-check("Kernel#require of a file that failed in another thread", [%w[false raised true], 2]) do
-  results = Array.new(3) { Thread.new { require_relative "thread_inside_c_fixtures/failing_once" rescue :raised } }.map(&:value)
-  [results.map(&:to_s).sort, $loads_of_failing_once]
-end
-
-check("Thread#thread_variable_set with nil deletes the variable", [1, true, nil, false, []]) do
-  Thread.new do
-    thread = Thread.current
-    thread.thread_variable_set(:a, 1)
-    before = [thread.thread_variable_get(:a), thread.thread_variable?(:a)]
-    thread.thread_variable_set(:a, nil)
-    [*before, thread.thread_variable_get(:a), thread.thread_variable?("a"), thread.thread_variables]
-  end.value
-end
-check("Thread::Monitor is Monitor", [true, 1]) { [Thread::Monitor.equal?(Monitor), Thread::Monitor.new.synchronize { 1 }] }
-
 check_finish

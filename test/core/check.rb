@@ -1,11 +1,3 @@
-if ENV["PICO_SETUP"]
-  load ENV["PICO_SETUP"]
-end
-
-if ENV["PICO_LOAD_PATH"]
-  ENV["PICO_LOAD_PATH"].split(":").each { |dir| $LOAD_PATH << dir }
-end
-
 $check_failures = 0
 $checks_run = 0
 

@@ -1,1 +1,0 @@
-$brq_loaded << "brqplain"

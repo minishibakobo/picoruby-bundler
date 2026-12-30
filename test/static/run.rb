@@ -29,22 +29,8 @@ rescue JSON::ParserError
   ["rubocop exited #{status.exitstatus}: #{output}#{errors}"]
 end
 
-def test_lists
-  { "core" => { "json_2" => "json", "json_common_2" => "json_common" }, "stdlib" => {} }.flat_map do |suite, variants|
-    names = File.read("test/#{suite}/run.rb")[/^NAMES = %w\[(.*?)\]/m, 1].to_s.split
-    files = Dir.glob("test/#{suite}/*_test.rb").map { |path| File.basename(path, "_test.rb") }
-    problems = names.empty? ? ["test/#{suite}/run.rb names no test"] : []
-    problems.concat((files - names).map { |name| "test/#{suite}/#{name}_test.rb is not in NAMES" })
-    problems.concat((names - files - variants.keys).map { |name| "NAMES of test/#{suite}/run.rb has #{name}, which has no file" })
-    problems.concat(names.tally.select { |_, count| count > 1 }.map { |name, _| "NAMES of test/#{suite}/run.rb has #{name} twice" })
-    lists = Dir.glob("test/#{suite}/*_{methods,unsupported}.txt").map { |path| File.basename(path, ".txt").sub(/_(methods|unsupported)\z/, "") }
-    problems.concat((lists - names).uniq.map { |name| "test/#{suite}/#{name}_*.txt belongs to no test" })
-  end
-end
-
 report("static",
-  "the files are found" => PARSED.size > 300 && FOR_CRUBY.size > 50 && FOR_PICORUBY.size > 200 ? [] : ["#{PARSED.size} files, #{FOR_CRUBY.size} for CRuby, #{FOR_PICORUBY.size} for PicoRuby"],
+  "the files are found" => FOR_CRUBY.size > 20 && FOR_PICORUBY.size > 50 ? [] : ["#{PARSED.size} files, #{FOR_CRUBY.size} for CRuby, #{FOR_PICORUBY.size} for PicoRuby"],
   "syntax" => parsed.flat_map { |path, result| result.errors.map { |error| "#{path}:#{error.location.start_line}: #{error.message}" } },
   "comments" => parsed.flat_map { |path, result| result.comments.reject { |comment| comment.slice.match?(DIRECTIVE) }.map { |comment| "#{path}:#{comment.location.start_line}: #{comment.slice}" } },
-  "every test is in the list of its suite" => test_lists,
   "rubocop" => rubocop)

@@ -1,2 +1,0 @@
-Oga::CSS::Parser#parse
-Oga::XPath::Parser#parse

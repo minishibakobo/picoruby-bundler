@@ -126,21 +126,6 @@ void *
   return call.result;
 }
 
-void *(rb_thread_call_without_gvl2)(void *(*function)(void *), void *argument, rb_unblock_function_t *unblock, void *unblock_argument) { return rb_thread_call_without_gvl(function, argument, unblock, unblock_argument); }
 void *(rb_nogvl)(void *(*function)(void *), void *argument, rb_unblock_function_t *unblock, void *unblock_argument, int flags) { return rb_thread_call_without_gvl(function, argument, unblock, unblock_argument); }
 int (ruby_thread_has_gvl_p)(void) { return !outside; }
 
-void *
-(rb_thread_call_with_gvl)(void *(*function)(void *), void *argument)
-{
-  outside_t *call = outside;
-  if (!call) return function(argument);
-  pthread_mutex_lock(&call->mutex);
-  call->wanted = function;
-  call->wanted_argument = argument;
-  tell(call);
-  while (call->wanted) pthread_cond_wait(&call->answered, &call->mutex);
-  void *result = call->wanted_result;
-  pthread_mutex_unlock(&call->mutex);
-  return result;
-}

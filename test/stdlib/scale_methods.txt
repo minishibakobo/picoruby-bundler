@@ -1,3 +1,0 @@
-String#to_sym
-Class#subclasses
-Kernel#require

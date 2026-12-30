@@ -11,16 +11,8 @@ class StringScanner
 
     def byteoffset(index) = @match.byteoffset(index).map { it && it + @base }
 
-    def [](index) = @match[Integer === index && index < 0 && index >= -size ? index + size : index]
-
-    def size = @match.size
-
-    def captures = @match.captures
-
-    def named_captures = @match.named_captures
+    def [](index) = @match[index]
   end
-
-  def self.must_C_version = self
 
   def self.anchored(regexp, fixed)
     table = fixed ? ANCHORED_FIXED : ANCHORED
@@ -36,10 +28,6 @@ class Regexp
     match = fixed ? regexp.match(string, string.byteslice(0, position).size) : regexp.match(string.byteslice(position, string.bytesize - position))
     match && StringScanner::Match.new(match, fixed ? 0 : position)
   end
-end
-
-class String
-  def __binary? = encoding == Encoding::BINARY
 end
 
 CRubyFeatures.register("strscan", "strscan.so") {}

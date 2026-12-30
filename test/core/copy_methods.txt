@@ -1,4 +1,0 @@
-Kernel#dup
-Kernel#clone
-Kernel#initialize_dup
-Kernel#initialize_clone

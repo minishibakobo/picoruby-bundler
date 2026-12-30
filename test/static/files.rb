@@ -9,7 +9,7 @@ RUBY_FILES = listed.lines(chomp: true).select do |path|
 end
 BROKEN_ON_PURPOSE, PARSED = RUBY_FILES.partition { |path| path.end_with?("_fixtures/broken.rb") }
 FOR_PICORUBY, FOR_CRUBY = PARSED.partition do |path|
-  path.match?(%r{\Amrbgems/[^/]+/mrblib/|\Apicoruby/|\Aupstream/|\Atest/(core|stdlib)/(\w+_test|check|setup)\.rb\z|_fixtures/.*\.rb\z|\Atest/\w+/.*sample.*\.rb\z|\Atest/core/liboga_samples\.rb\z})
+  path.match?(%r{\Amrbgems/[^/]+/mrblib/|\Apicoruby/|\Atest/core/(?!run\.rb)|\Atest/apps/[^/]+/.*\.(rb|ru)\z})
 end
 
 def report(name, checks)

@@ -2,14 +2,15 @@
 
 Runs Ruby scripts and apps written for CRuby, Rails included, on [PicoRuby](https://github.com/picoruby/picoruby) with the same gems. It is a Bundler plugin, and the mrbgems that bring PicoRuby close to CRuby.
 
-There are two ways to use it.
+There are two ways to use it. Both run RubyGems and Bundler of CRuby unchanged on PicoRuby.
 
 | | `bundle picoruby install` | `bundle picoruby exec` |
 | --- | --- | --- |
 | What it is | A directory with `ruby`, `gem` and `bundle` of PicoRuby, which rbenv can switch to | One command run on PicoRuby in an app of CRuby |
-| CRuby is needed | To build PicoRuby | Always: it installs the gems and answers for Bundler |
-| Gems | Its own, installed by itself | Those of CRuby |
+| Where it is | Where you say | `.bundle/picoruby/ruby` of the app |
 | Good for | Using PicoRuby for everything in an app | Trying an app on PicoRuby and comparing it with CRuby |
+
+In both, the gems of PicoRuby are apart from those of CRuby, and CRuby builds PicoRuby and the C extensions of the gems.
 
 ## Requirements
 
@@ -33,7 +34,7 @@ plugin "bundler-picoruby", git: "https://github.com/minishibakobo/picoruby-bundl
 bundle picoruby install "$(rbenv root)/versions/picoruby-4.1.0-gems"
 ```
 
-This builds PicoRuby and puts it into the directory together with the Ruby files of the standard library, RubyGems and Bundler of the CRuby it runs on. RubyGems and Bundler are unchanged. In the app, switch to it and go on as usual:
+This builds PicoRuby and puts it into the directory together with the Ruby files of the standard library, RubyGems and Bundler of the CRuby it runs on. In the app, switch to it and go on as usual:
 
 ```bash
 rbenv local picoruby-4.1.0-gems
@@ -43,7 +44,7 @@ bin/rails server
 
 Without rbenv, take any directory and put its `bin` in front of `PATH`.
 
-Its gems are apart from those of CRuby. The C extension of a gem is built there by the CRuby that made the directory, so that one has to stay.
+The C extension of a gem is built there by the CRuby that made the directory, so that one has to stay.
 
 ### One command on PicoRuby
 
@@ -52,9 +53,9 @@ bundle picoruby build
 bundle picoruby exec bin/rails server
 ```
 
-`build` puts PicoRuby into `.bundle/picoruby/src` of the app and prints the path of the binary. Running it again builds only what changed.
+`build` puts PicoRuby into `.bundle/picoruby/src` of the app, makes `.bundle/picoruby/ruby` of it and prints the path of the binary. Running it again builds only what changed.
 
-`exec` takes a file, the name of a gem's command, or a command on `PATH`. A Ruby script runs on PicoRuby. Any other command runs as it is, and `ruby` and `bundle exec` in it start PicoRuby.
+`exec` is `bundle exec` with the `ruby`, `gem` and `bundle` of that directory in front of `PATH`. The first one, and one after a change of the bundle, runs `bundle install` there. A file that is not executable is run as a Ruby script.
 
 | App | What it needs | Start |
 | --- | --- | --- |
@@ -62,7 +63,7 @@ bundle picoruby exec bin/rails server
 | Rack app (Sinatra and others) | `gem "rackup"` in the `Gemfile` | `bundle picoruby exec rackup config.ru` |
 | Rails | Nothing | `bundle picoruby exec bin/rails server` |
 
-A program started there finds its bundle as on CRuby: `BUNDLE_GEMFILE`, else the nearest `Gemfile` upward. That `Gemfile` does not need the plugin line, so `bundle picoruby exec rails new <app>` works. `rails new <app> -m <picoruby-bundler>/examples/rails/template.rb` makes an app whose `bin/rails server` starts on PicoRuby by itself. [examples/rubicure](examples/rubicure) is a script with a gem.
+[examples/rubicure](examples/rubicure) is a script with a gem.
 
 ### After an update of the plugin
 
@@ -70,11 +71,11 @@ Run `bundle picoruby install <directory>` or `bundle picoruby build` again. `ins
 
 ## Gems with C extensions
 
-The gem's own `extconf.rb` builds its extension, with nothing here written for any gem. `bundle install` builds those of the bundle, and `bundle picoruby exec` and `bundle picoruby` build at their start what is still missing. The results stay in `~/.cache/picoruby-bundler/extensions`, in a directory for each version of the C API, and other apps use them too. `<gem>.log` next to them has the output of the build. An extension needs what it needs on CRuby: a C compiler and the libraries that its `extconf.rb` looks for. A gem that comes compiled for CRuby is built from the gem of the `ruby` platform.
+The gem's own `extconf.rb` builds its extension when the gem is installed, with nothing here written for any gem. The results stay in `~/.cache/picoruby-bundler/extensions`, in a directory for each version of the C API, and other apps use them too. `<gem>.log` next to them has the output of the build. An extension needs what it needs on CRuby: a C compiler and the libraries that its `extconf.rb` looks for.
 
-- An extension that calls a function PicoRuby does not have is built, and the call raises `NotImplementedError` with its name. `have_func` in `extconf.rb` answers no for it.
-- strscan does not build, since it reads inside CRuby's regular expressions. PicoRuby has its own `StringScanner`.
-- `ripper` needs the [prism](https://rubygems.org/gems/prism) gem in the bundle.
+A gem that comes compiled for CRuby does not run on PicoRuby, so its gem of the `ruby` platform is taken. For this, the `bundle` of PicoRuby sets `BUNDLE_FORCE_RUBY_PLATFORM` to `true` unless it is set.
+
+An extension that calls a function PicoRuby does not have is built, and the call raises `NotImplementedError` with its name. `have_func` in `extconf.rb` answers no for it.
 
 ## Gems compiled by spinel
 
@@ -108,10 +109,8 @@ bundle picoruby exec app.rb
 
 | Line | Meaning |
 | --- | --- |
-| `ok ... calls only functions that PicoRuby has` | No function is missing. The gem can still meet a limit of PicoRuby itself, such as `Fiber.yield` in a block that a C function calls |
-| `ok ... is not used` | PicoRuby has the features of the gem built in |
+| `ok ... calls only functions that PicoRuby has` | No function is missing. The gem can still meet a limit of PicoRuby itself |
 | `?? ... may call functions that PicoRuby lacks: ...` | The extension names these functions. Only a program that gets to such a call has the `NotImplementedError`, so the gem may work |
-| `?? ... is not checked` | The extension is not built yet. Run `bundle install` |
 
 A `??` line leaves the exit status as it is. An `NG` line makes it 1.
 
@@ -122,9 +121,8 @@ A `??` line leaves the exit status as it is. An `NG` line makes it 1.
 | `PICORUBY` | Path of the PicoRuby binary that `exec` runs and `install` copies. Defaults to the one `bundle picoruby build` made, then to `picoruby` on `PATH`. For a binary of your own, see [Using a PicoRuby of your own](DEVELOPMENT.md#using-a-picoruby-of-your-own) |
 | `SPINEL` | Path of the spinel that compiles the gems of the `:spinel` group. Defaults to `spinel` on `PATH` |
 | `SPINEL_MRBGEM` | A checkout of spinel-mrbgem to use instead of the one that `bundle picoruby build` downloads |
-| `PICORUBY_HEAP_SIZE` | PicoRuby's heap size in KB, for a PicoRuby on its own allocator. The one built here uses the allocator of the C library and ignores it |
 
 ## License
 
-MIT (`LICENSE`), except for `picoruby/lib/rubygems/specification.rb`, which is derived from `lib/rubygems/specification.rb` of [RubyGems](https://github.com/ruby/rubygems) and is under RubyGems' MIT license (`LICENSE.rubygems`).
+MIT (`LICENSE`)
 

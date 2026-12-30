@@ -1,4 +1,0 @@
-Bundler.require
-Bundler::GemRequireError
-Bundler::GemRequireError#orig_exception
-Bundler::GemRequireError#status_code

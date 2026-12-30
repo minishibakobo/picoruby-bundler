@@ -1,9 +1,0 @@
-Kernel.Pathname
-Kernel.autoload
-Kernel.autoload?
-Kernel.load
-Kernel.require_relative
-Kernel.select
-Kernel.system
-Kernel.trap
-Kernel#select

@@ -44,9 +44,8 @@ task :picoruby_binary do
   ENV["PICORUBY"] = PICORUBY_BINARY
 end
 
-GEMFILES = %w[test/core test/core/json_2 test/stdlib/bundler_require_fixtures test/frameworks test/sinatra].map { |directory| File.join(__dir__, directory, "Gemfile") }
-
-def install_bundle(gemfile) = sh(Bundler.unbundled_env.merge("BUNDLE_GEMFILE" => gemfile), "bundle", "install", "--quiet", unsetenv_others: true)
+PICORUBY_HOME = File.join(__dir__, "test/generated/ruby")
+SUITE_OUTPUT = Mutex.new
 
 def run_suite(name, script = "#{name}/run.rb")
   output, status = Open3.capture2e(RbConfig.ruby, File.join(__dir__, "test", script))
@@ -54,31 +53,26 @@ def run_suite(name, script = "#{name}/run.rb")
   status.success? or raise "test:#{name} failed"
 end
 
-SUITE_OUTPUT = Mutex.new
+task picoruby_home: :picoruby_binary do
+  made = File.join(PICORUBY_HOME, "bin/picoruby")
+  next if File.file?(made) && FileUtils.compare_file(made, ENV["PICORUBY"])
+  FileUtils.rm_rf(PICORUBY_HOME)
+  Bundler::Picoruby.install([PICORUBY_HOME]).zero? or abort("picoruby: cannot make #{PICORUBY_HOME}")
+end
 
-task test: ["test:static", "test:compile", "test:suites"]
+task test: ["test:static", "test:compile", "test:build_inputs", "test:core", "test:apps", "test:exec", "test:prefix"]
 
 namespace :test do
   task :static do
-    install_bundle(File.join(__dir__, "test/static/Gemfile"))
+    sh(Bundler.unbundled_env.merge("BUNDLE_GEMFILE" => File.join(__dir__, "test/static/Gemfile")), "bundle", "install", "--quiet", unsetenv_others: true, verbose: false)
     run_suite("static")
   end
 
   task(compile: :picoruby_binary) { run_suite("compile", "static/compile.rb") }
 
-  multitask suites: ["test:build_inputs", "test:core", "test:stdlib", "test:frameworks", "test:sinatra", "test:prefix", "test:extension"]
-
-  task bundles: :picoruby_binary do
-    GEMFILES.each { |gemfile| install_bundle(gemfile) }
-  end
-
-  %w[core stdlib frameworks sinatra extension].each do |name|
-    task(name => :bundles) { run_suite(name) }
-  end
-
-  task(prefix: :picoruby_binary) { run_suite("prefix") }
-
-  task(spinel: :picoruby_binary) { run_suite("spinel") }
-
   task(:build_inputs) { run_suite("build_inputs") }
+
+  %w[core apps].each { |name| task(name => :picoruby_home) { run_suite(name) } }
+
+  %w[exec prefix spinel].each { |name| task(name => :picoruby_binary) { run_suite(name) } }
 end

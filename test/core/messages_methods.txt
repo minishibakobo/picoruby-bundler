@@ -1,6 +1,0 @@
-BasicObject#method_missing
-Hash#fetch
-ArgumentError(null byte in a path)
-String#inspect
-Proc#parameters
-Method#parameters

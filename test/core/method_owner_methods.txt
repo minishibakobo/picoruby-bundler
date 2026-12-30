@@ -1,3 +1,0 @@
-Module#instance_method.owner
-Module#instance_methods(false)
-Array#map

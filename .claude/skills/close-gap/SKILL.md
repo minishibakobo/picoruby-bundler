@@ -1,49 +1,41 @@
 ---
 name: close-gap
-description: Close one difference in behavior between PicoRuby and CRuby. Requests such as "X does not work on PicoRuby", "the result differs from CRuby", "a NoMethodError/NameError only on PicoRuby", or in Japanese 「PicoRubyだとXが動かない」「CRubyと結果が違う」. The steps from showing the difference in output, finding the line that causes it, choosing where the fix belongs, fixing it with tests, to passing the whole suite and committing.
+description: Close one difference in behavior between PicoRuby and CRuby that a gem or an app fails because of. Requests such as "X does not work on PicoRuby", "the result differs from CRuby", "a NoMethodError/NameError only on PicoRuby", or in Japanese 「PicoRubyだとXが動かない」「CRubyと結果が違う」. The steps from showing the difference in output, finding the line that causes it, choosing where the fix belongs, fixing it with a test, to passing the whole suite and committing.
 ---
 
 # Close one difference from CRuby
 
-The goal is to close one difference, for every gem that meets it, in a form guarded by tests. Follow CLAUDE.md for the rules and "Tests" in DEVELOPMENT.md for the shape of tests.
+The goal is to close one difference that a gem or an app fails because of, for every gem that meets it. Follow CLAUDE.md for the rules and "Tests" in DEVELOPMENT.md for the tests.
 
-`<binary>` is the path of the PicoRuby binary used for testing: the value of `PICORUBY`, or the binary `rake test` builds at `test/cache/picoruby/<revision>/build/host/bin/picoruby`.
+`<home>` is `test/generated/ruby`, the directory with `ruby`, `gem` and `bundle` of PicoRuby that `rake picoruby_home` makes.
 
 ## 1. Show the difference in output
 
-Write a minimal probe in `tmp/` and run it on CRuby and PicoRuby. Load the setup that `ruby test/core/run.rb` writes into PicoRuby.
+Write a minimal probe in `tmp/` and run it on CRuby and PicoRuby. A probe that loads gems gets a `Gemfile` beside it and `bundle install` with each of the two.
 
 ```
 ruby tmp/<probe>.rb
-<binary> -r test/core/setup.rb tmp/<probe>.rb
+PATH="$PWD/test/generated/ruby/bin:$PATH" ruby tmp/<probe>.rb
 ```
-
-For a probe that loads gems, put a `Gemfile` in `tmp/<topic>/` with those gems and `plugin "bundler-picoruby", path: "<this repository>"`, so that the working tree is loaded. Run `bundle install` there and run the probe with `bundle picoruby exec`.
 
 ## 2. Find the line that causes it
 
 Follow the sources listed under "Tracing a difference" in CLAUDE.md line by line. Confirm the cause you read with a control experiment that changes one variable only.
 
-## 3. Enumerate the same kind of difference
-
-Treat the difference as one instance of its kind, to see how far it reaches and where the fix belongs. Write a script that lists everything on the CRuby side, run it on CRuby and PicoRuby, and tabulate the differences.
-
-Example: when `SecurityError` was missing, a script that walked constants from `Object` and listed the descendants of Exception as `Name < Superclass` ran on both, and showed every missing class and every class with a different superclass.
-
-## 4. Fix
+## 3. Fix
 
 Go through "How to clear a hurdle" in CLAUDE.md, choose the place from the table under "Where changes go", and fix the part that gems call. Leave a difference that nothing is known to fail because of.
 
-## 5. Add tests
+## 4. Add a test
 
-Write the test in the shape of "Tests in `test/core` and `test/stdlib`" in DEVELOPMENT.md, add it to `NAMES`, and run that test alone.
+Add what failed to `test/apps`, or a `<name>_test.rb` to `test/core` when it needs no gem, and run it alone.
 
 ```
-PICORUBY=<binary> ruby test/core/run.rb <name>
+ruby test/core/run.rb <name>
 ```
 
-Write the reason for a difference Ruby cannot close in `<name>_unsupported.txt`.
+Take the fix out once and see the test fail.
 
-## 6. Commit
+## 5. Commit
 
-Pass "Before a commit" in CLAUDE.md, then commit. In the commit message body, write the difference, the line that caused it, how far the fix reaches, what went to unsupported because it could not be closed.
+Pass "Before a commit" in CLAUDE.md, then commit. In the commit message body, write what failed, the line that caused it and how far the fix reaches.

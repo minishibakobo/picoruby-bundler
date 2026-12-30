@@ -67,11 +67,6 @@ kernel_alias_global(mrb_state *mrb, mrb_value self)
 void
 core_gaps_global_alias_init(mrb_state *mrb)
 {
-  static const char *const names[][2] = {
-    { "$>", "$stdout" }, { "$PROGRAM_NAME", "$0" }, { "$-I", "$LOAD_PATH" }, { "$-v", "$VERBOSE" },
-    { "$-w", "$VERBOSE" }, { "$-d", "$DEBUG" }, { "$-0", "$/" }, { "$-F", "$;" }
-  };
   aliases_count = 0;
-  for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) alias_global(mrb, mrb_intern_cstr(mrb, names[i][0]), mrb_intern_cstr(mrb, names[i][1]));
   mrb_define_private_method(mrb, mrb->kernel_module, "__alias_global_variable", kernel_alias_global, MRB_ARGS_REQ(2));
 }

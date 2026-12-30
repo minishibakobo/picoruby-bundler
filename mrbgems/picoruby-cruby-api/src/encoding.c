@@ -218,7 +218,7 @@ int rb_to_encoding_index(VALUE encoding) { return rb_enc_to_index(rb_find_encodi
 int
 rb_enc_get_index(VALUE object)
 {
-  if (RB_SPECIAL_CONST_P(object)) return RB_SYMBOL_P(object) ? (RTEST(helper("ascii_only", object)) ? 2 : 1) : -1;
+  if (RB_SPECIAL_CONST_P(object)) return RB_SYMBOL_P(object) ? rb_enc_get_index(rb_sym2str(object)) : -1;
   mrb_value value = mrb_obj_value((void *)object);
   if (mrb_string_p(value) && !RSTR_BINARY_P(mrb_str_ptr(value))) {
     if (mrb_basic_ptr(value)->c == global_mrb->string_class) return 1;
@@ -228,8 +228,7 @@ rb_enc_get_index(VALUE object)
     VALUE name = rb_iv_get(object, "__encoding_name");
     return NIL_P(name) ? 0 : encoding_named(rb_obj_as_string(name));
   }
-  VALUE name = helper("encoding_of", object);
-  return NIL_P(name) ? -1 : encoding_named(name);
+  rb_raise(rb_eNotImpError, "PicoRuby has no encoding of a %s for C extensions", rb_obj_classname(object));
 }
 
 rb_encoding *rb_enc_get(VALUE object) { return rb_enc_from_index(rb_enc_get_index(object)); }
@@ -253,15 +252,12 @@ rb_enc_associate_index(VALUE string, int index)
 VALUE rb_enc_associate(VALUE string, rb_encoding *encoding) { return rb_enc_associate_index(string, rb_enc_to_index(encoding)); }
 void rb_enc_set_index(VALUE string, int index) { rb_enc_associate_index(string, index); }
 void rb_enc_copy(VALUE to, VALUE from) { rb_enc_associate_index(to, rb_enc_get_index(from)); }
-int rb_enc_capable(VALUE object) { return !RB_SPECIAL_CONST_P(object) && (RB_TYPE_P(object, T_STRING) || RB_TYPE_P(object, T_REGEXP) || RB_TYPE_P(object, T_FILE)); }
 
 int
 rb_enc_dummy_p(rb_encoding *encoding)
 {
   return rb_enc_to_index(encoding) > 2 && RTEST(rb_funcall(rb_enc_from_encoding(encoding), rb_intern("dummy?"), 0));
 }
-
-int rb_enc_unicode_p(rb_encoding *encoding) { return strncmp(encoding->name, "UTF", 3) == 0; }
 
 rb_encoding *
 rb_enc_compatible(VALUE left, VALUE right)
@@ -279,84 +275,12 @@ rb_enc_check(VALUE left, VALUE right)
 }
 
 rb_encoding *rb_default_external_encoding(void) { return rb_to_encoding(rb_enc_default_external()); }
-rb_encoding *rb_locale_encoding(void) { return &utf8; }
-rb_encoding *rb_filesystem_encoding(void) { return &utf8; }
-int rb_locale_encindex(void) { return 1; }
-int rb_filesystem_encindex(void) { return 1; }
 
 rb_encoding *
 rb_default_internal_encoding(void)
 {
   VALUE encoding = rb_enc_default_internal();
   return NIL_P(encoding) ? NULL : rb_to_encoding(encoding);
-}
-
-int
-rb_enc_precise_mbclen(const char *start, const char *end, rb_encoding *encoding)
-{
-  return end <= start ? ONIGENC_CONSTRUCT_MBCLEN_NEEDMORE(1) : encoding->precise_mbc_enc_len(BYTES(start), BYTES(end), encoding);
-}
-
-int
-rb_enc_mbclen(const char *start, const char *end, rb_encoding *encoding)
-{
-  int length = rb_enc_precise_mbclen(start, end, encoding);
-  if (MBCLEN_CHARFOUND_P(length) && MBCLEN_CHARFOUND_LEN(length) <= end - start) return MBCLEN_CHARFOUND_LEN(length);
-  return encoding->min_enc_len <= end - start ? encoding->min_enc_len : (int)(end - start);
-}
-
-int rb_enc_fast_mbclen(const char *start, const char *end, rb_encoding *encoding) { return rb_enc_mbclen(start, end, encoding); }
-
-unsigned int
-rb_enc_codepoint_len(const char *start, const char *end, int *length, rb_encoding *encoding)
-{
-  if (end <= start) rb_raise(rb_eArgError, "empty string");
-  int found = rb_enc_precise_mbclen(start, end, encoding);
-  if (!MBCLEN_CHARFOUND_P(found)) rb_raise(rb_eArgError, "invalid byte sequence in %s", encoding->name);
-  if (length) *length = MBCLEN_CHARFOUND_LEN(found);
-  return encoding->mbc_to_code(BYTES(start), BYTES(end), encoding);
-}
-
-int
-rb_enc_ascget(const char *start, const char *end, int *length, rb_encoding *encoding)
-{
-  if (end <= start || *start & 0x80) return -1;
-  if (length) *length = 1;
-  return (unsigned char)*start;
-}
-
-int
-rb_enc_codelen(int code, rb_encoding *encoding)
-{
-  int length = encoding->code_to_mbclen((OnigCodePoint)code, encoding);
-  if (length <= 0) rb_raise(rb_eArgError, "invalid codepoint 0x%x in %s", code, encoding->name);
-  return length;
-}
-
-VALUE
-rb_enc_uint_chr(unsigned int code, rb_encoding *encoding)
-{
-  char bytes[8];
-  int length = encoding->code_to_mbclen(code, encoding);
-  if (length <= 0) rb_raise(rb_eRangeError, "%u out of char range", code);
-  encoding->code_to_mbc(code, (OnigUChar *)bytes, encoding);
-  return rb_enc_str_new(bytes, length, encoding);
-}
-
-long
-rb_enc_strlen(const char *start, const char *end, rb_encoding *encoding)
-{
-  if (encoding->max_enc_len == encoding->min_enc_len) return (end - start + encoding->min_enc_len - 1) / encoding->min_enc_len;
-  long count = 0;
-  for (; start < end; count++) start += rb_enc_mbclen(start, end, encoding);
-  return count;
-}
-
-char *
-rb_enc_nth(const char *start, const char *end, long count, rb_encoding *encoding)
-{
-  while (start < end && count-- > 0) start += rb_enc_mbclen(start, end, encoding);
-  return (char *)(start < end ? start : end);
 }
 
 int
@@ -383,28 +307,3 @@ rb_enc_str_coderange(VALUE string)
   return ENC_CODERANGE_VALID;
 }
 
-OnigUChar *
-onigenc_get_left_adjust_char_head(OnigEncoding encoding, const OnigUChar *start, const OnigUChar *position, const OnigUChar *end)
-{
-  return encoding->left_adjust_char_head(start, position, end, encoding);
-}
-
-OnigUChar *
-onigenc_get_right_adjust_char_head(OnigEncoding encoding, const OnigUChar *start, const OnigUChar *position, const OnigUChar *end)
-{
-  OnigUChar *head = encoding->left_adjust_char_head(start, position, end, encoding);
-  return head < position ? head + rb_enc_mbclen((const char *)head, (const char *)end, encoding) : head;
-}
-
-OnigUChar *
-onigenc_get_prev_char_head(OnigEncoding encoding, const OnigUChar *start, const OnigUChar *position, const OnigUChar *end)
-{
-  return position <= start ? NULL : encoding->left_adjust_char_head(start, position - 1, end, encoding);
-}
-
-OnigUChar *
-onigenc_step_back(OnigEncoding encoding, const OnigUChar *start, const OnigUChar *position, const OnigUChar *end, int count)
-{
-  while (position && count-- > 0) position = onigenc_get_prev_char_head(encoding, start, position, end);
-  return (OnigUChar *)position;
-}

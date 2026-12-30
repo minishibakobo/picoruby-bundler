@@ -1,7 +1,6 @@
 module FrameBindings
   WRITTEN_IN_RUBY = {}
   private_constant :WRITTEN_IN_RUBY
-
   def self.current = without_core_methods(FrameNative.bindings)
 
   def self.without_core_methods(bindings)

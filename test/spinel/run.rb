@@ -28,11 +28,12 @@ end
 abort "test/spinel/run.rb: set SPINEL to a built spinel" unless ENV["SPINEL"]
 
 GROUPS.each do |name, group|
-  write(name, "gem \"bcrypt\", \"3.1.22\"#{group}")
+  write(name, "gem \"bcrypt\"#{group}")
   output, status = run(name, "bundle", "install")
   abort output unless status.zero?
 end
 
+INSTALLED = File.read(File.join(app("spinel"), "Gemfile.lock"))[/^    bcrypt \((\S+)\)$/, 1]
 FileUtils.rm_f(File.join(app("spinel"), ".bundle/picoruby/src/build/build_inputs.json"))
 output, status = run("spinel", "bundle", "picoruby", "exec", "app.rb")
 check("exec before the build asks for it", status == 1 && output.include?("bcrypt) (run bundle picoruby build)"), output)
@@ -47,7 +48,7 @@ outputs = {
 outputs.each { |name, (text, code)| check("the app prints on #{name} what it prints on CRuby", [text, code] == [expected, 0], "#{expected}----\n#{text}") }
 check("doctor names the gems of the group", run("spinel", "bundle", "picoruby", "doctor").first.include?("ok gems of the :spinel group: bcrypt"))
 
-write("spinel", "gem \"bcrypt\", \"3.1.21\"#{GROUPS["spinel"]}")
+write("spinel", "gem \"bcrypt\", \"< #{INSTALLED}\"#{GROUPS["spinel"]}")
 output, status = run("spinel", "bundle", "install")
 abort output unless status.zero?
 output, status = run("spinel", "bundle", "picoruby", "exec", "app.rb")

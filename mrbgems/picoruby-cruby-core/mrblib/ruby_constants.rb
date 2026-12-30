@@ -10,8 +10,3 @@ $VERBOSE = false if $VERBOSE.nil?
 module ErrorHighlight
   def self.spot(...) = nil
 end
-
-module CRubyVM
-  module AbstractSyntaxTree
-  end
-end

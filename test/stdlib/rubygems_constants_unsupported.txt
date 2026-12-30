@@ -1,2 +1,0 @@
-Gem::ConfigFile: the file calls Gem.operating_system_defaults and the other methods of rubygems/defaults, which would replace the Gem.default_dir and Gem.path that picoruby/lib/rubygems.rb takes from rubygems.literals, so PicoRuby does not load it
-Gem::SpecFetcher: rubygems/spec_fetcher.rb is for the remote fetcher; Bundler resolved the gems in CRuby, so nothing is fetched on PicoRuby

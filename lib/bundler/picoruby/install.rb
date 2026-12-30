@@ -7,21 +7,19 @@ module Bundler
       BUILD_FILES = %w[lib/bundler/picoruby/build_gem.rb lib/bundler/picoruby/extensions.rb mrbgems/picoruby-cruby-api/headers.rb].freeze
       DESCRIBE = "puts CRubyApi.describe(ARGV.shift), ARGV.select { CRubyApi.provides?(it) }"
 
-      def self.run(prefix, binary)
+      def self.run(prefix, binary, compiled = [])
         prefix = File.expand_path(prefix)
         unless replaceable?(prefix)
           return Picoruby.fail_with("picoruby: #{prefix} exists and is not a directory that bundle picoruby install made", 1)
         end
         FileUtils.mkdir_p(prefix)
         prefix = File.realpath(prefix)
-        config = config_of(prefix)
-        copy_ruby_files(config)
+        copy_ruby_files(prefix)
         home = File.join(prefix, "lib", "picoruby")
         FileUtils.rm_rf(home)
-        copy_home(home, config)
-        copy_extensions(config.first.fetch("rubyarchdir"), binary)
+        copy_home(home, prefix, compiled)
+        copy_extensions(moved("rubyarchdir", prefix), binary)
         copy_commands(prefix, home, binary)
-        puts prefix
         0
       end
 
@@ -29,21 +27,21 @@ module Bundler
         !File.exist?(prefix) || File.directory?(prefix) && (Dir.empty?(prefix) || File.file?(File.join(prefix, "lib", "picoruby", "boot.rb")))
       end
 
-      def self.config_of(prefix)
-        [RbConfig::CONFIG, RbConfig::MAKEFILE_CONFIG].map do |config|
-          moved = config.transform_values { it.is_a?(String) ? it.gsub(/#{Regexp.escape(RbConfig::TOPDIR)}(?=\/|\s|["']|\z)/) { prefix } : it }
-          moved.merge("prefix" => prefix, "bindir" => File.join(prefix, "bin"), "ruby_install_name" => "ruby", "RUBY_INSTALL_NAME" => "ruby", "EXEEXT" => "", "DLEXT" => Extensions::DLEXT)
-        end
-      end
+      def self.moved(key, prefix) = RbConfig::CONFIG.fetch(key).sub(/\A#{Regexp.escape(RbConfig::TOPDIR)}(?=\/)/) { prefix }
 
-      def self.copy_ruby_files(config)
-        from, to = RbConfig::CONFIG.fetch("rubylibdir"), config.first.fetch("rubylibdir")
+      def self.copy_ruby_files(prefix)
+        from, to = RbConfig::CONFIG.fetch("rubylibdir"), moved("rubylibdir", prefix)
         FileUtils.rm_rf(to)
         Dir.glob("**/*", File::FNM_DOTMATCH, base: from).each do |path|
           next if path.start_with?("#{RbConfig::CONFIG.fetch("arch")}/") || !File.file?(File.join(from, path))
           copy(File.join(from, path), File.join(to, path))
         end
-        gems = File.join(config.first.fetch("rubylibprefix"), "gems", config.first.fetch("ruby_version"))
+        copy(File.join(RbConfig::CONFIG.fetch("rubyarchdir"), "rbconfig.rb"), File.join(moved("rubyarchdir", prefix), "rbconfig.rb"))
+        Dir.glob("rubygems/**/*.rb", base: FILES).each { copy(File.join(FILES, it), File.join(to, it)) } unless on_picoruby?
+        copy_default_gems(File.join(moved("rubylibprefix", prefix), "gems", RbConfig::CONFIG.fetch("ruby_version")))
+      end
+
+      def self.copy_default_gems(gems)
         defaults = File.join(gems, "specifications", "default")
         FileUtils.rm_rf(defaults)
         Dir.glob(File.join(Gem.default_dir, "specifications", "default", "*.gemspec")).each do |specification|
@@ -56,26 +54,18 @@ module Bundler
         end
       end
 
-      def self.copy_home(home, config)
-        lib = File.join(home, "lib")
-        copy(File.join(FILES, "lib", "rbconfig.rb"), File.join(lib, "rbconfig.rb"))
-        [File.join(FILES, "prefix"), File.join(FILES, "lib")].each do |from|
-          Dir.glob("rubygems/defaults/**/*.rb", base: from).each { copy(File.join(from, it), File.join(lib, it)) }
-        end
-        copy(File.join(FILES, "prefix", "boot.rb"), File.join(home, "boot.rb"))
-        Picoruby.write_file(File.join(home, "ruby.rb"), "require #{File.join(home, "boot.rb").inspect}\n#{File.read(File.join(FILES, "bin", "ruby.rb"))}")
+      def self.copy_home(home, prefix, compiled)
+        copy(File.join(FILES, "boot.rb"), File.join(home, "boot.rb"))
+        Picoruby.write_file(File.join(home, "ruby.rb"), "require #{File.join(home, "boot.rb").inspect}\n#{File.read(File.join(FILES, "ruby.rb"))}")
         BUILD_FILES.each { copy(File.join(source_of_build, it), File.join(home, "build", it)) }
-        Picoruby.write_file(File.join(home, "build.literals"), Picoruby.literals("CRUBY" => on_picoruby? ? PicorubyBundler::CRUBY : RbConfig.ruby))
-        Picoruby.write_file(File.join(home, "rbconfig.literals"), Picoruby.literals(
-          "TOPDIR" => config.first.fetch("prefix"), "DESTDIR" => "", "CONFIG" => config.first, "MAKEFILE_CONFIG" => config.last
-        ))
+        values = { "CRUBY" => on_picoruby? ? PicorubyBundler::CRUBY : RbConfig.ruby, "VERSION" => RUBY_VERSION, "RBCONFIG" => File.join(moved("rubyarchdir", prefix), "rbconfig.rb"), "COMPILED" => compiled }
+        Picoruby.write_file(File.join(home, "build.literals"), "#{values.inspect}\n")
       end
 
       def self.on_picoruby? = RUBY_DESCRIPTION.start_with?("picoruby")
       def self.source_of_build = on_picoruby? && File.directory?(File.join(PicorubyBundler::HOME, "build")) ? File.join(PicorubyBundler::HOME, "build") : ROOT
 
       def self.copy_extensions(to, binary)
-        FileUtils.rm_rf(to)
         directories = on_picoruby? ? [RbConfig::CONFIG.fetch("rubyarchdir")] : build_default_extensions(binary)
         directories.each do |from|
           Dir.glob("**/*.#{Extensions::DLEXT}", base: from).each { copy(File.join(from, it), File.join(to, it), 0o755) }
@@ -83,11 +73,11 @@ module Bundler
       end
 
       def self.build_default_extensions(binary)
-        records = Extensions.records(Bundler.rubygems.default_stubs.map(&:to_spec))
+        records = Extensions.default_records
         output, status = Open3.capture2(File.expand_path(binary), "-e", DESCRIBE, Extensions::CACHE, *records.flat_map { it["features"] })
         status.success? or raise "picoruby: #{binary} does not run"
         digest, *provided = output.lines(chomp: true)
-        missing = records.reject { |record| (record["features"] - provided).empty? }
+        missing = records.select { |record| record["features"].empty? || (record["features"] - provided).any? }
         Bundler.with_unbundled_env { Extensions.build_all(digest, missing) }.compact
       end
 
@@ -95,7 +85,7 @@ module Bundler
         bin = File.join(prefix, "bin")
         picoruby = File.join(bin, "picoruby")
         copy(binary, picoruby, 0o755)
-        Picoruby.write_file(File.join(bin, "ruby"), Picoruby.ruby_command_source([File.join(home, "ruby.rb")], "picoruby=#{Shellwords.escape(picoruby)}"), 0o755)
+        Picoruby.write_file(File.join(bin, "ruby"), Picoruby.ruby_command_source(picoruby, File.join(home, "ruby.rb")), 0o755)
         COMMANDS_OF_RUBY.each do |name|
           Picoruby.write_file(File.join(bin, name), command_source(name), 0o755)
         end

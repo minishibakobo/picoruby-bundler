@@ -46,13 +46,6 @@ VALUE
 }
 
 VALUE
-(rb_debug_inspector_frame_self_get)(const rb_debug_inspector_t *inspector, rb_len_t index)
-{
-  VALUE binding = rb_debug_inspector_frame_binding_get(inspector, index);
-  return NIL_P(binding) ? Qnil : rb_funcall(binding, rb_intern("receiver"), 0);
-}
-
-VALUE
 (rb_tracepoint_new)(VALUE thread, rb_event_flag_t events, void (*function)(VALUE, void *), void *data)
 {
   if (events != RUBY_EVENT_RAISE) rb_raise(rb_eNotImpError, "PicoRuby has trace points for RUBY_EVENT_RAISE only");
@@ -88,16 +81,6 @@ VALUE
   return Qundef;
 }
 
-VALUE
-(rb_tracepoint_disable)(VALUE object)
-{
-  helper("off_raise", 1, &object);
-  trace_point(object)->enabled = false;
-  return Qundef;
-}
-
-VALUE (rb_tracepoint_enabled_p)(VALUE object) { return trace_point(object)->enabled ? Qtrue : Qfalse; }
-
 rb_trace_arg_t *
 (rb_tracearg_from_tracepoint)(VALUE object)
 {
@@ -105,6 +88,4 @@ rb_trace_arg_t *
   return current;
 }
 
-rb_event_flag_t (rb_tracearg_event_flag)(rb_trace_arg_t *argument) { return RUBY_EVENT_RAISE; }
-VALUE (rb_tracearg_event)(rb_trace_arg_t *argument) { return ID2SYM(rb_intern("raise")); }
 VALUE (rb_tracearg_raised_exception)(rb_trace_arg_t *argument) { return argument->exception; }

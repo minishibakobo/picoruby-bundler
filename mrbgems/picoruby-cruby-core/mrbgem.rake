@@ -1,3 +1,5 @@
+require_relative 'cruby_tables'
+
 MRuby::Gem::Specification.new('picoruby-cruby-core') do |spec|
   spec.license = 'MIT'
   spec.author  = 'bash0C7'
@@ -8,12 +10,11 @@ MRuby::Gem::Specification.new('picoruby-cruby-core') do |spec|
   end
   %w[picoruby-encoding-ext picoruby-env picoruby-require picoruby-random].each { |name| spec.add_dependency name }
 
-  spec.add_dependency 'picoruby-time-native', gemdir: File.expand_path('../picoruby-time-native', __dir__)
-
-  spec.rbfiles = %w[
-    features implicit_conversion ruby_constants module conversion encoding_names encoding exceptions
-    errno raise backtrace exit object_space set_core marshal coverage
-    enumerable range hash enumerator gc messages numeric random unicode_normalize
-    env grapheme_break regexp copy method_owner
-  ].map { |name| "#{dir}/mrblib/#{name}.rb" }
+  tables, source = "#{build_dir}/cruby_tables.rb", CRubyTables.source
+  unless File.file?(tables) && File.read(tables) == source
+    FileUtils.mkdir_p(build_dir)
+    File.write(tables, source)
+  end
+  before, after = [%w[features implicit_conversion ruby_constants conversion], %w[encoding encode raise exit marshal enumerable range enumerator numeric random env regexp]].map { |files| files.map { |name| "#{dir}/mrblib/#{name}.rb" } }
+  spec.rbfiles = [*before, tables, *after]
 end

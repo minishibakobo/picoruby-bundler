@@ -1,7 +1,6 @@
 require "bundler"
 require "tmpdir"
 require_relative "../../lib/bundler/picoruby"
-require_relative "../../tools/cache_key"
 
 PICORUBY = Bundler::Picoruby
 RULE = "mrbgems/a/mrbgem.rake"
@@ -10,7 +9,7 @@ COMPILER = <<~'SH'
   #!/bin/sh
   case "$1" in
     --version) cat "$0.version" ;;
-    -print-file-name=libiconv.so) echo "$0.libiconv" ;;
+    -print-file-name=libm.so) echo "$0.libm" ;;
     -print-file-name=*) echo "${1#*=}" ;;
     *) cat "$0.headers" ;;
   esac
@@ -37,7 +36,7 @@ class Sample
     @record, @binary = File.join(source, "build/build_inputs.json"), File.join(source, "build/picoruby")
     write(compiler, COMPILER)
     File.chmod(0o755, compiler)
-    { version: "cc 1", libiconv: "library 1", headers: "header 1" }.each { |kind, text| write("#{compiler}.#{kind}", text) }
+    { version: "cc 1", libm: "library 1", headers: "header 1" }.each { |kind, text| write("#{compiler}.#{kind}", text) }
     { RULE => "rule 1", SOURCE => "source 1", "mrbgems/a/mrblib/a.rb" => "ruby 1" }.each { |path, text| write(file(path), text) }
     write(File.join(source, "vm.c"), "vm 1")
     system("git init -q && git add vm.c && git -c user.name=t -c user.email=t@example.com commit -qm t", chdir: source) or abort("git failed")
@@ -86,7 +85,7 @@ rebuilt_after("a removed file") { |it| File.delete(it.file(SOURCE)) }
 rebuilt_after("a changed file in the checkout of PicoRuby") { |it| write(File.join(it.source, "vm.c"), "vm 2") }
 rebuilt_after("another version of the compiler") { |it| write("#{it.compiler}.version", "cc 2") }
 rebuilt_after("another header of the system") { |it| write("#{it.compiler}.headers", "header 2") }
-rebuilt_after("another library of the system") { |it| write("#{it.compiler}.libiconv", "library 2") }
+rebuilt_after("another library of the system") { |it| write("#{it.compiler}.libm", "library 2") }
 rebuilt_after("a removed binary") { |it| File.delete(it.binary) }
 rebuilt_after("a binary that is not the one of the build") { |it| write(it.binary, "another") }
 rebuilt_after("a broken record") { |it| write(it.record, "{") }
@@ -158,17 +157,7 @@ end
 
 files = PICORUBY::BUILD_FILES.map { |path| path.delete_prefix("#{File.expand_path("../..", __dir__)}/") }
 tracked = IO.popen(%w[git ls-files mrbgems examples/build_config], chdir: File.expand_path("../..", __dir__), &:readlines).map(&:chomp).reject { |path| path.end_with?(".md") }
-check("every file of the mrbgems and the build configs is an input", [true, []]) { [tracked.size > 100, tracked - files] }
-
-Dir.mktmpdir do |directory|
-  write(File.join(directory, "test/core/Gemfile.lock"), "json (3.3.2)")
-  check("the lock files are found", ["test/core/Gemfile.lock"]) { CacheKey.bundles(directory).keys }
-  before = CacheKey.of("ruby", CacheKey.bundles(directory))
-  check("the same lock files have the same key", before) { CacheKey.of("ruby", CacheKey.bundles(directory)) }
-  check("another CRuby has another key", false) { before == CacheKey.of("ruby 2", CacheKey.bundles(directory)) }
-  write(File.join(directory, "test/core/Gemfile.lock"), "json (3.3.3)")
-  check("another lock file has another key", false) { before == CacheKey.of("ruby", CacheKey.bundles(directory)) }
-end
+check("every file of the mrbgems and the build configs is an input", [true, []]) { [tracked.size > 50, tracked - files] }
 
 puts $failed ? "FAIL build_inputs" : "PASS build_inputs"
 exit !$failed

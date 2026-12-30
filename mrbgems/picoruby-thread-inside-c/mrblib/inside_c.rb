@@ -11,15 +11,6 @@ class Thread
       end
       queue.empty? ? nil : queue.pop(true)
     end
-
-    alias __kernel_sleep_outside_c __kernel_sleep
-
-    def __kernel_sleep(args)
-      return __kernel_sleep_outside_c(args) unless args.size < 2 && __on_task? && __inside_c?
-      start = Task.tick
-      __sleep(args[0])
-      __seconds_since(start)
-    end
   end
 
   alias __join_outside_c join

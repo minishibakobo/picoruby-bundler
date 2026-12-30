@@ -9,7 +9,6 @@
 #include <mruby/proc.h>
 #include <mruby/string.h>
 #include <mruby/variable.h>
-#include "backtrace_labels.h"
 
 static const char *quoted_label(mrb_state *mrb, mrb_sym label);
 
@@ -39,7 +38,6 @@ typedef struct {
 typedef struct {
   struct mrb_backtrace_location *locations;
   size_t length;
-  mrb_value core_paths;
 } trace_t;
 
 static const char*
@@ -188,19 +186,13 @@ frame_label(mrb_state *mrb, const mrb_callinfo *ci)
 }
 
 static mrb_bool
-core_frame_p(mrb_state *mrb, const trace_t *trace, const mrb_callinfo *ci)
+core_frame_p(mrb_state *mrb, const mrb_callinfo *ci)
 {
   if (!ci->proc || MRB_PROC_CFUNC_P(ci->proc) || !ci->pc) return TRUE;
   const mrb_irep *irep = ci->proc->body.irep;
   if (!irep || !irep->debug_info || (irep->flags & MRB_ISEQ_NO_FREE)) return TRUE;
   const char *file = proc_file(mrb, ci->proc);
-  if (!file) return TRUE;
-  if (!mrb_array_p(trace->core_paths)) return FALSE;
-  for (mrb_int i = 0; i < RARRAY_LEN(trace->core_paths); i++) {
-    mrb_value path = RARRAY_PTR(trace->core_paths)[i];
-    if (mrb_string_p(path) && strncmp(file, RSTRING_PTR(path), RSTRING_LEN(path)) == 0) return TRUE;
-  }
-  return FALSE;
+  return !file;
 }
 
 static mrb_bool
@@ -259,7 +251,6 @@ core_owner(mrb_state *mrb, const mrb_callinfo *core)
   return owner;
 }
 
-
 static void
 trace_add(mrb_state *mrb, trace_t *trace, const mrb_callinfo *ci, mrb_sym label)
 {
@@ -299,7 +290,6 @@ trace_add_eval(mrb_state *mrb, trace_t *trace, const mrb_callinfo *ci)
   }
 }
 
-
 static mrb_bool
 enumerable_p(mrb_state *mrb, const mrb_callinfo *ci)
 {
@@ -311,13 +301,13 @@ enumerable_p(mrb_state *mrb, const mrb_callinfo *ci)
 static size_t
 pack_labels(mrb_state *mrb, ptrdiff_t top, struct mrb_backtrace_location *locations, mrb_bool zero_division)
 {
-  trace_t trace = { locations, 0, mrb_obj_iv_get(mrb, (struct RObject*)mrb->object_class, mrb_intern_lit(mrb, CORE_PATHS)) };
+  trace_t trace = { locations, 0 };
   const mrb_callinfo *outermost = NULL, *inner = NULL, *each = NULL, *above = NULL;
   int arena = mrb_gc_arena_save(mrb);
 
   for (ptrdiff_t i = top; i >= 0; i--) {
     const mrb_callinfo *ci = &mrb->c->cibase[i];
-    if (core_frame_p(mrb, &trace, ci)) {
+    if (core_frame_p(mrb, ci)) {
       if (!core_method_p(ci)) continue;
       if (ci->mid == mrb_intern_lit(mrb, "each") && !each) each = ci;
       inner = outermost;

@@ -58,60 +58,29 @@ module Bundler
         end
       end
 
-      def self.records(specs)
-        specs.map { [it, features(it)] }.reject { |spec, features| spec.extensions.empty? && features.empty? }.map do |spec, features|
-          directory = !spec.extensions.empty? && !spec.default_gem? && !(spec.source.is_a?(Source::Rubygems) || spec.source.nil?)
-          {
-            "full_name" => directory ? "#{spec.full_name}-#{contents(spec)}" : spec.full_name, "name" => spec.name, "version" => spec.version.to_s, "gem_dir" => spec.full_gem_path,
-            "libraries" => spec.full_require_paths + (spec.default_gem? ? [RbConfig::CONFIG.fetch("rubyarchdir")] : []), "extension_dir" => spec.extension_dir, "features" => features,
-            "package" => (spec.cache_file if spec.platform == Gem::Platform::RUBY && File.file?(spec.cache_file)), "extensions" => spec.extensions, "source" => source_of(spec),
-            "from_directory" => directory, "arguments" => Bundler.settings["build.#{spec.name}"].to_s
-          }
+      def self.default_records
+        Bundler.rubygems.default_stubs.map(&:to_spec).map { [it, features(it)] }.reject { |spec, features| spec.extensions.empty? && features.empty? }.map do |spec, features|
+          { "full_name" => spec.full_name, "name" => spec.name, "version" => spec.version.to_s, "features" => features, "arguments" => "" }
         end
       end
 
-      def self.source_of(spec) = (spec.source.remotes.last if spec.respond_to?(:source) && spec.source.is_a?(Source::Rubygems)).then { (it || Gem.sources.sources.first.uri).to_s }
-
-      def self.contents(spec)
-        files = spec.extensions.map { File.dirname(it) }.uniq.flat_map { |directory| Dir.glob("#{directory}/**/*.{c,cc,cpp,h,rb,y,rl,S}", base: spec.full_gem_path) }.sort
-        ::Digest::SHA256.hexdigest(files.map { "#{it}\n#{File.binread(File.join(spec.full_gem_path, it))}" }.join)[0, 12]
-      end
       def self.features(spec)
         suffix = ".#{RbConfig::CONFIG.fetch("DLEXT")}"
-        built = spec.full_require_paths.flat_map { |directory| Dir.glob("**/*#{suffix}", base: directory) }
-        listed = spec.files.select { it.end_with?(suffix) }.flat_map { |file| spec.raw_require_paths.filter_map { |path| file.delete_prefix("#{path}/") if file.start_with?("#{path}/") } }
-        (built + listed).reject { it.include?(".dSYM/") }.map { it.delete_suffix(suffix).sub(%r{(?<=/)\d+\.\d+/(?=[^/]+\z)}, "") }.uniq.sort
+        spec.files.select { it.end_with?(suffix) }.flat_map { |file| spec.raw_require_paths.filter_map { |path| file.delete_prefix("#{path}/").delete_suffix(suffix) if file.start_with?("#{path}/") } }.uniq.sort
       end
 
       FUNCTION = /\A_?((?:rb|ruby|onig|onigenc)_\w+)(?:@.*)?\z/
-      DESCRIBE = "puts CRubyApi.digest, CRubyApi.exports.size, CRubyApi.exports, ARGV.select { CRubyApi.provides?(it) }"
 
-      def self.report(binary, records)
-        output, error, status = Open3.capture3(binary, "-e", DESCRIBE, *records.flat_map { it["features"] }.uniq)
+      def self.report(binary, specs, directory)
+        output, error, status = Open3.capture3(binary, "-e", "puts CRubyApi.exports")
         return [[false, "C extensions: #{binary} does not tell which functions it has: #{error.lines.first.to_s.chomp}"]] unless status.success?
-        digest, size, *lines = output.lines(chomp: true)
-        functions, provided = lines.take(size.to_i), lines.drop(size.to_i)
-        records.map { |record| check(record, digest, functions, provided) }
-      end
-
-      def self.check(record, digest, functions, provided)
-        name = "the C extension of #{record.fetch("name")}-#{record.fetch("version")}"
-        return [true, "#{name} is not used: PicoRuby has its features"] if record["features"].any? && (record["features"] - provided).empty?
-        files = built_files(record, digest)
-        return [nil, "#{name} is not checked: it is not built yet"] if files.empty?
-        lacking = called_functions(files) - functions
-        return [true, "#{name} calls only functions that PicoRuby has"] if lacking.empty?
-        [nil, "#{name} may call functions that PicoRuby lacks: #{lacking.join(" ")}"]
-      end
-
-      def self.built_files(record, digest)
-        built = Dir.glob(File.join(CACHE, digest, record.fetch("full_name"), "**", "*.#{DLEXT}"))
-        return built unless built.empty?
-        suffix, version = RbConfig::CONFIG.values_at("DLEXT", "MAJOR").then { |extension, major| [".#{extension}", "#{major}.#{RbConfig::CONFIG["MINOR"]}"] }
-        record["libraries"].product(record["features"]).flat_map do |library, feature|
-          directory, base = File.split(File.join(library, "#{feature}#{suffix}"))
-          [File.join(directory, base), File.join(directory, version, base)]
-        end.select { File.file?(it) }.uniq
+        functions = output.lines(chomp: true)
+        specs.map { |spec| "#{spec.name}-#{spec.version}" }.uniq.filter_map do |name|
+          files = Dir.glob(File.join(directory, "*", "*", name, "**", "*.#{DLEXT}"))
+          next if files.empty?
+          lacking = called_functions(files) - functions
+          lacking.empty? ? [true, "the C extension of #{name} calls only functions that PicoRuby has"] : [nil, "the C extension of #{name} may call functions that PicoRuby lacks: #{lacking.join(" ")}"]
+        end
       end
 
       def self.called_functions(files)
@@ -157,19 +126,13 @@ module Bundler
 
       def self.source(record, work)
         directory = File.join(work, record.fetch("full_name"))
-        package = record.fetch("package") || (fetch(record, work) unless record.fetch("from_directory"))
-        if package
-          package = Gem::Package.new(package)
-          package.extract_files(directory)
-          return [directory, package.spec.extensions]
+        if record["gem_dir"]
+          FileUtils.cp_r(record.fetch("gem_dir"), directory)
+          return [directory, record.fetch("extensions")]
         end
-        FileUtils.cp_r(record.fetch("gem_dir"), directory)
-        [directory, record.fetch("extensions")]
-      end
-
-      def self.fetch(record, work)
-        spec = Gem::Specification.new(record.fetch("name"), record.fetch("version"))
-        Gem::RemoteFetcher.fetcher.download(spec, record.fetch("source"), work)
+        package = Gem::Package.new(Gem::RemoteFetcher.fetcher.download(Gem::Specification.new(record.fetch("name"), record.fetch("version")), Gem.sources.first.uri.to_s, work))
+        package.extract_files(directory)
+        [directory, package.spec.extensions]
       end
 
       def self.create(directory)

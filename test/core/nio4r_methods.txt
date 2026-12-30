@@ -1,9 +1,0 @@
-NIO::Selector
-NIO::Selector#register
-NIO::Selector#select
-NIO::Selector#deregister
-NIO::Selector#wakeup
-NIO::Selector#close
-NIO::Monitor#interests=
-NIO::ByteBuffer
-NIO::ByteBuffer#put

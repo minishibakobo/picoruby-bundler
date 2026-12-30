@@ -2,17 +2,6 @@ module CRubyCoreProcess
   SHELL_CHARACTERS = "*?{}[]<>()~&|\\$;'`\"\n#=%"
   SHELL_WORDS = %w[. : break continue eval exec exit export readonly return set shift times trap unset ! case do done elif else esac fi for if in then until while]
 
-  def self.executable?(program)
-    if program.include?("/")
-      File.file?(program) && File.executable?(program)
-    else
-      (ENV["PATH"] || "").split(":").any? do |directory|
-        candidate = File.join(directory, program)
-        File.file?(candidate) && File.executable?(candidate)
-      end
-    end
-  end
-
   def self.failure_for(program, directory)
     return Errno::ENOENT if program.empty?
     if program.include?("/")
@@ -57,8 +46,6 @@ module CRubyCoreProcess
   def self.pgroup(value)
     return nil if value.nil? || value == false
     return 0 if value == true
-    value = CRubyCoreConvert.int(value)
-    raise ArgumentError, "negative process group ID : #{value}" if value < 0
     value
   end
 
@@ -70,26 +57,6 @@ module CRubyCoreProcess
     else
       raise ArgumentError, "unsupported spawn redirect: #{key.inspect}" unless key.respond_to?(:fileno) && (0..2).include?(key.fileno)
       key.fileno
-    end
-  end
-
-  def self.source(stream, value, opened)
-    case value
-    when Integer then value
-    when :in, :out, :err then stream_index(value)
-    when String
-      file = File.open(value, stream == 0 ? "r" : "w")
-      opened << file
-      file.fileno
-    when Array
-      raise ArgumentError, "unsupported spawn redirect: #{value.inspect}" unless String === value[0]
-      file = File.open(*value)
-      opened << file
-      file.fileno
-    else
-      raise ArgumentError, "unsupported spawn redirect: #{value.inspect}" unless value.respond_to?(:fileno)
-      CRubyCoreCoio.set_nonblock(value, false) if IO === value
-      value.fileno
     end
   end
 
@@ -110,25 +77,6 @@ module CRubyCoreProcess
     end
     children.each { |stream, target| fds[stream] = fds[target] }
     fds
-  end
-
-  def self.popen_directory(options)
-    directory = options.delete(:chdir)
-    raise Errno::ENOENT, directory.to_s if directory && !File.directory?(directory)
-    directory
-  end
-
-  def self.popen_redirects(options, opened)
-    return "" unless options.key?(:err)
-    value = options.delete(:err)
-    return "exec 2>&1; " if value == [:child, :out]
-    options[:err] = source(2, value, opened)
-    ""
-  end
-
-  def self.outcome(status)
-    return "exit #{status.exitstatus}" unless status.signaled?
-    "SIG#{Signal.signame(status.termsig)} (signal #{status.termsig})#{" (core dumped)" if status.coredump?}"
   end
 
   def self.spawn(*args)
@@ -163,11 +111,40 @@ module CRubyCoreProcess
       opened.each(&:close)
     end
   end
+
+  def self.executable?(program)
+    if program.include?("/")
+      File.file?(program) && File.executable?(program)
+    else
+      (ENV["PATH"] || "").split(":").any? do |directory|
+        candidate = File.join(directory, program)
+        File.file?(candidate) && File.executable?(candidate)
+      end
+    end
+  end
+
+  def self.source(stream, value, opened)
+    case value
+    when Integer then value
+    when :in, :out, :err then stream_index(value)
+    when String
+      file = File.open(value, stream == 0 ? "r" : "w")
+      opened << file
+      file.fileno
+    when Array
+      raise ArgumentError, "unsupported spawn redirect: #{value.inspect}" unless String === value[0]
+      file = File.open(*value)
+      opened << file
+      file.fileno
+    else
+      raise ArgumentError, "unsupported spawn redirect: #{value.inspect}" unless value.respond_to?(:fileno)
+      value.fileno
+    end
+  end
 end
 
 module Kernel
   private
-
   def system(*args)
     options = args.last.is_a?(Hash) ? args.pop.dup : {}
     raising = options.delete(:exception)
@@ -179,67 +156,13 @@ module Kernel
     end
     _, status = Process.waitpid2(pid)
     success = status.success? || false
-    raise RuntimeError, "Command failed with #{CRubyCoreProcess.outcome(status)}: #{args.find { !it.is_a?(Hash) }}" if raising && !success
+    raise RuntimeError, "Command failed with exit #{status.exitstatus.inspect}: #{args.find { !it.is_a?(Hash) }}" if raising && !success
     success
   end
 
-  def __system_quote(text) = "'" + text.to_s.gsub("'", "'\\\\''") + "'"
-end
-
-class IO
-  class << self
-    alias __popen_command_string popen
-    alias __popen_without_tick _popen
-
-    def _popen(*args, **opts)
-      io = __popen_without_tick(*args, **opts)
-      PosixNative.resume_tick if io.nil?
-      io
-    end
-
-    def popen(*args, **opts, &block)
-      env = args.first.is_a?(Hash) ? args.shift : {}
-      command = args.shift
-      if command.is_a?(Array)
-        raise ArgumentError, "wrong number of arguments (given 0, expected 1+)" if command.empty?
-        command = command.dup
-        env = env.merge(command.shift) if command.first.is_a?(Hash)
-        opts = command.pop.merge(opts) if command.last.is_a?(Hash)
-        directory = CRubyCoreProcess.popen_directory(opts)
-        CRubyCoreProcess.check(command.first, directory) if String === command.first
-        command = command.map { __system_quote(it) }.join(" ")
-      elsif command != "-"
-        directory = CRubyCoreProcess.popen_directory(opts)
-        CRubyCoreProcess.check_string(command, directory) if String === command
-      end
-      args[0] = CRubyCoreOpenFlags.to_mruby(args[0]) unless args.empty?
-      opened = []
-      begin
-        prefix = ""
-        unless command == "-"
-          prefix = CRubyCoreProcess.popen_redirects(opts, opened) + CRubyCoreProcess.env_prefix(env)
-          prefix += "cd #{__system_quote(directory)} || exit 1; " if directory
-        end
-        unless block
-          io = __popen_command_string(prefix + command, *args, **opts)
-          CRubyCoreCoio.set_nonblock(io, true) if io
-          return io
-        end
-        __popen_command_string(prefix + command, *args, **opts) do |io|
-          CRubyCoreCoio.set_nonblock(io, true) if io
-          block.call(io)
-        end
-      ensure
-        opened.each(&:close)
-      end
-    end
-  end
-end
-
-module Kernel
-  module_function
-
   def spawn(*args) = Process.spawn(*args)
+
+  def __system_quote(text) = "'" + text.to_s.gsub("'", "'\\\\''") + "'"
 end
 
 module Process
@@ -256,30 +179,11 @@ module Process
       end
       env.each { |name, value| value.nil? ? ENV.delete(name) : ENV[name] = value }
       PosixNative.stop_tick
-      begin
-        __exec_without_env(*args)
-      rescue Exception
-        PosixNative.resume_tick
-        raise
-      end
+      __exec_without_env(*args)
     end
 
-    alias __fork_without_tick __fork
-
-    def _fork
-      pid = __fork_without_tick
-      PosixNative.resume_tick if pid == 0
-      pid
-    end
-
-    def __fork = _fork
+    alias _fork __fork
 
     def spawn(*args) = CRubyCoreProcess.spawn(*args)
-
-    def setpgid(pid, pgid) = PosixNative.setpgid(pid, pgid)
-
-    def getpgid(pid) = PosixNative.getpgid(pid)
-
-    def getpgrp = PosixNative.getpgrp
   end
 end

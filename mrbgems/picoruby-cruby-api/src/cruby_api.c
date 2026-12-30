@@ -759,12 +759,6 @@ VALUE
 }
 
 VALUE
-(rb_define_module)(const char *name)
-{
-  return (VALUE)mrb_vm_define_module(state, mrb_obj_value(state->object_class), mrb_intern_cstr(state, name));
-}
-
-VALUE
 (rb_define_module_under)(VALUE outer, const char *name)
 {
   return (VALUE)mrb_vm_define_module(state, from_value(outer), mrb_intern_cstr(state, name));
@@ -867,12 +861,6 @@ define_method(struct RClass *klass, mrb_sym name, VALUE (*function)(ANYARGS), in
 }
 
 void
-(rb_define_method)(VALUE klass, const char *name, VALUE (*function)(ANYARGS), int argc)
-{
-  define_method(class_ptr(klass), intern(name), function, argc, NULL);
-}
-
-void
 (rb_define_method_id)(VALUE klass, ID name, VALUE (*function)(ANYARGS), int argc)
 {
   define_method(class_ptr(klass), sym_of(name), function, argc, NULL);
@@ -909,12 +897,6 @@ void
   rb_define_module_function(rb_mKernel, name, function, argc);
 }
 
-VALUE
-(rb_define_class)(const char *name, VALUE super)
-{
-  return (VALUE)mrb_vm_define_class(state, mrb_obj_value(state->object_class), from_value(super), mrb_intern_cstr(state, name));
-}
-
 static void
 instances_hold_data(mrb_value klass)
 {
@@ -934,7 +916,6 @@ void
 (rb_define_alloc_func)(VALUE klass, VALUE (*function)(VALUE))
 {
   define_method(mrb_singleton_class_ptr(state, from_value(klass)), intern("allocate"), (VALUE (*)(ANYARGS))allocate_instance, 0, NULL);
-  rb_funcall(klass, rb_intern("extend"), 1, class_named("CRubyApiAllocation"));
   mrb_iv_set(state, from_value(klass), intern("__alloc_function__"), mrb_cptr_value(state, (void *)function));
   instances_hold_data(from_value(klass));
 }
@@ -967,12 +948,6 @@ int
 (rb_const_defined)(VALUE module, ID name)
 {
   return mrb_const_defined(state, from_value(module), sym_of(name));
-}
-
-VALUE
-(rb_const_remove)(VALUE module, ID name)
-{
-  return rb_funcall(module, rb_intern("remove_const"), 1, ID2SYM(name));
 }
 
 VALUE
@@ -1016,18 +991,6 @@ VALUE
   return wrap(klass, typed);
 }
 
-void
-(rb_unexpected_object_type)(VALUE object, const char *expected)
-{
-  mrb_raisef(state, ERROR_CLASS("TypeError"), "wrong argument type %s (expected %s)", conversion_name(from_value(object)), expected);
-}
-
-void
-(rb_unexpected_typeddata)(const rb_data_type_t *actual, const rb_data_type_t *expected)
-{
-  mrb_raisef(state, ERROR_CLASS("TypeError"), "wrong argument type %s (expected %s)", actual->wrap_struct_name, expected->wrap_struct_name);
-}
-
 void *
 (rb_check_typeddata)(VALUE object, const rb_data_type_t *type)
 {
@@ -1042,13 +1005,6 @@ int
 (rb_typeddata_inherited_p)(const rb_data_type_t *child, const rb_data_type_t *parent)
 {
   return rbimpl_typeddata_inherited_p_inline(child, parent);
-}
-
-int
-(rb_typeddata_is_kind_of)(VALUE object, const rb_data_type_t *type)
-{
-  typed_data_t *typed = RB_SPECIAL_CONST_P(object) ? NULL : typed_data(from_value(object));
-  return typed && rb_typeddata_inherited_p(type_of(typed), type);
 }
 
 #define VIEWS 16
@@ -1125,34 +1081,6 @@ picoruby_rarray(VALUE object)
   view->basic.flags = flags_of(object, T_ARRAY);
   view->as.heap.len = array_length(object);
   return view;
-}
-
-struct CRubyObject *
-picoruby_robject(VALUE object)
-{
-  static struct CRubyObject views[VIEWS];
-  static size_t index;
-  struct CRubyObject *view = NEXT_VIEW(views);
-  memcpy(&view->basic, picoruby_rbasic(object), sizeof(view->basic));
-  return view;
-}
-
-struct RRegexp *
-picoruby_rregexp(VALUE object)
-{
-  static struct RRegexp views[VIEWS];
-  static size_t index;
-  struct RRegexp *view = NEXT_VIEW(views);
-  memcpy(&view->basic, picoruby_rbasic(object), sizeof(view->basic));
-  *(VALUE *)&view->src = call_values(object, "source", 0, NULL);
-  return view;
-}
-
-struct RMatch *
-picoruby_rmatch(VALUE object)
-{
-  (void)object;
-  rb_raise(rb_eNotImpError, "PicoRuby has no registers of a MatchData for C code");
 }
 
 struct RFile *
@@ -1511,14 +1439,6 @@ VALUE
   mrb_exc_raise(state, result);
 }
 
-void
-(rb_iter_break)(void)
-{
-  mrb_value stop = mrb_exc_new_lit(state, state->eException_class, "break");
-  mrb_iv_set(state, stop, intern("__iter_break__"), mrb_true_value());
-  mrb_exc_raise(state, stop);
-}
-
 VALUE
 (rb_catch)(const char *tag, rb_block_call_func_t function, VALUE data)
 {
@@ -1700,23 +1620,6 @@ VALUE
 (rb_ary_delete_at)(VALUE array, long index)
 {
   return rb_funcall(array, rb_intern("delete_at"), 1, integer(index));
-}
-
-VALUE
-(rb_range_beg_len)(VALUE range, long *begin, long *length, long size, int raise)
-{
-  mrb_value object = from_value(range);
-  mrb_int first, count;
-  if (!mrb_range_p(object)) return Qfalse;
-  enum mrb_range_beg_len found = mrb_range_beg_len(state, object, &first, &count, size, TRUE);
-  if (found == MRB_RANGE_TYPE_MISMATCH) return Qfalse;
-  if (found == MRB_RANGE_OUT) {
-    if (raise) mrb_raisef(state, ERROR_CLASS("RangeError"), "%v out of range", object);
-    return Qnil;
-  }
-  *begin = (long)first;
-  *length = (long)count;
-  return Qtrue;
 }
 
 VALUE
@@ -1979,6 +1882,16 @@ VALUE
   return to_value(text);
 }
 
+VALUE
+(rb_str_catf)(VALUE string, const char *format, ...)
+{
+  va_list list;
+  va_start(list, format);
+  mrb_value text = format_text(format, list);
+  va_end(list);
+  return rb_str_append(string, to_value(text));
+}
+
 void
 (rb_raise)(VALUE klass, const char *format, ...)
 {
@@ -1987,22 +1900,6 @@ void
   mrb_value text = format_text(format, list);
   va_end(list);
   mrb_exc_raise(state, mrb_exc_new_str(state, class_ptr(klass), text));
-}
-
-void
-(rb_error_arity)(int argc, int min, int max)
-{
-  mrb_argnum_error(state, argc, min, max);
-}
-
-void
-(rb_bug)(const char *format, ...)
-{
-  va_list list;
-  va_start(list, format);
-  vfprintf(stderr, format, list);
-  va_end(list);
-  abort();
 }
 
 static mrb_value
@@ -2044,12 +1941,6 @@ VALUE
 }
 
 void
-(rb_memerror)(void)
-{
-  mrb_raise(state, ERROR_CLASS("NoMemoryError"), "failed to allocate memory");
-}
-
-void
 (rb_exc_raise)(VALUE exception)
 {
   mrb_exc_raise(state, from_value(exception));
@@ -2074,12 +1965,6 @@ keep(mrb_value *slot, mrb_value value)
   if (!mrb_immediate_p(value)) mrb_gc_register(state, value);
   *slot = value;
   if (!mrb_immediate_p(previous)) mrb_gc_unregister(state, previous);
-}
-
-VALUE
-(rb_errinfo)(void)
-{
-  return mrb_exception_p(errinfo) ? to_value(errinfo) : Qnil;
 }
 
 void
@@ -2178,12 +2063,6 @@ VALUE
   return rb_obj_dup(array);
 }
 
-VALUE
-(rb_str_to_str)(VALUE object)
-{
-  return to_value(mrb_ensure_string_type(state, from_value(object)));
-}
-
 void
 (rb_define_attr)(VALUE klass, const char *name, int read, int write)
 {
@@ -2208,31 +2087,6 @@ VALUE
 (rb_thread_local_aset)(VALUE thread, ID name, VALUE value)
 {
   return rb_funcall(thread, rb_intern("[]="), 2, ID2SYM(name), value);
-}
-
-static void
-warn(VALUE category, const char *format, va_list list)
-{
-  rb_funcall(class_named("CRubyApi"), rb_intern("warning"), 2, rb_vsprintf(format, list), category);
-}
-
-void
-(rb_warning)(const char *format, ...)
-{
-  va_list list;
-  va_start(list, format);
-  warn(Qnil, format, list);
-  va_end(list);
-}
-
-void
-(rb_category_warning)(rb_warning_category_t category, const char *format, ...)
-{
-  va_list list;
-  VALUE name = category == RB_WARN_CATEGORY_NONE ? Qnil : ID2SYM(rb_intern(category == RB_WARN_CATEGORY_DEPRECATED ? "deprecated" : "experimental"));
-  va_start(list, format);
-  warn(name, format, list);
-  va_end(list);
 }
 
 static VALUE
@@ -2308,42 +2162,6 @@ VALUE
 }
 
 VALUE
-(rb_rational_num)(VALUE rational)
-{
-  return call_values(rational, "numerator", 0, NULL);
-}
-
-VALUE
-(rb_rational_den)(VALUE rational)
-{
-  return call_values(rational, "denominator", 0, NULL);
-}
-
-VALUE
-(rb_int_positive_pow)(long base, unsigned long exponent)
-{
-  VALUE power = ULONG2NUM(exponent);
-  return call_values(LONG2NUM(base), "**", 1, &power);
-}
-
-unsigned long
-(ruby_scan_digits)(const char *text, ssize_t length, int base, size_t *read, int *overflow)
-{
-  unsigned long number = 0;
-  size_t index = 0;
-  *overflow = 0;
-  while (length < 0 || index < (size_t)length) {
-    int character = (unsigned char)text[index];
-    int digit = isdigit(character) ? character - '0' : isalpha(character) ? tolower(character) - 'a' + 10 : base;
-    if (digit >= base) break;
-    if (__builtin_mul_overflow(number, (unsigned long)base, &number) || __builtin_add_overflow(number, (unsigned long)digit, &number)) *overflow = 1;
-    index++;
-  }
-  *read = index;
-  return number;
-}
-
-VALUE
 (rb_str_to_inum)(VALUE string, int base, int strict)
 {
   VALUE arguments[2] = { string, INT2FIX(base) };
@@ -2356,13 +2174,6 @@ VALUE
   return rb_str_to_inum(rb_utf8_str_new_cstr(text), base, strict);
 }
 
-VALUE
-(rb_num_coerce_cmp)(VALUE left, VALUE right, ID name)
-{
-  VALUE arguments[3] = { left, right, ID2SYM(name) };
-  return call_values(class_named("CRubyApi"), "coerce_compare", 3, arguments);
-}
-
 int
 (rb_cmpint)(VALUE order, VALUE left, VALUE right)
 {
@@ -2373,12 +2184,6 @@ int
   }
   long long number = long_of(order);
   return number > 0 ? 1 : number < 0 ? -1 : 0;
-}
-
-VALUE
-(rb_hash)(VALUE object)
-{
-  return call_values(object, "hash", 0, NULL);
 }
 
 st_index_t
@@ -2445,30 +2250,9 @@ VALUE
 }
 
 VALUE
-(rb_str_format)(int argc, const VALUE *argv, VALUE format)
-{
-  VALUE *arguments = alloca(sizeof(VALUE) * (size_t)(argc + 1));
-  arguments[0] = format;
-  memcpy(arguments + 1, argv, sizeof(VALUE) * (size_t)argc);
-  return rb_f_sprintf(argc + 1, arguments);
-}
-
-VALUE
-(rb_str_encode)(VALUE string, VALUE encoding, int flags, VALUE options)
-{
-  return call_values(string, "encode", 1, &encoding);
-}
-
-VALUE
 (rb_sym2str)(VALUE symbol)
 {
   return to_value(mrb_sym_str(state, mrb_symbol(from_value(symbol))));
-}
-
-int
-(rb_enc_str_asciionly_p)(VALUE string)
-{
-  return RTEST(call_values(string, "ascii_only?", 0, NULL));
 }
 
 VALUE
@@ -2488,38 +2272,6 @@ void
     if (next == ST_DELETE) mrb_hash_delete_key(state, table, key);
     if (next == ST_STOP) break;
   }
-}
-
-void
-(rb_sys_fail)(const char *message)
-{
-  mrb_sys_fail(state, message);
-  abort();
-}
-
-static void
-warn_always(const char *format, va_list list, VALUE category)
-{
-  VALUE arguments[2] = { rb_vsprintf(format, list), category };
-  call_values(class_named("CRubyApi"), "warn_always", 2, arguments);
-}
-
-void
-(rb_warn)(const char *format, ...)
-{
-  va_list list;
-  va_start(list, format);
-  warn_always(format, list, Qnil);
-  va_end(list);
-}
-
-void
-(rb_category_warn)(rb_warning_category_t category, const char *format, ...)
-{
-  va_list list;
-  va_start(list, format);
-  warn_always(format, list, category == RB_WARN_CATEGORY_DEPRECATED ? ID2SYM(rb_intern("deprecated")) : category == RB_WARN_CATEGORY_EXPERIMENTAL ? ID2SYM(rb_intern("experimental")) : Qnil);
-  va_end(list);
 }
 
 VALUE
@@ -2578,24 +2330,6 @@ VALUE
   return made(mrb_inspect(state, from_value(object)));
 }
 
-VALUE
-(rb_str_tmp_new)(long length)
-{
-  return binary(mrb_str_new(state, NULL, length));
-}
-
-VALUE
-(rb_str_new_shared)(VALUE string)
-{
-  return rb_str_dup(string);
-}
-
-VALUE
-(rb_str_replace)(VALUE string, VALUE other)
-{
-  return call_values(string, "replace", 1, &other);
-}
-
 void
 (rb_str_modify)(VALUE string)
 {
@@ -2612,27 +2346,9 @@ void
 }
 
 VALUE
-(rb_str_substr)(VALUE string, long begin, long length)
-{
-  VALUE arguments[2] = { LONG2NUM(begin), LONG2NUM(length) };
-  return call_values(string, "[]", 2, arguments);
-}
-
-VALUE
 (rb_str_intern)(VALUE string)
 {
   return made(mrb_str_intern(state, from_value(string)));
-}
-
-VALUE
-(rb_str_catf)(VALUE string, const char *format, ...)
-{
-  va_list list;
-  va_start(list, format);
-  mrb_value text = format_text(format, list);
-  va_end(list);
-  mrb_str_append(state, from_value(string), text);
-  return string;
 }
 
 VALUE
@@ -2647,31 +2363,10 @@ VALUE
   return converted;
 }
 
-double
-(rb_cstr_to_dbl)(const char *text, int strict)
-{
-  char *end;
-  double number = strtod(text, &end);
-  if (strict && (end == text || *end)) rb_raise(rb_eArgError, "invalid value for Float(): \"%s\"", text);
-  return number;
-}
-
-VALUE
-(rb_class_name)(VALUE klass)
-{
-  return call_values(klass, "name", 0, NULL);
-}
-
 VALUE
 (rb_io_write)(VALUE io, VALUE string)
 {
   return call_values(io, "write", 1, &string);
-}
-
-VALUE
-(rb_io_flush)(VALUE io)
-{
-  return call_values(io, "flush", 0, NULL);
 }
 
 VALUE
@@ -2687,45 +2382,10 @@ VALUE
   return call_values(proc, "call", argc, argv);
 }
 
-VALUE
-struct_get(VALUE structure, long index)
-{
-  return call_values(structure, "[]", 1, &(VALUE){ LONG2NUM(index) });
-}
-
 size_t
 (rb_hash_size_num)(VALUE hash)
 {
   return (size_t)mrb_hash_size(state, from_value(hash));
-}
-
-VALUE
-(rb_ary_join)(VALUE array, VALUE separator)
-{
-  return made(mrb_ary_join(state, from_value(array), from_value(separator)));
-}
-
-VALUE
-(rb_catch_obj)(VALUE tag, rb_block_call_func_t function, VALUE data)
-{
-  mrb_value label = from_value(tag);
-  return made(mrb_funcall_with_block(state, mrb_obj_value(state->kernel_module), intern("catch"), 1, &label, block_of(function, data)));
-}
-
-void
-(rb_throw_obj)(VALUE tag, VALUE value)
-{
-  VALUE arguments[2] = { tag, value };
-  call_values(rb_mKernel, "throw", 2, arguments);
-  abort();
-}
-
-FILE *
-(rb_io_stdio_file)(rb_io_t *file)
-{
-  int flags = fcntl(file->fd, F_GETFL);
-  int access = flags & O_ACCMODE;
-  return fdopen(file->fd, access == O_RDONLY ? "r" : access == O_WRONLY ? "w" : "r+");
 }
 
 VALUE rb_ull2inum(unsigned long long number) { return unsigned_integer(number); }
@@ -2815,31 +2475,10 @@ ID
   return id_of(mrb_intern(state, name, (size_t)length));
 }
 
-int
-(rb_big_sign)(VALUE integer)
-{
-  return long_of(call_values(integer, "<=>", 1, &(VALUE){ INT2FIX(0) })) >= 0;
-}
-
-size_t
-(rb_absint_size)(VALUE integer, int *leading_zero_bits)
-{
-  size_t bits = NUM2SIZET(call_values(call_values(integer, "abs", 0, NULL), "bit_length", 0, NULL));
-  size_t bytes = (bits + 7) / 8;
-  if (leading_zero_bits) *leading_zero_bits = (int)(bytes * 8 - bits);
-  return bytes;
-}
-
 VALUE
 (rb_obj_clone)(VALUE object)
 {
   return call_values(object, "clone", 0, NULL);
-}
-
-VALUE
-(rb_String)(VALUE object)
-{
-  return call_values(rb_mKernel, "String", 1, &object);
 }
 
 VALUE
@@ -2852,13 +2491,6 @@ VALUE
 (rb_big2str)(VALUE integer, int base)
 {
   return call_values(integer, "to_s", 1, &(VALUE){ INT2FIX(base) });
-}
-
-VALUE
-(rb_complex_new)(VALUE real, VALUE imaginary)
-{
-  VALUE parts[2] = { real, imaginary };
-  return call_values(rb_mKernel, "Complex", 2, parts);
 }
 
 int
@@ -2951,69 +2583,6 @@ VALUE
   for (const char *member; count < 1024 && (member = va_arg(list, const char *)); count++) members[count] = ID2SYM(rb_intern(member));
   va_end(list);
   return call_values(class_named("Struct"), "new", count, members);
-}
-
-VALUE
-(rb_struct_new)(VALUE klass, ...)
-{
-  long count = array_length(call_values(klass, "members", 0, NULL));
-  VALUE *values = alloca(sizeof(VALUE) * (size_t)(count + 1));
-  va_list list;
-  va_start(list, klass);
-  for (long i = 0; i < count; i++) values[i] = va_arg(list, VALUE);
-  va_end(list);
-  return call_values(klass, "new", (int)count, values);
-}
-
-VALUE
-(rb_struct_alloc_noinit)(VALUE klass)
-{
-  VALUE structure = call_values(klass, "allocate", 0, NULL);
-  VALUE initialize = call_values(class_named("Struct"), "instance_method", 1, &(VALUE){ ID2SYM(rb_intern("initialize")) });
-  call_values(initialize, "bind_call", 1, &structure);
-  return structure;
-}
-
-VALUE
-(rb_struct_aset)(VALUE structure, VALUE member, VALUE value)
-{
-  VALUE arguments[2] = { member, value };
-  return call_values(structure, "[]=", 2, arguments);
-}
-
-VALUE
-(rb_struct_size)(VALUE structure)
-{
-  return call_values(structure, "size", 0, NULL);
-}
-
-VALUE
-(rb_range_new)(VALUE first, VALUE last, int excludes_last)
-{
-  return made(mrb_range_new(state, from_value(first), from_value(last), excludes_last != 0));
-}
-
-int
-(rb_range_values)(VALUE range, VALUE *first, VALUE *last, int *excludes_last)
-{
-  if (!mrb_range_p(from_value(range))) return FALSE;
-  *first = call_values(range, "begin", 0, NULL);
-  *last = call_values(range, "end", 0, NULL);
-  *excludes_last = RTEST(call_values(range, "exclude_end?", 0, NULL));
-  return TRUE;
-}
-
-VALUE
-(rb_time_nano_new)(time_t seconds, long nanoseconds)
-{
-  VALUE arguments[3] = { LL2NUM(seconds), LONG2NUM(nanoseconds), ID2SYM(rb_intern("nsec")) };
-  return call_values(rb_cTime, "at", 3, arguments);
-}
-
-struct timespec
-(rb_time_timespec)(VALUE time)
-{
-  return (struct timespec){ .tv_sec = (time_t)NUM2LL(call_values(time, "to_i", 0, NULL)), .tv_nsec = NUM2LONG(call_values(time, "nsec", 0, NULL)) };
 }
 
 VALUE

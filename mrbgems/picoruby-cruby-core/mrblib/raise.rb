@@ -1,16 +1,6 @@
 module CRubyCoreRaise
-  BACKTRACE_MESSAGE = "backtrace must be an Array of String or an Array of Thread::Backtrace::Location"
-
   class << self
     attr_accessor :on_raise
-  end
-
-  def self.locations?(trace) = Array === trace && !trace.empty? && trace.all? { Thread::Backtrace::Location === it }
-
-  def self.backtrace_error(trace)
-    return nil if String === trace
-    return nil if Array === trace && (trace.all? { String === it } || locations?(trace))
-    TypeError.new(BACKTRACE_MESSAGE)
   end
 
   def self.exception_from(args)
@@ -23,25 +13,9 @@ module CRubyCoreRaise
     end
     made = args.size == 1 ? first.exception : first.exception(message)
     return TypeError.new("exception object expected") unless Exception === made
-    error = trace && backtrace_error(trace)
-    made.set_backtrace(trace) if trace && !error
-    error || made
+    made.set_backtrace(trace) if trace
+    made
   end
-end
-
-class Exception
-  alias __set_backtrace_of_array set_backtrace
-
-  def set_backtrace(trace)
-    return nil if trace.nil?
-    error = CRubyCoreRaise.backtrace_error(trace)
-    raise error if error
-    locations = CRubyCoreRaise.locations?(trace)
-    @__backtrace_locations = locations ? trace : backtrace_locations
-    __set_backtrace_of_array(locations ? trace.map(&:to_s) : Array(trace))
-  end
-
-  def instance_variables = super - %i[@__backtrace_locations @__bindings]
 end
 
 module Kernel
@@ -60,7 +34,5 @@ module Kernel
     __raise_without_backtrace(exc, **cause)
   end
 
-  alias fail raise
-
-  module_function :raise, :fail
+  module_function :raise
 end

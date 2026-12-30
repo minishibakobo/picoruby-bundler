@@ -1,26 +1,13 @@
-require "bundler"
 require_relative "../suite"
-require_relative "../../lib/bundler/picoruby"
 
-DIR = __dir__
-ENV["CRUBY"] = RbConfig.ruby
-NAMES = %w[marshal thread_inside_c bundler_needs time_native collections transcode frozen_literal signal racc core_gaps bcrypt fiddle ffi random method_owner syntax_error numeric require_relative nio4r kernel copy module conversion yaml encoding concurrent_engine nokogiri process_system cooperative_io stringio strscan openssl_cipher zlib openssl_ssl digest_arguments date syslog time time_kernel exceptions io_file_constants io_wait io_nonblock ruby_constants raise objspace object_space env enumerable errno file_stat io file_ops enumerator messages backtrace exit string_compare ractor sqlite3 json json_common json_2 json_common_2 json_add time_core unicode_normalize regexp libll liboga liboga_parse liboga_query liboga_ast prism ripper global_alias herb msgpack ox redcarpet redcloth set skiptrace]
+LIMIT = ENV["RUN_TIMEOUT"] || "120"
+NAMES = Dir.glob("*_test.rb", base: __dir__).map { it.delete_suffix("_test.rb") }.sort
 
-Dir.mkdir(File.join(ROOT, "tmp")) unless Dir.exist?(File.join(ROOT, "tmp"))
-write_bundle(File.join(ROOT, "test/generated/core"), File.join(DIR, "Gemfile"))
-write_bundle(File.join(ROOT, "test/generated/json_2"), File.join(DIR, "json_2/Gemfile"))
-
-def locked_version(lockfile, name) = File.read(lockfile)[/^    #{name} \((\S+)\)$/, 1]
-
-JSON_2_VERSION = ENV["JSON_2_VERSION"] || locked_version(File.join(DIR, "json_2/Gemfile.lock"), "json")
-JSON_2_TESTS = { "json_2" => "json", "json_common_2" => "json_common", "json_add" => "json_add" }
-
-def environment_of(name)
-  return {} unless JSON_2_TESTS.key?(name)
-  Gem::Specification.find_all_by_name("json", JSON_2_VERSION).first or abort("run.rb: json #{JSON_2_VERSION} is not installed (BUNDLE_GEMFILE=test/core/json_2/Gemfile bundle install)")
-  { "JSON_VERSION" => JSON_2_VERSION, "CORE_BUNDLE" => "json_2" }
+def output_of(engine, name)
+  environment = Bundler.unbundled_env.merge("LANG" => "C.UTF-8", "LC_ALL" => nil, "PATH" => "#{ENGINES.fetch(engine)}:#{ENV["PATH"]}")
+  output, status = Open3.capture2e(environment, "timeout", "-s", "KILL", LIMIT, "bundle", "exec", "ruby", "#{name}_test.rb", chdir: __dir__, unsetenv_others: true, stdin_data: "")
+  ["#{output}exit #{status.exitstatus.inspect}\n", status]
 end
 
-run_suite(ARGV.empty? ? NAMES : ARGV) do |name|
-  run_test(DIR, name, file: JSON_2_TESTS.fetch(name, name), environment: environment_of(name))
-end
+install_bundles([__dir__])
+compare(ARGV.empty? ? NAMES : ARGV) { |engine, name| output_of(engine, name) }

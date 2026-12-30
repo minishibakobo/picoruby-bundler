@@ -1,4 +1,2 @@
 test/parallel.rb | Lint/RescueException | rescue Exception => e | the main thread raises again what a worker met, whatever it is
 test/prefix/run.rb | Lint/ConstantDefinitionInBlock | ENVIRONMENT = { "HOME" => File.join(root, "home"), "PATH" => [File.join(prefix, "bin"), cruby, "/usr/bin", "/bin"].join(":"), "LANG" => "C.UTF-8", **proxy }.freeze | the method run reads the environment, which needs the temporary directory of the block
-tools/rb_api.rb | Lint/MissingSuper | def initialize(path) | Prism::Visitor has no initialize of its own
-test/extension/probe_test.rb | Lint/RescueException | rescue Exception => error | the output names whatever an extension raises, SystemExit included
