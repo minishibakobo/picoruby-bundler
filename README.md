@@ -105,11 +105,11 @@ bundle picoruby exec app.rb
 
 ## When something does not run
 
-`bundle picoruby doctor` tells whether everything that `exec` needs is in place, and compares the functions that the C extension of each gem in the bundle calls with those that PicoRuby has.
+`bundle picoruby doctor` tells whether everything that `exec` needs is in place, and compares the functions that the C extension of each gem in the bundle calls with those that PicoRuby has. It does not check Ruby code: where PicoRuby behaves differently from CRuby, a program can raise an error or give another result without one. Compare its result with that on CRuby.
 
 | Line | Meaning |
 | --- | --- |
-| `ok ... calls only functions that PicoRuby has` | No function is missing. The gem can still meet a limit of PicoRuby itself |
+| `ok ... calls only functions that PicoRuby has` | No function is missing. The Ruby code of the gem is not checked |
 | `?? ... may call functions that PicoRuby lacks: ...` | The extension names these functions. Only a program that gets to such a call has the `NotImplementedError`, so the gem may work |
 
 A `??` line leaves the exit status as it is. An `NG` line makes it 1.

@@ -6,9 +6,16 @@ Usage is in README.md; the layout and the shape of tests are in DEVELOPMENT.md. 
 
 Grow the mruby ecosystem, with the gems that exist for CRuby as its entrance. Find what stops those gems on PicoRuby and lower each hurdle in the place where it helps the most programs, so that both the gems and PicoRuby come close to running unmodified and PicoRuby itself stays small.
 
-A standard Rails app is the main measure: it uses most of CRuby's standard library and meets every kind of hurdle found so far. The bar is that the gem or app works: the same return values, output, exception classes and exit status as CRuby. The wording of an error message may differ.
+A standard Rails app is the main measure and comes first: it uses most of CRuby's standard library and meets every kind of hurdle found so far. The bar is that the gem or app works: the same return values, output, exception classes and exit status as CRuby. The wording of an error message may differ.
 
-Fix a difference when a gem, an app or a test that someone wants to run fails because of it. When nothing is known to fail, leave it. `bundle picoruby doctor` answers whether a gem can run, and the tests that compare with CRuby answer what differs, so no list of differences is kept. An issue is only for what is decided to be fixed.
+Fix a difference when a gem, an app or a test that someone wants to run fails because of it. When nothing is known to fail, leave it. An issue is only for what is decided to be fixed.
+
+The work on differences is shared:
+
+- Who uses a gem or an app checks it with `bundle picoruby doctor` and deals with what it reports on their side. It reports what is not set up and the functions that a C extension calls and PicoRuby lacks. It does not see a difference in how Ruby code behaves; running the program on both shows that.
+- This repository goes on closing differences by their structure, for all gems, those that stop a standard Rails app first.
+
+Keep no list of differences, in a document or in a test. The tests compare with CRuby what they run.
 
 Do not make fixes tailored to a particular gem or framework. Fix the behavior that differs, not the gem that showed it. For example, when `Bundler.require` behaved differently for a gem without a file of its name, do not handle that gem alone; follow every branch of CRuby's `Bundler::Runtime#require` and match each one.
 
@@ -22,7 +29,7 @@ Take the first of these that works.
 4. **Narrow it.** Support the part that gems call, not the whole library.
 5. **Fix it where it belongs.** An mrbgem here, or a small gem loaded at run time. For speed, or for the mruby/c VM, [spinel-mrbgem](https://github.com/minishibakobo/spinel-mrbgem) turns Ruby code into native code.
 
-- What is not supported raises a clear error. It never gives a wrong result silently.
+- Make what a change here leaves unsupported raise a clear error. PicoRuby itself does not always do so: where it differs from CRuby and nothing here closes the difference, the result can differ without an error.
 - Signatures, encryption and HTML sanitizing can be narrowed, but what remains has to be correct.
 - Prefer a form that also works on a microcontroller. Boards differ widely, so working at a practical level on a host PC is enough. Speed and fitting a small board are separate work.
 - Sockets, processes, databases and other parts made for a PC can stay for a host PC only. Keep them in mrbgems apart from the ones a board can use, so that each group can become a gembox.

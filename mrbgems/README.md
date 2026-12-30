@@ -26,7 +26,7 @@
 
 `require` of such a library loads what CRuby loads: the Ruby files of the gem and the extension that its `extconf.rb` builds.
 
-`StringScanner` is PicoRuby's own. `picoruby-strscan` depends on `picoruby-regexp`, so `picoruby-strscan-mruby-regexp` compiles its files and adds `Regexp#__smatch`, which it calls. `StringScanner#captures`, `#named_captures` and `#getch` of a character outside ASCII are missing.
+`StringScanner` is PicoRuby's own. `picoruby-strscan` depends on `picoruby-regexp`, so `picoruby-strscan-mruby-regexp` compiles its files and adds `Regexp#__smatch`, which it calls.
 
 ## Core classes in Ruby
 
