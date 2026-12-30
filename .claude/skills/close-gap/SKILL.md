@@ -24,7 +24,7 @@ Follow the sources listed under "Tracing a difference" in CLAUDE.md line by line
 
 ## 3. Fix
 
-Go through "How to clear a hurdle" in CLAUDE.md, choose the place from the table under "Where changes go", and fix the part that gems call. Leave a difference that nothing is known to fail because of.
+Go through "How to clear a hurdle" in CLAUDE.md, choose the place from the table under "Where changes go", and fix the mechanism that the difference comes from, without naming the class, method or constant that showed it. When no such fix is found, stop and tell the person who asked. Leave a difference that nothing is known to fail because of.
 
 ## 4. Add a test
 

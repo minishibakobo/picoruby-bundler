@@ -17,7 +17,9 @@ The work on differences is shared:
 
 Keep no list of differences, in a document or in a test. The tests compare with CRuby what they run.
 
-Do not make fixes tailored to a particular gem or framework. Fix the behavior that differs, not the gem that showed it. For example, when `Bundler.require` behaved differently for a gem without a file of its name, do not handle that gem alone; follow every branch of CRuby's `Bundler::Runtime#require` and match each one.
+Do not make fixes tailored to a particular gem or framework. Fix the behavior that differs, not the gem that showed it. For example, when `Bundler.require` behaves differently for one gem, do not handle that gem and do not write the method again; make CRuby's Bundler run as it is.
+
+Never add code that makes up for one class, one method or one constant at a time. Classes and methods go on changing, so a fix that lists names and follows them never ends. Close a difference in the mechanism that it comes from, in a form that names none of them and works for all. When no such form is found, stop and tell the person who asked. Do not fill the gap one by one.
 
 ## How to clear a hurdle
 
@@ -26,8 +28,10 @@ Take the first of these that works.
 1. **Use what CRuby uses.** RubyGems, Bundler and the standard library of CRuby, the Ruby files of the gem, and its C extension, built by its own `extconf.rb`. When the extension meets a gap, close it in `picoruby-cruby-api`, for all extensions.
 2. **Make it for PicoRuby.** When no gem depends on the tool or library, make a small one that keeps the way of writing people know and states what it does not support. [picorake](https://github.com/minishibakobo/picorake), which reads Rakefiles, is the model. When other gems depend on it, make it run as it is.
 3. **Leave the difference as the specification.** For example, a `String` is in UTF-8 or BINARY only.
-4. **Narrow it.** Support the part that gems call, not the whole library.
-5. **Fix it where it belongs.** An mrbgem here, or a small gem loaded at run time. For speed, or for the mruby/c VM, [spinel-mrbgem](https://github.com/minishibakobo/spinel-mrbgem) turns Ruby code into native code.
+4. **Narrow it.** Let the mechanism cover less than CRuby does. Do not pick classes or methods by name.
+5. **Fix the mechanism where it belongs.** An mrbgem here, or a small gem loaded at run time. For speed, or for the mruby/c VM, [spinel-mrbgem](https://github.com/minishibakobo/spinel-mrbgem) turns Ruby code into native code.
+
+When none of these works without going class by class or method by method, stop and tell the person who asked.
 
 - Make what a change here leaves unsupported raise a clear error. PicoRuby itself does not always do so: where it differs from CRuby and nothing here closes the difference, the result can differ without an error.
 - Signatures, encryption and HTML sanitizing can be narrowed, but what remains has to be correct.
@@ -45,7 +49,8 @@ Edit only this repository. Do not patch the checkout of PicoRuby or mruby, or an
 | What RubyGems and Bundler do on PicoRuby | `picoruby/rubygems/defaults/ruby.rb` |
 | A C extension calls a function of CRuby's C API that is missing or behaves differently | `methods.txt` of `picoruby-cruby-api` when the function equals a method, else its `src` |
 | How a C extension is built, or what `bundle picoruby doctor` says of it | `lib/bundler/picoruby/extensions.rb` |
-| Any other CRuby standard library, or core class or method is missing or behaves differently | The place that "How to clear a hurdle" gives. An mrbgem goes in `mrbgems/` |
+| Any other part of CRuby's standard library or core is missing or behaves differently | The mechanism that the difference comes from, in the place that "How to clear a hurdle" gives. An mrbgem goes in `mrbgems/`. No code for the one class, method or constant |
+| No mechanism is found that closes it for all | Nowhere. Tell the person who asked |
 | The VM semantics or the compiler differs, and a gem or an app fails because of it | `corrections.rb` of `picoruby-core-gaps` |
 | Nothing is known to fail | Nowhere |
 
