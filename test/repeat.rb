@@ -18,9 +18,10 @@ end
 Inputs.judged("check B") do
   Dir.mktmpdir do |work|
     rubygem = Invented.new.build(work)
+    picoruby = Inputs.picoruby_copy(File.join(work, "picoruby"))
     first, second = ["one", "the other"].map do |name|
       output = File.join(work, name)
-      Inputs.generate(rubygem, output)
+      Inputs.generate(rubygem, output, picoruby: picoruby)
       sleep(1.1)
       contents(output)
     end

@@ -3,6 +3,7 @@ require "etc"
 require "tmpdir"
 require_relative "inputs"
 require_relative "invented"
+require_relative "marked_picoruby"
 
 class ChangedCRuby
   STARTER = /^\s*[A-Z]+\(\w+\);\n/
@@ -94,28 +95,31 @@ class ChangedCRuby
   end
 end
 
-def result(environment, ruby, program)
-  output, status = Open3.capture2(environment, ruby, program)
-  "#{output}exit #{status.exitstatus.inspect}\n"
-end
-
 Inputs.judged("check C") do
   Dir.mktmpdir do |work|
     changed = ChangedCRuby.new(work)
     changed.prepare
     invented = Invented.new(function: changed.function)
     rubygem = invented.build(work, ruby: changed.ruby)
-    program = File.join(work, "program.rb")
-    File.write(program, changed.program + invented.program)
+    program = changed.program + invented.program
+    file = File.join(work, "program.rb")
+    File.write(file, program)
 
     home = File.join(work, "home")
     Inputs.shell(changed.ruby, File.join(File.dirname(changed.ruby), "gem"), "install", "--local", "--install-dir", home, rubygem)
-    expected = result({ "GEM_HOME" => home }, changed.ruby, program)
-    raise Inputs::Failure, "CRuby itself does not run what was added\n#{expected}" unless expected.lines.size == 6 && expected.end_with?("exit 0\n")
+    expected, _, status = Inputs.watched({ "GEM_HOME" => home }, changed.ruby, file)
+    raise Inputs::Failure, "CRuby itself does not run what was added\n#{expected}" unless expected.lines.size == 5 && status.success?
 
     puts changed, "CRuby:", expected
-    bin = Inputs.generate(rubygem, File.join(work, "output"), ruby: changed.ruby, source: changed.source)
-    actual = result({ "PATH" => "#{bin}:#{Inputs.without_ruby(ENV.fetch("PATH"))}" }, File.join(bin, "ruby"), program)
+    marked = MarkedPicoRuby.new(work)
+    puts marked
+    bin = Inputs.generate(rubygem, File.join(work, "output"), ruby: changed.ruby, source: changed.source, picoruby: marked.source)
+    environment = { "PATH" => "#{bin}:#{Inputs.without_ruby(ENV.fetch("PATH"))}" }
+    ruby = File.join(bin, "ruby")
+    puts "an empty program:"
+    marked.prove(environment, ruby)
+    puts "the program that uses what was added:"
+    actual = marked.prove(environment, ruby, program)
     raise Inputs::Failure, "PicoRuby:\n#{actual}" unless actual == expected
   end
 end

@@ -32,6 +32,13 @@ module Inputs
     end
   end
 
+  def picoruby_copy(directory)
+    original = picoruby
+    FileUtils.mkdir_p(directory)
+    Dir.children(original).sort.each { |file| FileUtils.cp_r(File.join(original, file), directory) unless file == ".git" }
+    directory
+  end
+
   def cruby_source
     return File.expand_path(ENV["CRUBY_SOURCE"]) if ENV["CRUBY_SOURCE"]
 
@@ -55,10 +62,17 @@ module Inputs
     directory
   end
 
-  def generate(rubygem, output, ruby: RbConfig.ruby, source: cruby_source)
+  def watched(environment, *command, **options)
+    Open3.popen2(environment, *command, **options) do |input, output, thread|
+      input.close
+      [output.read, thread.pid, thread.value]
+    end
+  end
+
+  def generate(rubygem, output, picoruby:, ruby: RbConfig.ruby, source: cruby_source)
     raise Failure, "no generator at #{GENERATOR.delete_prefix("#{ROOT}/")}" unless File.file?(GENERATOR)
 
-    shell(ruby, GENERATOR, rubygem, source, picoruby_revision, output)
+    shell(ruby, GENERATOR, rubygem, source, picoruby, picoruby_revision, output)
     raise Failure, "the generator made no bin/ruby" unless File.executable?(File.join(output, "bin", "ruby"))
 
     File.join(output, "bin")

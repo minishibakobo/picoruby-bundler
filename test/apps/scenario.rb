@@ -6,13 +6,22 @@ require "socket"
 require "tempfile"
 require "timeout"
 require "tmpdir"
+require_relative "../traces"
 
 LIMIT = Integer(ENV["RUN_TIMEOUT"] || 120)
 ENGINE = ENV.reject { |name, _| name.match?(/\A(?:BUNDLE|BUNDLER|GEM|RUBY)/) }.merge("PATH" => "#{ARGV.fetch(0)}:#{ENV["PATH"]}", "RAILS_LOG_TO_STDOUT" => nil)
 
+def started(pid, command) = File.write(ARGV.fetch(1), "#{command.join(" ")}\t#{pid}\n", mode: "a")
+
 def run(directory, *command)
-  output, status = Open3.capture2e(ENGINE, "timeout", "-s", "KILL", LIMIT.to_s, *command, chdir: directory, unsetenv_others: true, stdin_data: "")
-  [output, status.exitstatus || "signal #{status.termsig}"]
+  Open3.popen2e(ENGINE, *command, chdir: directory, unsetenv_others: true, pgroup: true) do |input, output, thread|
+    started(thread.pid, command)
+    input.close
+    limiter = Thread.new { sleep(LIMIT) && Process.kill("KILL", -thread.pid) }
+    text = output.read
+    limiter.kill
+    [text, thread.value.exitstatus || "signal #{thread.value.termsig}"]
+  end
 end
 
 def show(name, result)
@@ -24,9 +33,11 @@ def free_port = TCPServer.open("127.0.0.1", 0) { |server| server.addr[1] }
 def serve(directory, *command, port)
   Tempfile.create("server") do |log|
     pid = Process.spawn(ENGINE, *command, port.to_s, chdir: directory, unsetenv_others: true, in: File::NULL, out: log.path, err: [:child, :out], pgroup: true)
+    started(pid, command)
     begin
       wait_for(port, pid, log.path)
       yield Net::HTTP.start("127.0.0.1", port, read_timeout: LIMIT)
+      stopped(pid, port) if ARGV[2]
       Process.kill("TERM", pid)
       status = Timeout.timeout(LIMIT) { Process.wait2(pid).last }
       puts "== ended by TERM: #{status.termsig.inspect} #{status.exitstatus.inspect}"
@@ -34,6 +45,17 @@ def serve(directory, *command, port)
       Process.kill("KILL", -pid) rescue Errno::ESRCH
     end
   end
+end
+
+def stopped(pid, port)
+  Traces.new(ARGV[2]).held(pid) do
+    answer = Net::HTTP.start("127.0.0.1", port, read_timeout: 3) { |http| http.get("/up").code }
+    abort("the server is not PicoRuby: it answers #{answer} while PicoRuby in it is stopped")
+  rescue Net::ReadTimeout
+    nil
+  end
+  answer = Net::HTTP.start("127.0.0.1", port, read_timeout: LIMIT) { |http| http.get("/up").code }
+  abort("the server answers #{answer} when PicoRuby goes on") unless answer == "200"
 end
 
 def wait_for(port, pid, log)

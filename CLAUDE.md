@@ -32,13 +32,14 @@ They are different things. A RubyGem is a package of CRuby. An mrbgem is a part 
 | --- | --- | --- |
 | A | No hand-written file here defines, changes or lists what CRuby has, or replaces a line of PicoRuby | `test/names/check.rb` |
 | B | The same input gives the same bytes twice | `test/repeat.rb` |
-| C | A class, a method and a C function with random names, added to the source of CRuby, work on PicoRuby with nothing changed here | `test/unknown.rb` |
-| Apps | An app that `rails new` makes behaves as on CRuby | `test/apps/run.rb` |
+| C | A class, a method and a C function with random names, added to the source of CRuby, work on PicoRuby with nothing changed here, and PicoRuby is what runs the program | `test/unknown.rb` |
+| Apps | An app that `rails new` makes behaves as on CRuby, and PicoRuby is what runs it | `test/apps/run.rb` |
 
 - Nothing else starts until check A passes.
 - A check that cannot pass yet fails. It is not skipped.
 - Check A reads every file here, itself included. `ruby test/names/check.rb <directory>` applies it to another checkout.
-- The checks call `bin/generate <RubyGem file> <source of CRuby> <revision of PicoRuby> <output directory>` with the CRuby at hand and run `bin/ruby` of the output directory.
+- The checks call `bin/generate <RubyGem file> <source of CRuby> <source of PicoRuby> <revision of PicoRuby> <output directory>` with the CRuby at hand and run `bin/ruby` of the output directory. Both sources are used as they are in the directories, which can differ from the release and the revision.
+- C and Apps give a copy of PicoRuby with a C function of a random name added, which counts the steps of its interpreter for each process. The process that is started as `bin/ruby` has to run the program itself, on that PicoRuby. A wrapper has to `exec`.
 - `PICORUBY_REVISION` chooses the revision, else the newest is taken. `CRUBY_SOURCE` chooses the source, else that of the running version is fetched.
 
 ## Work
