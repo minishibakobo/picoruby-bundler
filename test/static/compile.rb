@@ -12,6 +12,6 @@ end
 accepted = BROKEN_ON_PURPOSE.select { |path| compile(mrbc, path).last.success? }
 
 report("compile",
-  "the files are found" => FOR_PICORUBY.size > 50 && BROKEN_ON_PURPOSE.any? ? [] : ["#{FOR_PICORUBY.size} files, #{BROKEN_ON_PURPOSE.size} broken on purpose"],
+  "the files are found" => FOR_PICORUBY.size > 10 && BROKEN_ON_PURPOSE.any? ? [] : ["#{FOR_PICORUBY.size} files, #{BROKEN_ON_PURPOSE.size} broken on purpose"],
   "mrbc compiles the files that run on PicoRuby" => problems,
   "mrbc refuses the files that are broken on purpose" => accepted)

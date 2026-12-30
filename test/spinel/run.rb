@@ -46,13 +46,13 @@ outputs = {
   "the VM" => run("vm", "bundle", "picoruby", "exec", "app.rb", environment: { "PICORUBY" => ENV.fetch("PICORUBY") })
 }
 outputs.each { |name, (text, code)| check("the app prints on #{name} what it prints on CRuby", [text, code] == [expected, 0], "#{expected}----\n#{text}") }
-check("doctor names the gems of the group", run("spinel", "bundle", "picoruby", "doctor").first.include?("ok gems of the :spinel group: bcrypt"))
+check("doctor names the RubyGem packages of the group", run("spinel", "bundle", "picoruby", "doctor").first.include?("ok RubyGem packages of the :spinel group: bcrypt"))
 
 write("spinel", "gem \"bcrypt\", \"< #{INSTALLED}\"#{GROUPS["spinel"]}")
 output, status = run("spinel", "bundle", "install")
 abort output unless status.zero?
 output, status = run("spinel", "bundle", "picoruby", "exec", "app.rb")
-check("another version of the gem asks for a build", status == 1 && output.include?("the :spinel group has changed since PicoRuby was built: bcrypt"), output)
+check("another version of the RubyGem asks for a build", status == 1 && output.include?("the :spinel group has changed since PicoRuby was built: bcrypt"), output)
 
 def refuse(name, files, reason)
   write(name, "gem \"#{name}\", path: \"#{name}\"#{GROUPS["spinel"]}")

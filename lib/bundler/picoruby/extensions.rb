@@ -71,12 +71,12 @@ module Bundler
 
       FUNCTION = /\A_?((?:rb|ruby|onig|onigenc)_\w+)(?:@.*)?\z/
 
-      def self.report(binary, specs, directory)
+      def self.report(binary, directories)
         output, error, status = Open3.capture3(binary, "-e", "puts CRubyApi.exports")
         return [[false, "C extensions: #{binary} does not tell which functions it has: #{error.lines.first.to_s.chomp}"]] unless status.success?
         functions = output.lines(chomp: true)
-        specs.map { |spec| "#{spec.name}-#{spec.version}" }.uniq.filter_map do |name|
-          files = Dir.glob(File.join(directory, "*", "*", name, "**", "*.#{DLEXT}"))
+        directories.filter_map do |name, directory|
+          files = Dir.glob(File.join(directory, "**", "*.#{DLEXT}"))
           next if files.empty?
           lacking = called_functions(files) - functions
           lacking.empty? ? [true, "the C extension of #{name} calls only functions that PicoRuby has"] : [nil, "the C extension of #{name} may call functions that PicoRuby lacks: #{lacking.join(" ")}"]

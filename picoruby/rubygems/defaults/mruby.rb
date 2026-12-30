@@ -4,10 +4,10 @@ require "rubygems/installer"
 ENV["BUNDLE_FORCE_RUBY_PLATFORM"] ||= "true"
 Gem.platforms = [Gem::Platform::RUBY]
 
-def Gem.platform_defaults = %w[install update].to_h { [it, "--no-document"] }
+def Gem.platform_defaults = %w[install update].to_h { [it, "--no-document --env-shebang"] }
 
 module PicorubyBundler
-  EXTENSION_CACHE = File.join(ENV["XDG_CACHE_HOME"] || File.join(Dir.home, ".cache"), "picoruby-bundler", "extensions")
+  EXTENSION_CACHE = File.join(ENV["XDG_CACHE_HOME"] || File.join(ENV.fetch("HOME"), ".cache"), "picoruby-bundler", "extensions")
 
   def self.build(spec, arguments)
     return false unless File.executable?(CRUBY)
@@ -35,14 +35,8 @@ class Gem::Ext::Builder
     require "fileutils"
     FileUtils.mkdir_p @spec.extension_dir
     unless PicorubyBundler::COMPILED.include?(@spec.name) || PicorubyBundler.build(@spec, @build_args)
-      alert_warning "The C extension of #{@spec.full_name} did not build for PicoRuby. The gem runs only as far as it does without it."
+      alert_warning "The C extension of #{@spec.full_name} did not build for PicoRuby. The RubyGem runs only as far as it does without it."
     end
     FileUtils.touch @spec.gem_build_complete_path
   end
-end
-
-class Gem::Installer
-  alias __shebang_with_path shebang
-
-  def shebang(name) = __shebang_with_path(name).sub(/\A#!#{Regexp.escape(Gem.ruby)}(?=\s|\z)/, "#!/usr/bin/env ruby")
 end

@@ -1,5 +1,0 @@
-source "https://rubygems.org"
-
-plugin "bundler-picoruby", git: "https://github.com/minishibakobo/picoruby-bundler"
-
-gem "rubicure"

@@ -1,6 +1,8 @@
 # picoruby-bundler
 
-Runs Ruby scripts and apps written for CRuby, Rails included, on [PicoRuby](https://github.com/picoruby/picoruby) with the same gems. It is a Bundler plugin, and the mrbgems that bring PicoRuby close to CRuby.
+Runs Ruby scripts and apps written for CRuby, Rails included, on [PicoRuby](https://github.com/picoruby/picoruby) with the same RubyGem packages. It is a Bundler plugin, and mrbgems that go into PicoRuby. A RubyGem is a package of CRuby, which `gem` and `bundle` install. An mrbgem is a part of PicoRuby, which is compiled into its binary.
+
+**At present neither Rails nor `bundle install` runs on PicoRuby.** `gem` and `bundle` stop with a `NameError` for what PicoRuby's core lacks. PicoRuby builds, and `ruby` runs a script that needs no RubyGem package. The rest of this document says how it is meant to be used.
 
 There are two ways to use it. Both run RubyGems and Bundler of CRuby unchanged on PicoRuby.
 
@@ -10,13 +12,13 @@ There are two ways to use it. Both run RubyGems and Bundler of CRuby unchanged o
 | Where it is | Where you say | `.bundle/picoruby/ruby` of the app |
 | Good for | Using PicoRuby for everything in an app | Trying an app on PicoRuby and comparing it with CRuby |
 
-In both, the gems of PicoRuby are apart from those of CRuby, and CRuby builds PicoRuby and the C extensions of the gems.
+In both, the RubyGem packages of PicoRuby are apart from those of CRuby, also with `BUNDLE_PATH`, and CRuby builds PicoRuby and the C extensions.
 
 ## Requirements
 
 - CRuby 4.1.0 or later
 - git, a C compiler and make
-- What the C extensions of the gems need on CRuby, such as OpenSSL for openssl and libffi for fiddle
+- What the C extensions of the RubyGem packages need on CRuby, such as OpenSSL for openssl and libffi for fiddle
 
 With [ccache](https://ccache.dev) installed, a build from the start takes about half a minute after the first one, also in another app.
 
@@ -44,7 +46,7 @@ bin/rails server
 
 Without rbenv, take any directory and put its `bin` in front of `PATH`.
 
-The C extension of a gem is built there by the CRuby that made the directory, so that one has to stay.
+The C extension of a RubyGem is built there by the CRuby that made the directory, so that one has to stay.
 
 ### One command on PicoRuby
 
@@ -63,23 +65,21 @@ bundle picoruby exec bin/rails server
 | Rack app (Sinatra and others) | `gem "rackup"` in the `Gemfile` | `bundle picoruby exec rackup config.ru` |
 | Rails | Nothing | `bundle picoruby exec bin/rails server` |
 
-[examples/rubicure](examples/rubicure) is a script with a gem.
-
 ### After an update of the plugin
 
-Run `bundle picoruby install <directory>` or `bundle picoruby build` again. `install` replaces the files it made and keeps the installed gems.
+Run `bundle picoruby install <directory>` or `bundle picoruby build` again. `install` replaces the files it made and keeps the installed RubyGem packages.
 
-## Gems with C extensions
+## RubyGem packages with C extensions
 
-The gem's own `extconf.rb` builds its extension when the gem is installed, with nothing here written for any gem. The results stay in `~/.cache/picoruby-bundler/extensions`, in a directory for each version of the C API, and other apps use them too. `<gem>.log` next to them has the output of the build. An extension needs what it needs on CRuby: a C compiler and the libraries that its `extconf.rb` looks for.
+The `extconf.rb` of the RubyGem builds its extension when it is installed, with nothing here written for any of them. The results stay in `~/.cache/picoruby-bundler/extensions`, in a directory for each version of the C API, and other apps use them too. `<name>.log` next to them has the output of the build. An extension needs what it needs on CRuby: a C compiler and the libraries that its `extconf.rb` looks for.
 
-A gem that comes compiled for CRuby does not run on PicoRuby, so its gem of the `ruby` platform is taken. For this, the `bundle` of PicoRuby sets `BUNDLE_FORCE_RUBY_PLATFORM` to `true` unless it is set.
+A RubyGem that comes compiled for CRuby does not run on PicoRuby, so the one of the `ruby` platform is taken. For this, the `bundle` of PicoRuby sets `BUNDLE_FORCE_RUBY_PLATFORM` to `true` unless it is set.
 
 An extension that calls a function PicoRuby does not have is built, and the call raises `NotImplementedError` with its name. `have_func` in `extconf.rb` answers no for it.
 
-## Gems compiled by spinel
+## RubyGem packages compiled by spinel
 
-A gem of the `:spinel` group runs as native code instead of on the VM. [spinel](https://github.com/matz/spinel) compiles it, with its C extension, and `bundle picoruby build` puts it into the PicoRuby of the app through [spinel-mrbgem](https://github.com/minishibakobo/spinel-mrbgem).
+A RubyGem of the `:spinel` group runs as native code instead of on the VM. [spinel](https://github.com/matz/spinel) compiles it, with its C extension, and `bundle picoruby build` puts it into the PicoRuby of the app through [spinel-mrbgem](https://github.com/minishibakobo/spinel-mrbgem).
 
 ```ruby
 gem "bcrypt", group: [:default, :spinel]
@@ -91,26 +91,26 @@ bundle picoruby exec app.rb
 ```
 
 - `SPINEL`, or `spinel` on `PATH`, is a built spinel at the commit in `spinel.pin` of spinel-mrbgem. Only an app with a `:spinel` group needs it.
-- The program does not change. `require` and `Bundler.require` load the gem as before, and CRuby reads the same `Gemfile`. The gem's dependencies and every other gem stay on the VM.
-- A gem that spinel cannot compile, or whose methods for a class such as `Object` would be missing, stops the build with the reason. Take it out of the group to run it on the VM.
-- After a change of the group, or of the version of a gem in it, `exec` asks for `bundle picoruby build`, and `doctor` has an `NG` line.
+- The program does not change. `require` and `Bundler.require` load the RubyGem as before, and CRuby reads the same `Gemfile`. Its dependencies and every other RubyGem stay on the VM.
+- A RubyGem that spinel cannot compile, or whose methods for a class such as `Object` would be missing, stops the build with the reason. Take it out of the group to run it on the VM.
+- After a change of the group, or of the version of a RubyGem in it, `exec` asks for `bundle picoruby build`, and `doctor` has an `NG` line.
 - `bundle picoruby install` does not read the group.
 
 | Fits | Does not fit |
 | --- | --- |
-| Computation in the gem's own code: hashing, parsing, encoding | A gem that calls back into the app's classes, or takes the app's own objects |
-| Arguments and results that are numbers, strings, symbols, arrays, hashes or objects of the gem | A gem whose constants the app reads: only its classes and modules are there |
+| Computation in the RubyGem's own code: hashing, parsing, encoding | A RubyGem that calls back into the app's classes, or takes the app's own objects |
+| Arguments and results that are numbers, strings, symbols, arrays, hashes or objects of the RubyGem | A RubyGem whose constants the app reads: only its classes and modules are there |
 | Classes that the app calls | Classes that the app derives from |
-| A gem that changes only the builtin classes that hold values, such as `String` | A gem that adds methods to `Object` or `Kernel`, or defines methods at run time |
+| A RubyGem that changes only the builtin classes that hold values, such as `String` | A RubyGem that adds methods to `Object` or `Kernel`, or defines methods at run time |
 
 ## When something does not run
 
-`bundle picoruby doctor` tells whether everything that `exec` needs is in place, and compares the functions that the C extension of each gem in the bundle calls with those that PicoRuby has. It does not check Ruby code: where PicoRuby behaves differently from CRuby, a program can raise an error or give another result without one. Compare its result with that on CRuby.
+`bundle picoruby doctor` tells whether everything that `exec` needs is in place, and compares the functions that the C extension of each RubyGem in the bundle calls with those that PicoRuby has. It does not check Ruby code: where PicoRuby behaves differently from CRuby, a program can raise an error or give another result without one. Compare its result with that on CRuby.
 
 | Line | Meaning |
 | --- | --- |
-| `ok ... calls only functions that PicoRuby has` | No function is missing. The Ruby code of the gem is not checked |
-| `?? ... may call functions that PicoRuby lacks: ...` | The extension names these functions. Only a program that gets to such a call has the `NotImplementedError`, so the gem may work |
+| `ok ... calls only functions that PicoRuby has` | No function is missing. The Ruby code of the RubyGem is not checked |
+| `?? ... may call functions that PicoRuby lacks: ...` | The extension names these functions. Only a program that gets to such a call has the `NotImplementedError`, so the RubyGem may work |
 
 A `??` line leaves the exit status as it is. An `NG` line makes it 1.
 
@@ -119,7 +119,7 @@ A `??` line leaves the exit status as it is. An `NG` line makes it 1.
 | Name | Meaning |
 | --- | --- |
 | `PICORUBY` | Path of the PicoRuby binary that `exec` runs and `install` copies. Defaults to the one `bundle picoruby build` made, then to `picoruby` on `PATH`. For a binary of your own, see [Using a PicoRuby of your own](DEVELOPMENT.md#using-a-picoruby-of-your-own) |
-| `SPINEL` | Path of the spinel that compiles the gems of the `:spinel` group. Defaults to `spinel` on `PATH` |
+| `SPINEL` | Path of the spinel that compiles the RubyGem packages of the `:spinel` group. Defaults to `spinel` on `PATH` |
 | `SPINEL_MRBGEM` | A checkout of spinel-mrbgem to use instead of the one that `bundle picoruby build` downloads |
 
 ## License

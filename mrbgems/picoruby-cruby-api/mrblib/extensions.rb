@@ -1,5 +1,5 @@
 module CRubyExtensions
-  DLEXT = CRubyFeatures::EXTENSION
+  DLEXT = "mrbso"
   SUFFIX = /\.(?:so|bundle|dll|#{DLEXT})\z/
 
   def self.find(feature)

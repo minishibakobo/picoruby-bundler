@@ -5,6 +5,7 @@ module Bundler
       COMMANDS_OF_RUBY = %w[bundle bundler gem].freeze
       ROOT = File.expand_path("../../..", __dir__)
       BUILD_FILES = %w[lib/bundler/picoruby/build_gem.rb lib/bundler/picoruby/extensions.rb mrbgems/picoruby-cruby-api/headers.rb].freeze
+      DISTRIBUTOR_FILE = "rubygems/defaults/operating_system.rb"
       DESCRIBE = "puts CRubyApi.describe(ARGV.shift), ARGV.select { CRubyApi.provides?(it) }"
 
       def self.run(prefix, binary, compiled = [])
@@ -32,13 +33,16 @@ module Bundler
       def self.copy_ruby_files(prefix)
         from, to = RbConfig::CONFIG.fetch("rubylibdir"), moved("rubylibdir", prefix)
         FileUtils.rm_rf(to)
-        Dir.glob("**/*", File::FNM_DOTMATCH, base: from).each do |path|
-          next if path.start_with?("#{RbConfig::CONFIG.fetch("arch")}/") || !File.file?(File.join(from, path))
-          copy(File.join(from, path), File.join(to, path))
-        end
+        ruby_files(from).each { copy(File.join(from, it), File.join(to, it)) }
         copy(File.join(RbConfig::CONFIG.fetch("rubyarchdir"), "rbconfig.rb"), File.join(moved("rubyarchdir", prefix), "rbconfig.rb"))
         Dir.glob("rubygems/**/*.rb", base: FILES).each { copy(File.join(FILES, it), File.join(to, it)) } unless on_picoruby?
         copy_default_gems(File.join(moved("rubylibprefix", prefix), "gems", RbConfig::CONFIG.fetch("ruby_version")))
+      end
+
+      def self.ruby_files(directory)
+        Dir.glob("**/*", File::FNM_DOTMATCH, base: directory).select do |path|
+          path != DISTRIBUTOR_FILE && !path.start_with?("#{RbConfig::CONFIG.fetch("arch")}/") && File.file?(File.join(directory, path))
+        end
       end
 
       def self.copy_default_gems(gems)

@@ -78,31 +78,36 @@ results = Dir.mktmpdir do |root|
   File.write(File.join(extension, "Gemfile"), "gem \"probe\", git: #{"file://#{repository}".inspect}\n")
   version = File.join(real, "lib/ruby/gems", RbConfig::CONFIG.fetch("ruby_version"))
 
+  library = File.join(root, "library")
+  %w[operating_system other].each { Bundler::Picoruby.write_file(File.join(library, "rubygems/defaults/#{it}.rb"), "") }
+  copied = Bundler::Picoruby::Install.ruby_files(library).grep(%r{\Arubygems/defaults/})
+
   [
     check("install and install again", "[0, 0]", [installed.inspect, 0]),
     check("install into a directory with other files", "[1, true]", [[other, File.file?(File.join(root, "other", "kept.txt"))].inspect, 0]),
+    check("the file of a distributor of CRuby is not taken", "[\"rubygems/defaults/other.rb\"]", [copied.inspect, 0]),
     check("ruby -v", /\Apicoruby /, run(app, "ruby", "-v")),
     check("Gem.dir and RbConfig.ruby", [version, File.join(real, "bin/ruby")].inspect, run(app, "ruby", "-e", "p [Gem.dir, RbConfig.ruby]")),
     check("exit while a thread waits (exit 3)", "", run(app, "ruby", "-e", WAITING_THREAD)),
     check("gem install", /Successfully installed rake-/, run(app, "gem", "install", "rake")),
-    check("a command of an installed gem", /rake, version /, run(app, "rake", "--version")),
+    check("a command of an installed RubyGem", /rake, version /, run(app, "rake", "--version")),
     check("ruby -S", /rake, version /, run(app, "ruby", "-S", "rake", "--version")),
     check("bundle install", /Bundle complete! 3 Gemfile dependencies/, run(app, "bundle", "install")),
     check("bundle install again", /Bundle complete!/, run(app, "bundle", "install")),
-    check("the gems are in the prefix", "1", [Dir.glob(File.join(version, "gems", "rackup-*")).size.to_s, 0]),
-    check("ruby with bundler/setup", '{"engine":"ruby","status":200}', run(app, "ruby", "program.rb")),
-    check("bundle exec ruby", '{"engine":"ruby","status":200}', run(app, "bundle", "exec", "ruby", "program.rb")),
-    check("bundle exec with a command of a gem", /\ARack \d/, run(app, "bundle", "exec", "rackup", "--version")),
+    check("the RubyGem packages are in the prefix", "1", [Dir.glob(File.join(version, "gems", "rackup-*")).size.to_s, 0]),
+    check("ruby with bundler/setup", '{"engine":"mruby","status":200}', run(app, "ruby", "program.rb")),
+    check("bundle exec ruby", '{"engine":"mruby","status":200}', run(app, "bundle", "exec", "ruby", "program.rb")),
+    check("bundle exec with a command of a RubyGem", /\ARack \d/, run(app, "bundle", "exec", "rackup", "--version")),
     check("gem install of a C extension", /Successfully installed bcrypt_pbkdf-/, run(app, "gem", "install", "bcrypt_pbkdf")),
-    check("a gem with its C extension", "32", run(app, "ruby", "-e", "require \"bcrypt_pbkdf\"; puts BCryptPbkdf.key(\"a\", \"b\", 32, 1).bytesize")),
+    check("a RubyGem with its C extension", "32", run(app, "ruby", "-e", "require \"bcrypt_pbkdf\"; puts BCryptPbkdf.key(\"a\", \"b\", 32, 1).bytesize")),
     check("bundle install of a C extension from git", /Bundle complete!/, run(extension, "bundle", "install")),
-    check("a gem from git with its C extension", "42", run(extension, "ruby", "-rbundler/setup", "-e", "require \"probe\"; puts Probe.answer")),
+    check("a RubyGem from git with its C extension", "42", run(extension, "ruby", "-rbundler/setup", "-e", "require \"probe\"; puts Probe.answer")),
     check("bundle install with the plugin", /Bundle complete!/, run(maker, "bundle", "install")),
     check("bundle picoruby install", /#{Regexp.escape(again)}\z/, run(maker, "bundle", "picoruby", "install", again, environment: { "PICORUBY" => File.expand_path(ENV.fetch("PICORUBY")) })),
     check("CRuby installs the commands and the libraries", "[]", [(%w[bin/ruby bin/gem bin/bundle bin/picoruby lib/picoruby/boot.rb] - made.keys).inspect, made.size > 500 ? 0 : 1]),
     check("the files are those that CRuby installs", "[]", [(made.to_a - files(again).to_a | files(again).to_a - made.to_a).map(&:first).uniq.inspect, 0]),
     check("gem install in what PicoRuby installed", /Successfully installed rake-/, run(app, "gem", "install", "rake", environment: { "PATH" => [File.join(again, "bin"), cruby, "/usr/bin", "/bin"].join(":") })),
-    check("no index of all gems is read", "[]", [Dir.glob(File.join(root, "home", "**", "specs.4.8*"), File::FNM_DOTMATCH).inspect, 0])
+    check("no index of all RubyGem packages is read", "[]", [Dir.glob(File.join(root, "home", "**", "specs.4.8*"), File::FNM_DOTMATCH).inspect, 0])
   ]
 end
 puts results.all? ? "PASS prefix" : "FAIL prefix"

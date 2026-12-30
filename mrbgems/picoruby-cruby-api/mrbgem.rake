@@ -7,10 +7,9 @@ require_relative 'functions'
 MRuby::Gem::Specification.new('picoruby-cruby-api') do |spec|
   spec.license = 'MIT'
   spec.author  = 'bash0C7'
-  spec.summary = "CRuby's C API on mruby, for the C extensions that gems build with their extconf.rb and PicoRuby loads at run time"
+  spec.summary = "CRuby's C API on mruby, for the C extensions that RubyGem packages build with their extconf.rb and PicoRuby loads at run time"
 
   spec.add_dependency 'mruby-compiler'
-  spec.add_dependency 'picoruby-cruby-core', gemdir: File.expand_path('../picoruby-cruby-core', __dir__)
   spec.add_dependency 'picoruby-require'
   spec.add_dependency 'picoruby-frame-native', gemdir: File.expand_path('../picoruby-frame-native', __dir__)
 

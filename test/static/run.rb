@@ -30,7 +30,7 @@ rescue JSON::ParserError
 end
 
 report("static",
-  "the files are found" => FOR_CRUBY.size > 20 && FOR_PICORUBY.size > 50 ? [] : ["#{PARSED.size} files, #{FOR_CRUBY.size} for CRuby, #{FOR_PICORUBY.size} for PicoRuby"],
+  "the files are found" => FOR_CRUBY.size > 20 && FOR_PICORUBY.size > 10 ? [] : ["#{PARSED.size} files, #{FOR_CRUBY.size} for CRuby, #{FOR_PICORUBY.size} for PicoRuby"],
   "syntax" => parsed.flat_map { |path, result| result.errors.map { |error| "#{path}:#{error.location.start_line}: #{error.message}" } },
   "comments" => parsed.flat_map { |path, result| result.comments.reject { |comment| comment.slice.match?(DIRECTIVE) }.map { |comment| "#{path}:#{comment.location.start_line}: #{comment.slice}" } },
   "rubocop" => rubocop)

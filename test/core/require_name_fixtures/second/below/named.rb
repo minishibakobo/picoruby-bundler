@@ -1,1 +1,0 @@
-$require_name << :second

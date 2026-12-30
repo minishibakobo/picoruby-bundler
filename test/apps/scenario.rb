@@ -1,5 +1,4 @@
 require "fileutils"
-require "json"
 require "net/http"
 require "open3"
 require "socket"
@@ -7,19 +6,12 @@ require "tempfile"
 require "timeout"
 require "tmpdir"
 
-APPS = __dir__
 LIMIT = Integer(ENV["RUN_TIMEOUT"] || 120)
 ENGINE = ENV.reject { |name, _| name.match?(/\A(?:BUNDLE|BUNDLER|GEM|RUBY)/) }.merge("PATH" => "#{ARGV.fetch(0)}:#{ENV["PATH"]}", "RAILS_LOG_TO_STDOUT" => nil)
 
-def run(directory, *command, environment: {}, input: "")
-  output, status = Open3.capture2e(ENGINE.merge(environment), "timeout", "-s", "KILL", LIMIT.to_s, *command, chdir: directory, unsetenv_others: true, stdin_data: input)
+def run(directory, *command)
+  output, status = Open3.capture2e(ENGINE, "timeout", "-s", "KILL", LIMIT.to_s, *command, chdir: directory, unsetenv_others: true, stdin_data: "")
   [output, status.exitstatus || "signal #{status.termsig}"]
-end
-
-def run!(...)
-  output, status = run(...)
-  status == 0 or abort("#{output}\nexit #{status}")
-  output
 end
 
 def show(name, result)
@@ -78,61 +70,6 @@ class Client
   end
 end
 
-def gem_scripts(name)
-  show(name, run(File.join(APPS, "gems"), "bundle", "exec", "ruby", "#{name}.rb"))
-end
-
-def installs
-  Dir.mktmpdir do |work|
-    File.write(File.join(work, "Gemfile"), "source \"https://rubygems.org\"\ngem \"rack\"\ngem \"rbtree\"\n")
-    settings = { "BUNDLE_PATH" => File.join(work, "gems") }
-    output, status = run(work, "bundle", "install", environment: settings)
-    show("bundle install", [output[/^Bundle complete!/].to_s, status])
-    show("bundle exec", run(work, "bundle", "exec", "ruby", "-e", "require 'rack'; require 'rbtree'; p Rack::Utils.parse_query('a=1&b=2'), RBTree[2, 1, 1, 0].keys", environment: settings))
-    output, status = run(work, "gem", "install", "rbtree", "--install-dir", File.join(work, "home"))
-    show("gem install", [output[/^Successfully installed rbtree/].to_s, status])
-  end
-end
-
-def rubicure
-  directory = File.join(APPS, "rubicure")
-  show("precure.rb", run(directory, "bundle", "exec", "ruby", File.expand_path("../../examples/rubicure/precure.rb", APPS)))
-end
-
-def mcp
-  call = ->(id, method, params) { { jsonrpc: "2.0", id: id, method: method, params: params } }
-  messages = [
-    call.(1, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "judge", version: "1" } }), { jsonrpc: "2.0", method: "notifications/initialized" },
-    call.(2, "tools/list", {}), call.(3, "tools/call", { name: "greet", arguments: { name: "PicoRuby", times: 2 } }), call.(4, "tools/call", { name: "break", arguments: {} }),
-    call.(5, "tools/call", { name: "greet", arguments: {} }), call.(6, "nonesuch", {}), call.(7, "ping", {})
-  ]
-  show("server.rb", run(File.join(APPS, "mcp"), "bundle", "exec", "ruby", "server.rb", input: messages.map { |message| "#{JSON.generate(message)}\n" }.join))
-end
-
-def framework(*command, results, summary)
-  output, status = run(File.join(APPS, "frameworks"), "bundle", "exec", *command)
-  abort(output) unless output.match?(summary)
-  puts output.scan(results).sort.map(&:inspect), output[summary], "exit #{status}"
-end
-
-def minitest = framework("ruby", "minitest_sample.rb", "--seed", "1", "--verbose", /^(\S+#\S+) = [\d.]+ s = (\S)$/, /^\d+ runs, .*$/)
-
-def test_unit = framework("ruby", "test_unit_sample.rb", "--verbose=verbose", /^  (test_\w+):\t+(\S)/, /^\d+ tests, .*$/)
-
-def rspec = framework("rspec", "rspec_sample_spec.rb", "--seed", "1", "--format", "documentation", /^  (passes|fails)( \(FAILED - \d+\))?$/, /^\d+ examples?, .*$/)
-
-def sinatra
-  directory, port = File.join(APPS, "sinatra"), free_port
-  serve(directory, "bundle", "exec", "rackup", "-o", "127.0.0.1", "-p", port) do |http|
-    client = Client.new(http, port)
-    %w[/ /hello/picoruby /redirect /halt /erb/world /json /count /count /count /static.txt /nosuch].each { |path| client.request("get", path) }
-    client.request("post", "/echo", { message: "posted" })
-    idle = TCPSocket.new("127.0.0.1", port)
-    puts "== beside an idle connection: #{Net::HTTP.get_response(URI("http://127.0.0.1:#{port}/")).code}"
-    idle.close
-  end
-end
-
 def new_rails_app(work)
   app = File.join(work, "judged")
   if ENV["RAILS_APP"]
@@ -176,5 +113,4 @@ def use_posts(client)
 end
 
 $stdout.sync = true
-name = ARGV.fetch(1)
-File.file?(File.join(APPS, "gems", "#{name}.rb")) ? gem_scripts(name) : send(name.tr("-", "_"))
+rails

@@ -23,6 +23,7 @@ module Bundler
     PICORUBY_REPOSITORY = "https://github.com/picoruby/picoruby.git".freeze
     PICORUBY_REVISION = "09dbb9d040f47916896aae265a44b62241381e14".freeze
     PICORUBY_SUBMODULES = %w[mrbgems/picoruby-mruby/lib/mruby mrbgems/mruby-compiler mrbgems/mruby-bin-mrbc mrbgems/picoruby-machine/lib/estalloc].freeze
+    EXTENSION_DIRECTORIES = "require 'json'; puts JSON.generate(Bundler.definition.specs.to_h { |spec| [spec.full_name, spec.extension_dir] })".freeze
     USAGE = <<~TEXT.freeze
       usage: bundle picoruby exec <script|command> [args]
              bundle picoruby build [--profile]
@@ -114,7 +115,7 @@ module Bundler
 
     def self.spinel_problem(binary)
       inputs = Spinel.inputs(Bundler.definition)
-      return "PicoRuby is not built with the gems of the :spinel group (#{inputs["names"].join(", ")})" if inputs && binary.nil?
+      return "PicoRuby is not built with the RubyGem packages of the :spinel group (#{inputs["names"].join(", ")})" if inputs && binary.nil?
       return if binary.nil?
       own = File.expand_path(binary) == built_binary(source_dir)
       return if !own && (inputs.nil? || ENV["PICORUBY"])
@@ -141,6 +142,12 @@ module Bundler
     end
 
     def self.bundled?(environment) = system(environment, "bundle", "check", out: File::NULL, err: File::NULL, unsetenv_others: true)
+
+    def self.extension_directories(environment)
+      output, status = Open3.capture2(environment, "ruby", "-rbundler", "-e", EXTENSION_DIRECTORIES, unsetenv_others: true)
+      status.success? or raise "picoruby: Bundler on PicoRuby does not tell where the RubyGem packages are"
+      JSON.parse(output)
+    end
 
     def self.run(args)
       subcommand, *rest = args
@@ -186,15 +193,15 @@ module Bundler
         checks << [status.success? && out.start_with?("picoruby"), "picoruby binary: #{binary} RUBY_DESCRIPTION=#{out.strip.inspect}"]
         names = Spinel.names(Bundler.definition.dependencies)
         problem = spinel_problem(binary)
-        checks << [problem.nil?, "gems of the :spinel group: #{problem || names.join(", ")}"] if problem || names.any?
+        checks << [problem.nil?, "RubyGem packages of the :spinel group: #{problem || names.join(", ")}"] if problem || names.any?
       end
 
       if checks.first.first
         made = made_of?(binary)
         checks << [made, "#{home}: #{made ? "made of this binary" : "not made of this binary, run bundle picoruby build or exec"}"]
         bundled = made && bundled?(command_environment)
-        checks << [bundled, "gems of the bundle: #{bundled ? "installed" : "not installed for PicoRuby, bundle picoruby exec installs them"}"]
-        checks.concat(Extensions.report(binary, Bundler.definition.resolve.to_a, File.join(home, "lib/ruby/gems", RbConfig::CONFIG.fetch("ruby_version"), "extensions"))) if bundled
+        checks << [bundled, "RubyGem packages of the bundle: #{bundled ? "installed" : "not installed for PicoRuby, bundle picoruby exec installs them"}"]
+        checks.concat(Extensions.report(binary, extension_directories(command_environment))) if bundled
       end
       checks.each { |ok, message| puts "#{{ true => "ok", false => "NG", nil => "??" }.fetch(ok)} #{message}" }
       checks.none? { |ok, _| ok == false } ? 0 : 1

@@ -1,43 +1,27 @@
 # The mrbgems
 
-`examples/build_config/host-bundler.rb`, the build config of `bundle picoruby build`, adds these mrbgems to PicoRuby. Each closes differences from CRuby without which an app of `test/apps` fails.
+`examples/build_config/host-bundler.rb`, the build config of `bundle picoruby build`, adds these mrbgems to PicoRuby. Each closes a difference from CRuby in the mechanism that it comes from. None adds or replaces a method for one class at a time, so a class, a method or a constant that PicoRuby lacks is missing.
 
 | mrbgem | Gembox | What it does |
 | --- | --- | --- |
-| `picoruby-cruby-core` | `cruby-core` | Methods of CRuby's core classes, in Ruby |
-| `picoruby-core-gaps` | `cruby-core` | What Ruby code cannot reach: corrections of the VM and the compiler, and methods in C |
-| `picoruby-strscan-mruby-regexp` | `cruby-core` | PicoRuby's `StringScanner` on the `Regexp` of this build |
+| `picoruby-core-gaps` | `cruby-core` | Corrections of the VM and the compiler |
 | `picoruby-frame-native` | `cruby-core` | CRuby's labels in a backtrace, and the bindings of the running frames |
-| `picoruby-cruby-api` | `cruby-core` | CRuby's C API, for the C extensions of gems |
+| `picoruby-cruby-api` | `cruby-core` | CRuby's C API, for the C extensions of RubyGem packages |
 | `hal-task-poll` | `cruby-posix` | A scheduler that waits for file descriptors while no thread can run |
-| `picoruby-thread-inside-c` | `cruby-posix` | Threads that wait inside a block that a C function calls |
-| `picoruby-posix-native` | `cruby-posix` | Processes and files of a POSIX system |
+| `picoruby-thread-inside-c` | `cruby-posix` | The other threads run while a C function of an extension waits |
 
-## Built-in gems that are left out or replaced
+## Built-in mrbgems that are left out or replaced
 
 `mruby-regexp`, which mruby ships, takes the place of `picoruby-regexp`, and `mruby-socket` that of `picoruby-socket`. The gemboxes add the two. `host-bundler.rb` takes these out of what `default.rb` of PicoRuby has:
 
-| Gems | Reason |
+| mrbgems | Reason |
 | --- | --- |
 | `picoruby-regexp`, `picoruby-regexp-ext`, `picoruby-string-grapheme` | They are `picoruby-regexp` or depend on it |
 | `picoruby-net-http`, `picoruby-net-ntp`, `picoruby-net-mqtt`, `picoruby-net-websocket`, `picoruby-drb` | They depend on `picoruby-socket` |
-| `picoruby-rubygems`, `picoruby-date`, `picoruby-strscan`, `picoruby-sqlite3`, `picoruby-yaml`, `picoruby-prism`, `picoruby-openssl`, `picoruby-digest`, `picoruby-zlib`, `mruby-stringio` | `require` would take them instead of the library of CRuby or the gem of that name |
+| `picoruby-rubygems`, `picoruby-date`, `picoruby-strscan`, `picoruby-sqlite3`, `picoruby-yaml`, `picoruby-prism`, `picoruby-openssl`, `picoruby-digest`, `picoruby-zlib`, `mruby-stringio` | `require` would take them instead of the library of CRuby or the RubyGem of that name |
 | `picoruby-bin-picoirb`, `picoruby-dfu`, `picoruby-rapicco`, `picoruby-shell`, `picoruby-bin-r2p2` | They depend on one of the above |
 
-`require` of such a library loads what CRuby loads: the Ruby files of the gem and the extension that its `extconf.rb` builds.
-
-`StringScanner` is PicoRuby's own. `picoruby-strscan` depends on `picoruby-regexp`, so `picoruby-strscan-mruby-regexp` compiles its files and adds `Regexp#__smatch`, which it calls.
-
-## Core classes in Ruby
-
-`picoruby-cruby-core` is compiled into the binary. `mrbgem.rake` lists its files in the order they are loaded in.
-
-- `features.rb` has `CRubyFeatures`, which answers a `require` with a block instead of a file. `CRubyFeatures.register` names the feature. The block runs at the first `require`. `ripper` is one: it is the translation that the prism gem has. A `require` of a file that another thread is loading waits for it, as on CRuby. PicoRuby alone answers `false` at once, and `bundle install` with its download threads then met a half-loaded file. `load(file, true)` evaluates the file in a module, which Bundler does with a plugin. A name that a file in one of the directories of `$LOAD_PATH` has answered is not searched again, so a gem that comes in front of a library that Bundler has loaded does not load it twice.
-- `implicit_conversion.rb` has `CRubyCoreConvert`, by which an argument goes through `to_str` or `to_hash`.
-- `cruby_tables.rb`, next to `mrbgem.rake`, asks the CRuby that builds PicoRuby for the names of its encodings and for the characters of `\p{Default_Ignorable_Code_Point}`, which `mruby-regexp` does not know. The tables go into the build directory.
-- `encode.rb` converts UTF-8 to UTF-16 or UTF-32. A `String` is in UTF-8 or BINARY only. One in another encoding is BINARY and keeps the name in an instance variable, which `force_encoding` sets. A conversion that is not supported raises `Encoding::ConverterNotFoundError`.
-- `marshal.rb` gives `Marshal.dump` of PicoRuby the argument for an IO.
-- `range.rb` has `Range#bsearch` for a range of two Integers.
+`require` of such a library loads what CRuby loads: the Ruby files of the RubyGem and the extension that its `extconf.rb` builds.
 
 ## The VM and the compiler
 
@@ -60,25 +44,13 @@ mruby keeps the name of the method for each frame of a backtrace. `backtrace_lab
 
 `hal-task-poll` is the port of `mruby-task` for POSIX with `poll` in place of the sleep of the idle scheduler. `IOWatch.start(thread, reads, writes)` has a thread woken when one of the descriptors is ready.
 
-mruby raises a `ThreadError` when a thread waits inside a block that a C function calls, as Bundler does for its workers in the block of a `Hash.new`. `Thread.__run_others` of `picoruby-thread-inside-c` runs the other threads there, on top of the one that waits. When nothing can wake that one any more, it gets a `ThreadError`.
+An extension that calls `rb_thread_call_without_gvl` waits inside a C function. `Thread.__run_others` of `picoruby-thread-inside-c` runs the other threads there, on top of the one that waits.
 
-## Files and processes
-
-| Of `PosixNative` | What it does |
-| --- | --- |
-| `spawn(command, in, out, err, pgroup)` | Runs `/bin/sh -c command` on the three descriptors, closes the others and gives the pid |
-| `stop_tick` | Stops the interval timer that drives the scheduler. It would stay through `exec` and end the new program with `SIGALRM` |
-| `OPEN_FLAGS` | The value of the platform and that of `mruby-io` for each `O_*` |
-
-`process_system.rb` has `Kernel#system`, `Process.spawn` and `Process.exec` on these. `io.rb` refuses to open a file in an encoding other than UTF-8 and BINARY. `File.chown` is in C, and `io/wait` is a feature that is always there. `io_constants.rb` gives `File::Constants` the values of the platform.
-
-## C extensions of gems
-
-`RUBY_ENGINE` is `"ruby"` for programs. PicoRuby's own methods go on seeing `"mruby"` (`engine.rb` of `picoruby-cruby-api`).
+## C extensions of RubyGem packages
 
 ### How one is built
 
-`lib/bundler/picoruby/extensions.rb` runs the `extconf.rb` of the gem unchanged on CRuby and then `make`. `RUBYOPT=-rpicoruby_target` loads a file that changes the keys of `RbConfig` that name the headers, the library and the suffix of an extension, `mrbso`. The headers are those of the CRuby that runs. `headers.rb` writes changed copies of a few of them in front: where a macro reads the memory of an object, it calls a function of `picoruby-cruby-api`. The build of PicoRuby stops when a rule for that finds nothing.
+`lib/bundler/picoruby/extensions.rb` runs the `extconf.rb` of the RubyGem unchanged on CRuby and then `make`. `RUBYOPT=-rpicoruby_target` loads a file that changes the keys of `RbConfig` that name the headers, the library and the suffix of an extension, `mrbso`. The headers are those of the CRuby that runs. `headers.rb` writes changed copies of a few of them in front: where a macro reads the memory of an object, it calls a function of `picoruby-cruby-api`. The build of PicoRuby stops when a rule for that finds nothing.
 
 `functions.rb` reads the prototypes of these headers. `methods.txt` has the functions that equal a method, and `src` the others. Each function that the headers declare and neither of the two has becomes one that raises `NotImplementedError` with its name. `CRubyApi.exports` lists the functions that are there. `extensions.rb` makes from it the library that `have_func` links with, and `bundle picoruby doctor` compares it with what an extension calls.
 
@@ -93,3 +65,5 @@ CRuby's GC scans the C stack for what an extension keeps in a variable. mruby ke
 mruby's GC has no mark function for a data object. `cruby_api.c` runs the `dmark` of an extension at the end of each call from Ruby, after a block of C code and in `collect`, and keeps what it marks in a hidden instance variable.
 
 `rb_thread_call_without_gvl` runs the function on a thread of the system while the other threads of PicoRuby go on.
+
+A trace point is not supported: to enable one for a raise raises `NotImplementedError`.

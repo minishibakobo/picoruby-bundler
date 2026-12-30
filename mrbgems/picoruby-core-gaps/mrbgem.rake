@@ -4,11 +4,8 @@ MRuby::Gem::Specification.new('picoruby-core-gaps') do |spec|
   spec.license = 'MIT'
   spec.author  = 'bash0C7'
   spec.add_dependency 'mruby-compiler'
-  spec.add_dependency 'mruby-string-ext'
-  spec.add_dependency 'mruby-encoding'
-  spec.add_dependency 'picoruby-encoding-ext'
   spec.add_dependency 'picoruby-ruby2_keywords'
-  spec.summary = "What CRuby's core does and mruby's does not, in places that Ruby code cannot reach: ruby2_keywords, BEGIN, the alias of a global variable, the name of an encoding on a String, and === of a module in rescue"
+  spec.summary = "Corrections of mruby's VM and compiler: ruby2_keywords, BEGIN, the alias of a global variable, and === of a module in rescue"
 
   compiler = build.gems['mruby-compiler']
   mruby = "#{MRUBY_ROOT}/mrbgems/picoruby-mruby/lib/mruby/src"

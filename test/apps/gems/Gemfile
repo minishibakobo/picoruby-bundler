@@ -1,3 +1,0 @@
-source "https://rubygems.org"
-
-%w[concurrent-ruby date ffi fiddle herb ruby-ll oga prism nio4r nokogiri rails-html-sanitizer bindex bcrypt sqlite3 syslog msgpack ox redcarpet RedCloth oj google-protobuf snappy zstd-ruby rbtree].each { gem it }

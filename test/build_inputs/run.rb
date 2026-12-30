@@ -122,16 +122,16 @@ sample do |it|
   problem = ->(recorded, now) { Bundler::Picoruby::Spinel.problem(recorded, now) }
   check("the same group is no problem", nil) { problem.call(values, values) }
   check("no group and no build with one are no problem", nil) { problem.call(nil, nil) }
-  check("a group that the build lacks", "PicoRuby was built without the gems of the :spinel group (a)") { problem.call(nil, values) }
-  check("a group that the Gemfile lacks", "PicoRuby was built with gems of a :spinel group that the Gemfile no longer has (a)") { problem.call(values, nil) }
+  check("a group that the build lacks", "PicoRuby was built without the RubyGem packages of the :spinel group (a)") { problem.call(nil, values) }
+  check("a group that the Gemfile lacks", "PicoRuby was built with RubyGem packages of a :spinel group that the Gemfile no longer has (a)") { problem.call(values, nil) }
   check("another version of a dependency", "the :spinel group has changed since PicoRuby was built: b") { problem.call(values, values.merge("gems" => { "a" => "1", "b" => "2" })) }
   check("a spinel that is not there leaves the build usable", nil) { problem.call(values, values.merge("compiler" => nil)) }
 end
 
 Dir.mktmpdir do |build|
   record, object = File.join(build, "build_inputs.json"), File.join(build, "a.o")
-  file = File.expand_path("../../mrbgems/picoruby-cruby-core/mrblib/range.rb", __dir__)
-  path, rule = "mrbgems/picoruby-cruby-core/mrblib/range.rb", "mrbgems/picoruby-cruby-core/mrbgem.rake"
+  file = File.expand_path("../../mrbgems/picoruby-cruby-api/mrblib/extensions.rb", __dir__)
+  path, rule = "mrbgems/picoruby-cruby-api/mrblib/extensions.rb", "mrbgems/picoruby-cruby-api/mrbgem.rake"
   time = File.stat(file).mtime
   stale = lambda do |changed|
     inputs = Object.new
@@ -157,7 +157,7 @@ end
 
 files = PICORUBY::BUILD_FILES.map { |path| path.delete_prefix("#{File.expand_path("../..", __dir__)}/") }
 tracked = IO.popen(%w[git ls-files mrbgems examples/build_config], chdir: File.expand_path("../..", __dir__), &:readlines).map(&:chomp).reject { |path| path.end_with?(".md") }
-check("every file of the mrbgems and the build configs is an input", [true, []]) { [tracked.size > 50, tracked - files] }
+check("every file of the mrbgems and the build configs is an input", [true, []]) { [tracked.size > 20, tracked - files] }
 
 puts $failed ? "FAIL build_inputs" : "PASS build_inputs"
 exit !$failed

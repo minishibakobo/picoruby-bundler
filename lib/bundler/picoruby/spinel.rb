@@ -67,7 +67,7 @@ module Bundler
       end
 
       def self.write(directory, inputs, gemfile)
-        raise Error, "the gems of the :spinel group (#{inputs["names"].join(", ")}) need spinel: set SPINEL to its path or put it on PATH" unless compiler
+        raise Error, "the RubyGem packages of the :spinel group (#{inputs["names"].join(", ")}) need spinel: set SPINEL to its path or put it on PATH" unless compiler
         FileUtils.rm_rf(directory)
         FileUtils.mkdir_p(directory)
         environment = { "BUNDLE_GEMFILE" => gemfile, "SPINEL" => compiler }
@@ -84,8 +84,8 @@ module Bundler
 
       def self.problem(recorded, inputs)
         return if recorded == inputs
-        return "PicoRuby was built without the gems of the :spinel group (#{inputs["names"].join(", ")})" if recorded.nil?
-        return "PicoRuby was built with gems of a :spinel group that the Gemfile no longer has (#{recorded["names"].join(", ")})" if inputs.nil?
+        return "PicoRuby was built without the RubyGem packages of the :spinel group (#{inputs["names"].join(", ")})" if recorded.nil?
+        return "PicoRuby was built with RubyGem packages of a :spinel group that the Gemfile no longer has (#{recorded["names"].join(", ")})" if inputs.nil?
         changed = (recorded["gems"].to_a - inputs["gems"].to_a | inputs["gems"].to_a - recorded["gems"].to_a).map(&:first).uniq.sort
         changed.concat(recorded["names"] - inputs["names"] | inputs["names"] - recorded["names"]).uniq!
         changed << "spinel-mrbgem" if recorded["tool"] != inputs["tool"]

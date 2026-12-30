@@ -28,7 +28,6 @@ if ENV.delete("PICORUBY_RUBY_SEARCH") == "true" && ARGV.first && !ARGV.first.inc
   ARGV[0] = found if found
 end
 $0 = source ? "-e" : ARGV.first || "-"
-Process.argv0
 
 $LOAD_PATH.unshift(*includes.map { File.expand_path(it) })
 features.each { require it }

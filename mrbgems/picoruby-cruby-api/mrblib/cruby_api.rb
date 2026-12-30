@@ -22,7 +22,7 @@ module CRubyApi
   def self.run_others(descriptor)
     thread = Thread.current
     IOWatch.start(thread, [descriptor], [])
-    Thread.__run_others(true)
+    Thread.__run_others
   ensure
     IOWatch.stop(thread)
   end
@@ -31,8 +31,6 @@ module CRubyApi
 end
 
 module CRubyApi
-  @on_raise = {}
-
   def self.describe(cache)
     path = File.join(cache, digest, "functions")
     unless File.file?(path)
@@ -51,7 +49,7 @@ module CRubyApi
     raise unless File.directory?(path)
   end
 
-  def self.provides?(feature) = [feature, "#{feature}.so"].any? { CRubyFeatures::LOADERS.key?(it) || $LOADED_FEATURES.include?(it) || !Kernel.__send__(:extern, it).nil? }
+  def self.provides?(feature) = [feature, "#{feature}.so"].any? { $LOADED_FEATURES.include?(it) || !Kernel.__send__(:extern, it).nil? }
 
   def self.frames
     locations = caller_locations(0).to_a
@@ -73,18 +71,5 @@ module CRubyApi
     method.nil? || location.base_label.end_with?(method.to_s)
   end
 
-  def self.on_raise(point, &block)
-    @on_raise[point] = block
-    CRubyCoreRaise.on_raise = method(:raised)
-  end
-
-  def self.raised(exception)
-    return if @tracing || exception.frozen?
-    @tracing = true
-    begin
-      @on_raise.each_value { it.call(exception) }
-    ensure
-      @tracing = false
-    end
-  end
+  def self.on_raise(_point) = raise(NotImplementedError, "PicoRuby has no trace point for a raise")
 end
