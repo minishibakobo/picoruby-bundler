@@ -1,66 +1,49 @@
 # picoruby-bundler
 
-Usage is in README.md; the layout and the shape of tests are in DEVELOPMENT.md. Read both in full before starting work. How the mrbgems work is in mrbgems/README.md; read the sections of the ones you change.
-
 ## Goal
 
-Grow the mruby ecosystem, with the gems that exist for CRuby as its entrance. Find what stops those gems on PicoRuby and lower each hurdle in the place where it helps the most programs, so that both the gems and PicoRuby come close to running unmodified and PicoRuby itself stays small.
+A generator that turns a RubyGem into what runs on PicoRuby, by mechanical rules, one RubyGem at a time, and keeps doing so while CRuby and PicoRuby change.
 
-A standard Rails app is the main measure: it uses most of CRuby's standard library and meets every kind of hurdle found so far. The bar is that the gem or app works: the same return values, output, exception classes and exit status as CRuby. The wording of an error message may differ.
+- Input: an unmodified RubyGem, the CRuby at hand (its source and headers) and a revision of PicoRuby.
+- Output: code or a binary that runs on PicoRuby.
+- The same input gives the same output to the last byte, whenever it is made. Nobody decides or touches up anything in between.
+- It works when the program gives the same output and exit status as on CRuby. A standard Rails app is the main measure.
 
-Fix a difference when a gem, an app or a test that someone wants to run fails because of it. When nothing is known to fail, leave it. `bundle picoruby doctor` answers whether a gem can run, and the tests that compare with CRuby answer what differs, so no list of differences is kept. An issue is only for what is decided to be fixed.
+## Never
 
-Do not make fixes tailored to a particular gem or framework. Fix the behavior that differs, not the gem that showed it. For example, when `Bundler.require` behaved differently for a gem without a file of its name, do not handle that gem alone; follow every branch of CRuby's `Bundler::Runtime#require` and match each one.
+- Write the name of a particular RubyGem, class, module, method, constant, C function or line of PicoRuby in the generator or its settings. Read names from the input. There are no exceptions, and no list of exceptions.
+- Define, redefine or make up for a class, a method or a function of CRuby by hand. They go on changing, so this never ends.
+- Replace lines in the source of PicoRuby or mruby, or patch an installed RubyGem.
+- Skip, narrow or loosen a check to make it pass.
 
-## How to clear a hurdle
+When no mechanical rule is found, stop and tell the person who asked. Do not fill the gap by hand.
 
-Take the first of these that works.
+Calling a method in the ordinary way is no violation.
 
-1. **Use what CRuby uses.** The Ruby files of the gem and its C extension, built by its own `extconf.rb`. When the extension meets a gap, close it in `picoruby-cruby-api`, for all extensions.
-2. **Make it for PicoRuby.** When no gem depends on the tool or library, make a small one that keeps the way of writing people know and states what it does not support. [picorake](https://github.com/minishibakobo/picorake), which reads Rakefiles, is the model. When other gems depend on it, make it run as it is.
-3. **Leave the difference as the specification.** For example, a `String` is in UTF-8 or BINARY only.
-4. **Narrow it.** Support the part that gems call, not the whole library.
-5. **Fix it where it belongs.** An mrbgem, PicoRuby or mruby, a small gem loaded at run time, or the gem that relies on the behavior. For speed, or for the mruby/c VM, [spinel-mrbgem](https://github.com/minishibakobo/spinel-mrbgem) turns Ruby code into native code.
+## RubyGem and mrbgem
 
-- What is not supported raises a clear error. It never gives a wrong result silently.
-- Signatures, encryption and HTML sanitizing can be narrowed, but what remains has to be correct.
-- Prefer a form that also works on a microcontroller. Boards differ widely, so working at a practical level on a host PC is enough. Speed and fitting a small board are separate work.
-- Sockets, processes, databases and other parts made for a PC can stay for a host PC only. Keep them in mrbgems apart from the ones a board can use, so that each group can become a gembox.
+They are different things. A RubyGem is a package of CRuby. An mrbgem is a part of mruby or PicoRuby that is compiled into the binary. Always write which one is meant, and never "gem" alone.
 
-## Where changes go
+## Checks
 
-Edit only this repository. Do not patch the checkout of PicoRuby or mruby, or an installed gem. A fix that belongs there is proposed to its repository as a pull request, which is opened only when the owner of this repository asks for it. Until then it is kept as a patch in `upstream`. Such a proposal never blocks work here: take the next step of the order meanwhile, and remove it when the fix has arrived.
+`ruby test/run.rb` runs all, with the `ruby` that is the CRuby at hand.
 
-| Kind of difference | Place |
-| --- | --- |
-| How the files of `.bundle/picoruby` are written, or a `bundle picoruby` subcommand | `lib/bundler/picoruby.rb` |
-| Which bundle a program on PicoRuby gets | `picoruby/lib/picoruby_bundler.rb` |
-| What a program on PicoRuby asks RubyGems or Bundler on CRuby | `lib/bundler/picoruby/*.rb` |
-| Bundler, RubyGems or RbConfig behaves differently on PicoRuby | `picoruby/lib/<feature>.rb`, named after CRuby's feature name |
-| What RubyGems and Bundler do in a directory of `bundle picoruby install` | `picoruby/prefix/rubygems/defaults/mruby.rb` |
-| A `ruby` command line that a program on PicoRuby starts runs differently | `picoruby/bin/ruby.rb` |
-| A C extension calls a function of CRuby's C API that is missing or behaves differently | `methods.txt` of `picoruby-cruby-api` when the function equals a method, else its `src`. The check goes in `test/extension` |
-| How a C extension is built, or what `bundle picoruby doctor` says of it | `lib/bundler/picoruby/extensions.rb` |
-| Any other CRuby standard library, or core class or method is missing or behaves differently | The place that "How to clear a hurdle" gives. An mrbgem goes in `mrbgems/` |
-| The VM semantics or the compiler differs, and a gem or an app fails because of it | `corrections.rb` of `picoruby-core-gaps` |
-| Nothing is known to fail | Nowhere. A name in the method list of a test that PicoRuby cannot match gets the reason in `unsupported.txt` |
+| Check | What it asks | File |
+| --- | --- | --- |
+| A | No hand-written file here defines, changes or lists what CRuby has, or replaces a line of PicoRuby | `test/names/check.rb` |
+| B | The same input gives the same bytes twice | `test/repeat.rb` |
+| C | A class, a method and a C function with random names, added to the source of CRuby, work on PicoRuby with nothing changed here | `test/unknown.rb` |
+| Apps | An app that `rails new` makes behaves as on CRuby | `test/apps/run.rb` |
 
-## Tracing a difference
+- Nothing else starts until check A passes.
+- A check that cannot pass yet fails. It is not skipped.
+- Check A reads every file here, itself included. `ruby test/names/check.rb <directory>` applies it to another checkout.
+- The checks call `bin/generate <RubyGem file> <source of CRuby> <revision of PicoRuby> <output directory>` with the CRuby at hand and run `bin/ruby` of the output directory.
+- `PICORUBY_REVISION` chooses the revision, else the newest is taken. `CRUBY_SOURCE` chooses the source, else that of the running version is fetched.
 
-- Run the same probe on CRuby and PicoRuby and show the difference in their output before fixing it.
-- Follow the source that decides the behavior line by line and find the line that causes it. With `<picoruby>` as the PicoRuby checkout that `rake picoruby` makes in `test/cache/picoruby/<revision>`, the main places are:
-  - Ruby parts of PicoRuby's built-in gems: `<picoruby>/mrbgems/<gem>/mrblib`
-  - mruby's VM: `<picoruby>/mrbgems/picoruby-mruby/lib/mruby/src/vm.c`
-  - PicoRuby's compiler: `<picoruby>/mrbgems/mruby-compiler/src/codegen.c`
-- In a control experiment, change one variable only.
-- Probes and stand-ins (stubs, swapped constants) used only to investigate one difference go in `tmp/` and are never used as the fix. Tools that also serve other investigations go in `tools/` and are committed.
+## Work
 
-## Tests
-
-- Every fix comes with a test in the shape described under "Tests" in DEVELOPMENT.md.
-
-## Before a commit
-
-- Run the whole suite with `rake test`, and `rake picoruby:verify` after a change of `mrbgems`, the build config or the build. The only SKIPs allowed are those with a reason in `unsupported.txt`.
-- Write no comments in code. Put the reasons in the commit message body. `rake test:static`, a part of `rake test`, checks this and what RuboCop's `Lint` finds in the files for CRuby. An intended line gets an entry with its reason in `test/static/allowed.txt`; do not turn a cop off.
-- Write development tools in Ruby. Read code structure with Prism.
+- Write tools in Ruby or Shell. Write no comments in code. Reasons go in the commit message.
+- Read code structure with Prism.
+- Send no pull request, issue or comment to PicoRuby or mruby. Open a pull request here only when asked.
+- Report what was confirmed apart from what is assumed, and failures as they are.

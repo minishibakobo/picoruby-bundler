@@ -1,3 +1,0 @@
-RbConfig.expand
-RbConfig.fire_update!
-RbConfig.ruby

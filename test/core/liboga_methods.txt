@@ -1,2 +1,0 @@
-Oga::XML::Lexer#advance_native
-Oga::XML::Lexer#reset_native

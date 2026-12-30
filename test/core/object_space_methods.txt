@@ -1,2 +1,0 @@
-ObjectSpace.garbage_collect
-ObjectSpace._id2ref

@@ -1,6 +1,0 @@
-defined?(DRb)
-DRb::DRbError
-DRb::DRbServerNotFound
-DRb.current_server
-DRb.start_service
-DRbObject.new_with_uri

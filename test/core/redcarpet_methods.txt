@@ -1,2 +1,0 @@
-Redcarpet::Markdown#render
-Redcarpet::Render::SmartyPants.render

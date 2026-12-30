@@ -1,6 +1,0 @@
-MRuby::GemBox.new do |conf|
-  conf.gem gemdir: "#{MRUBY_ROOT}/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-socket"
-  conf.gem gemdir: "hal-task-poll"
-  conf.gem gemdir: "picoruby-thread-inside-c"
-  conf.gem gemdir: "picoruby-posix-native"
-end

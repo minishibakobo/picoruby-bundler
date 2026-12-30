@@ -1,3 +1,0 @@
-Zlib::Inflate#inflate
-Zlib::GzipWriter
-Zlib::GzipReader#each_line

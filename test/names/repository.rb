@@ -1,0 +1,74 @@
+require "open3"
+require_relative "scan_c"
+require_relative "scan_ruby"
+require_relative "scan_text"
+
+class Repository
+  RUBY = /\.(?:rb|rake|gemspec|ru|gembox)\z|(?:\A|\/)(?:Rakefile|Gemfile)\z/
+  C = /\.(?:c|h|cc|cpp|inc|y)\z/
+
+  def initialize(directory, cruby, picoruby)
+    @directory, @cruby, @picoruby = directory, cruby, picoruby
+  end
+
+  def files
+    @files ||= begin
+      output, status = Open3.capture2("git", "-C", @directory, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+      status.success? ? output.split("\0").uniq.select { |file| File.symlink?(path(file)) || File.exist?(path(file)) }.sort : raise("no repository in #{@directory}")
+    end
+  end
+
+  def findings
+    trees = files.to_h { |file| [file, tree(file)] }
+    facts = RubyFacts.new(@cruby)
+    trees.each_value { |tree| facts.read(tree) if tree }
+    facts.settle
+    files.flat_map { |file| scan(file, trees[file], facts) } + names_of_files
+  end
+
+  private
+
+  def path(file) = File.join(@directory, file)
+
+  def readable?(file) = File.file?(path(file)) && !File.symlink?(path(file)) && text(file).then { |text| text.valid_encoding? && !text.include?("\0") }
+
+  def text(file) = File.binread(path(file)).force_encoding("UTF-8")
+
+  def tree(file)
+    return unless readable?(file) && !file.match?(C)
+
+    tree = RubyScan.tree(text(file))
+    tree if tree && (file.match?(RUBY) || text(file).match?(/\A#!.*ruby/) || code?(tree))
+  end
+
+  def code?(node)
+    case node
+    when Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::BlockNode, Prism::HashNode, Prism::ArrayNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::LocalVariableWriteNode, Prism::MultiWriteNode then true
+    else node.compact_child_nodes.any? { |child| code?(child) }
+    end
+  end
+
+  def scan(file, tree, facts)
+    return [Finding.new(file, 1, "file that the check cannot read", "")] unless readable?(file)
+
+    common = { file: file, cruby: @cruby, picoruby: @picoruby }
+    content = text(file)
+    return RubyScan.new(tree, line: 1, facts: facts, **common).findings + data_of(content, common) if tree
+    return [Finding.new(file, 1, "file that the check cannot read", "not Ruby")] if file.match?(RUBY)
+    return CScan.new(content, line: 1, **common).findings if file.match?(C)
+
+    TextScan.new(content, **common).findings + CScan.new(content, line: 1, **common).findings
+  end
+
+  def data_of(content, common)
+    data = content[/^__END__\n(.*)\z/m, 1]
+    data ? TextScan.new(data, **common).findings : []
+  end
+
+  def names_of_files
+    files.group_by { |file| File.dirname(file) }.flat_map do |directory, list|
+      names = list.map { |file| File.basename(file, ".*") }.uniq.select { |name| @cruby.distinctive?(name) }
+      names.size > 1 ? [Finding.new(directory, 1, "table of names", names.join(" "))] : []
+    end
+  end
+end

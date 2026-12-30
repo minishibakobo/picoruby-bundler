@@ -1,1 +1,0 @@
-raise ArgumentError, "brqraising fails"

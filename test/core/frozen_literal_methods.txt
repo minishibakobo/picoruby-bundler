@@ -1,4 +1,0 @@
-String#<<
-Array#<<
-Hash#[]=
-Symbol#to_s

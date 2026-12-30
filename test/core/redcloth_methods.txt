@@ -1,2 +1,0 @@
-RedCloth::TextileDoc#to_html
-RedCloth::TextileDoc#to_latex
