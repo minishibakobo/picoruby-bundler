@@ -15,6 +15,7 @@
 #define UNIT 64
 #define BODY(view) ((VALUE)((view) + 1))
 #define VIEW(body) ((struct view *)(body) - 1)
+#define RAISED 6
 #define COUNT(list) (sizeof(list) / sizeof(*(list)))
 #define TRUTH(v) ((v) ? Qtrue : Qfalse)
 
@@ -75,7 +76,6 @@ static long gathered_count, gathered_room;
 static VALUE **addresses;
 static long address_count, address_room;
 static word *address_seen;
-static VALUE pending = Qnil;
 static ID *near_names;
 static size_t near_room;
 static struct { ID id; uint32_t name; } *far_names;
@@ -194,13 +194,15 @@ in(word v)
 }
 
 static struct view *adopt(word v);
+static int filled(word v);
 static struct view *foreign(word v) { return side_foreign(v) ? side_foreign(v) : adopt(v); }
+static int ours(word v) { return side_kind(v) == KIND_FOREIGN && (side_foreign(v) || filled(v)); }
 
 static word
 outward(VALUE v)
 {
-    if (!SPECIAL_CONST_P(v) && !loose(v) && side_kind(v) == KIND_FOREIGN) {
-        VALUE body = BODY(foreign(v));
+    if (!SPECIAL_CONST_P(v) && !loose(v) && side_kind(v) == KIND_FOREIGN && side_foreign(v)) {
+        VALUE body = BODY(side_foreign(v));
         if (RB_BUILTIN_TYPE(body) == T_SYMBOL) return side_name(far_name(rb_sym2id(v)));
     }
     if (forward_count) {
@@ -789,7 +791,7 @@ view_open(word object)
       default:
         view = view_new(sizeof(struct RBasic));
         view->size = sizeof(struct RBasic);
-        bind(view, object, kind);
+        bind(view, object, kind == KIND_FOREIGN ? KIND_OTHER : kind);
         stamp(view, kind == KIND_CLASS ? T_CLASS : kind == KIND_SINGLE ? T_CLASS | RUBY_FL_SINGLETON : kind == KIND_MODULE ? T_MODULE : kind == KIND_INCLUDED ? T_ICLASS : kind == KIND_PLAIN ? T_OBJECT : T_DATA);
         break;
     }
@@ -842,7 +844,7 @@ root_view(VALUE v, size_t size)
     if (SPECIAL_CONST_P(v)) absent("content of a value without content");
     if (loose(v)) return (void *)v;
     view = find(v);
-    if (!view && side_kind(v) == KIND_FOREIGN) {
+    if (!view && ours(v)) {
         view = foreign(v);
         touch(view);
         return (void *)BODY(view);
@@ -1055,6 +1057,15 @@ root_owned(void *body, VALUE self)
 }
 
 VALUE
+root_lent(void *body)
+{
+    struct own *entry;
+    if (bare) return 0;
+    for (entry = *own_place(body); entry; entry = entry->next) if (entry->body == body) return in(side_bearer(entry->home));
+    return 0;
+}
+
+VALUE
 root_own(void *body, VALUE self, int argc, const VALUE *argv)
 {
     word me = outward(self), *words = OUTWARD(argc, argv);
@@ -1074,10 +1085,12 @@ define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access
     word home = outward(klass);
     uint32_t name = far_name(mid);
     struct own *entry;
+    static word kept;
     if (starting && side_defined_here(home, name)) {
         entry = malloc(sizeof(struct own));
         entry->body = (void *)body;
         entry->home = home;
+        if (home != kept) side_keep(kept = home);
         entry->name = name;
         entry->next = *own_place((void *)body);
         *own_place((void *)body) = entry;
@@ -1150,11 +1163,14 @@ rb_get_alloc_func(VALUE klass)
     return allocate_far;
 }
 
+static int filled(word v) { return rb_get_alloc_func(in(side_real_class(side_class_of(v)))) != allocate_far; }
+
 static int near_own(VALUE klass) { return starting && side_kind(side_variable(outward(klass), side_intern("__own__", 7))) == KIND_TRUE; }
 
 void
 rb_define_alloc_func(VALUE klass, rb_alloc_func_t func)
 {
+    if (near_own(klass) && side_class_filled(outward(klass))) return;
     side_variable_set(outward(klass), maker(), outward(ULONG2NUM((unsigned long)func)));
     if (!near_own(klass)) side_class_bearing(outward(klass), 1);
 }
@@ -1178,6 +1194,11 @@ adopt(word v)
     adopting = held;
     return side_foreign(v);
 }
+
+VALUE rb_backref_get(void) { return in(side_scoped(SCOPED_MATCH)); }
+void rb_backref_set(VALUE v) { side_scoped_set(SCOPED_MATCH, outward(v)); }
+VALUE rb_lastline_get(void) { return in(side_scoped(SCOPED_LINE)); }
+void rb_lastline_set(VALUE v) { side_scoped_set(SCOPED_LINE, outward(v)); }
 
 static VALUE
 class_at(VALUE outer, ID id, VALUE super, int module)
@@ -1434,20 +1455,33 @@ rb_protect(VALUE (*body)(VALUE), VALUE data, int *state)
 {
     int error;
     VALUE result = attempt(body, data, &error);
-    if (state) *state = error;
+    if (state) *state = error ? RAISED : 0;
     if (error) rb_set_errinfo(result);
     return error ? Qnil : result;
 }
 
-void rb_jump_tag(int state) { rb_exc_raise(pending); }
-VALUE rb_errinfo(void) { return NIL_P(pending) ? in(side_global(side_intern("$!", 2))) : pending; }
+void rb_jump_tag(int state) { rb_exc_raise(rb_errinfo()); }
 
-void
-rb_set_errinfo(VALUE exc)
+struct telling {
+    void *body;
+    int argc;
+    const VALUE *argv;
+};
+
+static VALUE
+telling_body(VALUE data)
 {
-    static int known;
-    if (!known++) rb_gc_register_address(&pending);
-    pending = exc;
+    struct telling *telling = (struct telling *)data;
+    return root_own(telling->body, root_lent(telling->body), telling->argc, telling->argv);
+}
+
+int
+root_told(void *body, int argc, const VALUE *argv)
+{
+    struct telling telling = {body, argc, argv};
+    int state;
+    VALUE result = rb_protect(telling_body, (VALUE)&telling, &state);
+    return state ? state : RTEST(result);
 }
 
 VALUE
@@ -1464,7 +1498,7 @@ VALUE
 rb_vrescue2(VALUE (*body)(VALUE), VALUE data, VALUE (*other)(VALUE, VALUE), VALUE other_data, va_list args)
 {
     int error;
-    VALUE result = attempt(body, data, &error), klass, held = pending;
+    VALUE result = attempt(body, data, &error), klass, held = rb_errinfo();
     if (!error) return result;
     while ((klass = va_arg(args, VALUE)) != 0) {
         if (!side_is_a(out(result), outward(klass))) continue;

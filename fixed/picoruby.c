@@ -200,6 +200,16 @@ side_become(word target, word source)
     mrb_write_barrier(mrb, to);
 }
 
+word side_scoped(enum scoped which) { return mrb_vm_svar_get(mrb, which == SCOPED_LINE ? MRB_SVAR_LASTLINE : MRB_SVAR_BACKREF).w; }
+void side_scoped_set(enum scoped which, word v) { mrb_vm_svar_set(mrb, which == SCOPED_LINE ? MRB_SVAR_LASTLINE : MRB_SVAR_BACKREF, value(v)); }
+
+int
+side_class_filled(word klass)
+{
+    enum mrb_vtype type = MRB_INSTANCE_TT(KLASS(klass));
+    return type == MRB_TT_CDATA || type == MRB_TT_OBJECT || type == 0;
+}
+
 void side_keep(word v) { mrb_gc_register(mrb, value(v)); }
 
 void
@@ -586,6 +596,7 @@ side_class_at(word outer, uint32_t name, word super, int module)
 
 word side_class_new(word super, int module) { return kept(mrb_obj_value(module ? mrb_module_new(mrb) : mrb_class_new(mrb, KLASS(super)))); }
 word side_single(word v) { return kept(mrb_singleton_class(mrb, value(v))); }
+word side_bearer(word klass) { return KLASS(klass)->tt == MRB_TT_SCLASS ? mrb_iv_get(mrb, value(klass), mrb_intern_lit(mrb, "__attached__")).w : klass; }
 word side_real_class(word klass) { return klass_word(mrb_class_real(KLASS(klass))); }
 
 word

@@ -7,6 +7,8 @@ struct RBasic;
 extern void absent(const char *) __attribute__((noreturn));
 extern void *root_view(unsigned long, unsigned long);
 extern int root_owned(void *, unsigned long);
+extern unsigned long root_lent(void *);
+extern int root_told(void *, int, const unsigned long *);
 extern unsigned long root_own(void *, unsigned long, int, const unsigned long *);
 extern void *root_guard(void *);
 extern void root_half_begin(unsigned long);

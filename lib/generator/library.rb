@@ -11,6 +11,26 @@ class Library
     PLACES.each { |place| copy(place) }
   end
 
+  def extend(built)
+    place = PLACES.last
+    built.each do |file, from|
+      next unless File.file?(File.join(PREFIX, place, file))
+
+      to = File.join(@output, place, file)
+      FileUtils.mkdir_p(File.dirname(to))
+      FileUtils.cp(from, to)
+      Library.lead(to)
+    end
+  end
+
+  def self.lead(file)
+    name = File.basename(file, NATIVE)
+    text = "__load_extension(File.join(__dir__, #{"#{name}#{NATIVE}".dump}), #{"Init_#{name}".dump})\n"
+    File.write("#{file}.rb", text)
+    plain = file.delete_suffix(NATIVE) + ".rb"
+    File.write(plain, text) unless File.exist?(plain)
+  end
+
   def path(feature)
     PLACES.map { |place| File.join(PREFIX, place, "#{feature.delete_suffix(".rb")}.rb") }.find { |file| File.file?(file) }
   end

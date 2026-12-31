@@ -1,6 +1,9 @@
 require "fileutils"
+require "json"
 require "rbconfig"
 require "tmpdir"
+require_relative "generator/core"
+require_relative "generator/cruby"
 require_relative "generator/interpreter"
 require_relative "generator/library"
 require_relative "generator/packages"
@@ -13,10 +16,33 @@ class Generator
   end
 
   def run
-    FileUtils.mkdir_p(@output)
+    FileUtils.mkdir_p(File.join(@output, "engine"))
+    Dir.mktmpdir { |work| make(ENV["GENERATOR_WORK"] || work) }
+  end
+
+  private
+
+  def make(work)
     library = Library.new(@output)
     library.write
-    Packages.new(@rubygems, @output).write
-    Interpreter.new(@picoruby, @cruby, library, @output).write
+    cruby = Cruby.new(@cruby, work, "#{@output}.log")
+    interpreter = Interpreter.new(@picoruby, @cruby, library, @output, work)
+    cruby.prepare
+    interpreter.prepare
+    core = Core.new(cruby, interpreter, File.join(work, "core"))
+    core.write(File.join(@output, "engine", "core.so"))
+    compiler = compiler(core, cruby, work)
+    library.extend(cruby.extend(compiler))
+    Packages.new(@rubygems, @output, compiler).write
+    interpreter.write(core.asked)
+  end
+
+  def compiler(core, cruby, work)
+    kept, file = %w[kept.json compiler].map { |name| File.join(work, name) }
+    File.write(kept, JSON.generate(core.half.kept))
+    script = File.join(__dir__, "generator", "extension.rb")
+    File.write(file, "#!/bin/sh\nexec #{RbConfig.ruby} --disable-gems #{script} #{kept} gcc -ffile-prefix-map=#{cruby.root}=. -ffile-prefix-map=#{@output}=. -ffile-prefix-map=#{work}=. \"$@\" -g0\n")
+    FileUtils.chmod(0o755, file)
+    file
   end
 end

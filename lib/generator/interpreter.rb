@@ -1,5 +1,6 @@
 require "etc"
 require "open3"
+require "shellwords"
 require "timeout"
 
 class Interpreter
@@ -13,28 +14,35 @@ class Interpreter
   MAGIC = "\x7FELF".b
   PATIENCE = 10
 
-  def initialize(source, cruby, library, output)
-    @source, @cruby, @library, @output = source, cruby, library, output
+  def initialize(source, cruby, library, output, work)
+    @source, @cruby, @library, @output, @work = source, cruby, library, output, work
+    @tree = File.join(work, "source")
+    @recipe, @flags = %w[recipe.rb flags].map { |name| File.join(work, name) }
   end
 
-  def write
-    Dir.mktmpdir do |work|
-      tree = File.join(work, "source")
-      FileUtils.cp_r(@source, tree)
-      build(tree, File.join(work, "recipe.rb"))
-      program = choose(programs(tree), work)
-      place(program)
-      File.write(File.join(@output, "engine", "values.rb"), Values.new(program, Values.uses(@source)).text)
-    end
+  def prepare
+    FileUtils.cp_r(@source, @tree) unless File.exist?(@tree)
+    build([])
+  end
+
+  def flags
+    @given ||= Shellwords.split(File.read(@flags)).map { |word| word.match?(/\A-I[^\/]/) ? "-I#{File.expand_path(word[2..], @tree)}" : word } + ["-I#{File.join(@tree, "build", "host", "include")}"]
+  end
+
+  def write(names)
+    build(names)
+    program = choose(programs(@tree), @work)
+    place(program)
+    File.write(File.join(@output, "engine", "values.rb"), Values.new(program, Values.uses(@source)).text)
   end
 
   private
 
-  def build(tree, recipe)
-    File.write(recipe, Recipe.new(tree, @library).text)
+  def build(names)
+    File.write(@recipe, Recipe.new(@tree, @library, names, @flags).text)
     log = "#{@output}.log"
-    environment = { "MRUBY_CONFIG" => recipe, "SOURCE_DATE_EPOCH" => "0", "CFLAGS" => "-O2 -ffile-prefix-map=#{tree}=." }
-    done = system(environment, "rake", "--jobs", Etc.nprocessors.to_s, chdir: tree, out: log, err: [:child, :out])
+    environment = { "MRUBY_CONFIG" => @recipe, "SOURCE_DATE_EPOCH" => "0", "CFLAGS" => "-O2 -ffile-prefix-map=#{@tree}=." }
+    done = system(environment, "rake", "--jobs", Etc.nprocessors.to_s, chdir: @tree, out: [log, "a"], err: [:child, :out])
     abort("PicoRuby does not build, see #{log}") unless done
   end
 

@@ -3,8 +3,10 @@ require "prism"
 class Recipe
   Part = Data.define(:name, :features, :needs)
 
-  def initialize(tree, library)
-    @tree, @library = tree, library
+  LOADER = File.expand_path("../../fixed/loader", __dir__)
+
+  def initialize(tree, library, names, flags)
+    @tree, @library, @names, @flags = tree, library, names, flags
   end
 
   def text
@@ -13,6 +15,11 @@ class Recipe
 
       MRuby.each_target do |build|
         build.gems.each { |part| part.lazy_init = true if #{late.sort.inspect}.include?(part.name) }
+        next unless build.name == "host"
+
+        build.gem #{LOADER.dump}
+        build.linker.flags << "-rdynamic" << #{@names.map { |name| "-Wl,-u,#{name}" }.join(" ").dump}
+        at_exit { File.write(#{@flags.dump}, Dir.chdir(MRUBY_ROOT) { [build.cc.command, *build.cc.all_flags].join(" ") }) }
       end
     RUBY
   end

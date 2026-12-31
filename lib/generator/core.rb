@@ -66,11 +66,32 @@ class Core
     symbols(OBJECTS, "TDBRC")
   end
 
+  def self.base = File.read(PRELUDE)[/^struct (\w+);/, 1]
+
+  def self.closed = @closed ||= File.read(File.join(FIXED, "closed.h")).scan(/^struct (\w+);/).flatten
+
+  def self.shut(piece, tags)
+    if piece.kind == :tag then piece.text = "struct #{piece.name};" if tags.include?(piece.name)
+    elsif piece.kind == :type && piece.text =~ /\Atypedef\s+struct\s+(\w+)\s*\{/ && tags.include?($1) then piece.text = "typedef struct #{$1} #{piece.name};"
+    end
+  end
+
+  def self.open(piece, casts)
+    values = piece.text.scan(/\bVALUE\s+(\w+)/).to_h { |name,| [name, true] }
+    piece.state.each do |part|
+      next if part.text.match?(/\A\s*case\b/) || !part.text.include?(")")
+
+      part.text = casts.rewrite(part.text, values)
+    end
+  end
+
+  attr_reader :half, :asked
+
   private
 
-  def base = File.read(PRELUDE)[/^struct (\w+);/, 1]
+  def base = Core.base
 
-  def closed = @closed ||= File.read(File.join(FIXED, "closed.h")).scan(/^struct (\w+);/).flatten
+  def closed = Core.closed
 
   def shared?(piece) = piece.origin.to_s.end_with?(".h") && piece.origin != PRELUDE
 
@@ -82,7 +103,7 @@ class Core
     unit.pieces.each do |piece|
       next unit.drop(piece) if @cruby.replaced?(piece.origin) && piece.kind != :pragma
 
-      shut(piece, [*closed, *world.shut])
+      Core.shut(piece, [*closed, *world.shut])
       next unless piece.kind == :function
 
       if shared?(piece) && (same = known[piece.text])
@@ -91,7 +112,7 @@ class Core
       end
       turn(piece)
       unit.segment(piece)
-      open(piece, casts) unless piece.origin == PRELUDE
+      Core.open(piece, casts) unless piece.origin == PRELUDE
       piece.state.each_with_index { |part, line| unit.damage(piece, line) if line.positive? && handed?(part.text, outside, inside, world) }
       guard(piece) if start?(piece) || unit.guided&.include?(piece.name)
       unit.assemble(piece)
@@ -111,25 +132,10 @@ class Core
     name && outside[name] && list.match?(world.bearing) && list.split(",").any? { |item| inside[item.strip] }
   end
 
-  def shut(piece, tags)
-    if piece.kind == :tag then piece.text = "struct #{piece.name};" if tags.include?(piece.name)
-    elsif piece.kind == :type && piece.text =~ /\Atypedef\s+struct\s+(\w+)\s*\{/ && tags.include?($1) then piece.text = "typedef struct #{$1} #{piece.name};"
-    end
-  end
-
   def flags_plain = @cruby.flags
 
   def turn(piece)
     piece.text = piece.text.gsub(ALIAS) { "/* */" }
-  end
-
-  def open(piece, casts)
-    values = piece.text.scan(/\bVALUE\s+(\w+)/).to_h { |name,| [name, true] }
-    piece.state.each do |part|
-      next if part.text.match?(/\A\s*case\b/) || !part.text.include?(")")
-
-      part.text = casts.rewrite(part.text, values)
-    end
   end
 
   def start?(piece) = piece.text.match?(START) && piece.text.include?("\"")
@@ -176,6 +182,7 @@ class Core
     given = given.to_h { |name| [name, true] }
     unit.pieces.each { |piece| show(piece) if %i[function prototype].include?(piece.kind) && @sought.include?(piece.name) }
     unit.pieces.each { |piece| extern(piece) if %i[function prototype].include?(piece.kind) && given[piece.name] && piece.origin != PRELUDE }
+    lend(unit, owners)
     own(unit, owners)
     unit.trim(flags_plain)
     save(object, unit)
@@ -196,6 +203,67 @@ class Core
   end
 
   def entries(unit) = unit.functions.flat_map { |piece| piece.text.scan(ENTRY).map { |name, count| [name, count.to_i] } }
+
+  def lend(unit, owners)
+    known = unit.functions.select { |piece| piece.state.is_a?(Array) && piece.source }.to_h { |piece| [piece.name, piece] }
+    known.each_value do |piece|
+      count = owners[piece.name] or next
+      name, list = lone(piece)
+      names = parameters(piece.source[/\A[^{]*/]) or next
+      given = count == -1 ? names.first(2) : names.drop(1)
+      next unless known[name] && !owners[name] && split(list) == given && names.size == given.size + 1
+
+      lent(known[name], piece.name, given.each_index.to_a, count == -1, unit)
+      inner, more = lone(known[name])
+      next unless inner && count != -1 && known[inner] && !owners[inner]
+
+      own = parameters(known[name].source[/\A[^{]*/])
+      places = own&.map { |word| split(more).index { |item| item.match?(/\b#{word}\b/) } }
+      types = kinds(known[inner].source)
+      next if places.nil? || places.include?(nil) || types.each_with_index.any? { |type, index| type.match?(/\bVALUE\b/) && !places.include?(index) }
+
+      lent(known[inner], piece.name, places, false, unit)
+      told(known, known[inner], piece.name, parameters(known[inner].source[/\A[^{]*/]).values_at(*places), unit)
+    end
+  end
+
+  def told(known, piece, name, words, unit)
+    found = piece.source.match(/\bint\s+(?<kept>\w+)\s*=\s*(?<name>\w+)\s*\((?<list>[^;{}]*)\)\s*;.*\breturn\s*\(*\s*\k<kept>\s*\)*\s*\?/m) or return
+    asked = known[found[:name]] or return
+    places = words.map { |word| split(found[:list]).index(word) }
+    head = asked.state.first.text
+    return if places.include?(nil) || asked.state[1].text.strip != "{" || !Unit.unadorned(head).match?(/\bint\s+#{asked.name}\s*\(/)
+
+    names = kinds(head).map { |item| item[/(\w+)\s*(?:\[\s*\])?\s*\z/, 1] }
+    asked.state[1].text = "{ if (root_lent((void *)#{name})) return root_told((void *)#{name}, #{places.size}, (const unsigned long[]){#{[*places.map { |place| names[place] }, 0].join(", ")}});"
+    unit.assemble(asked)
+  end
+
+  def lone(piece)
+    found = piece.source.match(/\A[^{]*\{\s*return\s+(?<name>\w+)\s*(?<round>\((?:"(?:\\.|[^"\\])*"|[^()"]|\g<round>)*\))\s*;\s*\}\s*\z/)
+    [found[:name], found[:round][1..-2]] if found
+  end
+
+  def split(list)
+    level = 0
+    list.to_s.scan(Unit::TOKEN).slice_when do |word, _|
+      level += 1 if word == "("
+      level -= 1 if word == ")"
+      word == "," && level.zero?
+    end.map { |words| words.join.delete_suffix(",").strip }.reject(&:empty?)
+  end
+
+  def kinds(source) = split(source[/\A[^{]*/][/\((.*)\)/m, 1])
+
+  def lent(piece, name, places, spread, unit)
+    head = piece.state.first.text
+    return unless Unit.unadorned(head).match?(/\bVALUE\s+#{piece.name}\s*\(/) && piece.state[1].text.strip == "{"
+
+    names = kinds(head).reject { |item| item == "void" }.map { |item| item[/(\w+)\s*(?:\[\s*\])?\s*\z/, 1] }
+    values = spread ? names.first(2) : [places.size, "(const unsigned long[]){#{[*places.map { |place| names[place] }, 0].join(", ")}}"]
+    piece.state[1].text = "{ if (root_lent((void *)#{name})) return root_own((void *)#{name}, root_lent((void *)#{name}), #{values.join(", ")});"
+    unit.assemble(piece)
+  end
 
   def own(unit, owners)
     unit.functions.each do |piece|

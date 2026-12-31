@@ -52,6 +52,10 @@ void side_foreign_set(word v, void *place);
 void side_class_bearing(word klass, int able);
 void side_become(word target, word source);
 void side_keep(word v);
+enum scoped { SCOPED_LINE, SCOPED_MATCH };
+word side_scoped(enum scoped which);
+void side_scoped_set(enum scoped which, word v);
+int side_class_filled(word klass);
 void side_hold(word v, const word *list, long count);
 int side_arena(void);
 void side_arena_back(int arena, word kept);
@@ -115,6 +119,7 @@ word side_super(word home, word self, uint32_t name, long argc, const word *argv
 word side_class_at(word outer, uint32_t name, word super, int module);
 word side_class_new(word super, int module);
 word side_single(word v);
+word side_bearer(word klass);
 word side_real_class(word klass);
 word side_up(word klass);
 void side_include(word klass, word module, int before);

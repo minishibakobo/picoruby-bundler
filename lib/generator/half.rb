@@ -23,9 +23,10 @@ class Half
 
   def kept = @kept ||= parts.to_h { |tag| [tag, members(tag) & read] }.reject { |_, names| names.empty? }
 
-  def narrow(piece)
-    names = kept[piece.name] or return
-    names.each { |name| piece.text = piece.text.sub(/[^;{}]*\b#{name}\s*(?::\s*\d+\s*)?;/, "") }
+  def narrow(piece) = Half.narrow(piece, kept)
+
+  def self.narrow(piece, kept)
+    kept[piece.name]&.each { |name| piece.text = piece.text.sub(/[^;{}]*\b#{name}\s*(?::\s*\d+\s*)?;/, "") }
   end
 
   def lend(unit)
