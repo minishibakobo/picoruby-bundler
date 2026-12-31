@@ -1867,7 +1867,10 @@ root_closed(VALUE self, const void *type)
 {
     int i;
     for (i = 0; root_types[i]; i++)
-        if (root_types[i][0] == type && *(const VALUE *)root_types[i][1] && RTEST(rb_obj_is_kind_of(self, *(const VALUE *)root_types[i][1]))) return side_closed(rb_class2name(*(const VALUE *)root_types[i][1]));
+        if (root_types[i][0] == type && *(const VALUE *)root_types[i][1] && RTEST(rb_obj_is_kind_of(self, *(const VALUE *)root_types[i][1]))) {
+            VALUE path = rb_class_path(*(const VALUE *)root_types[i][1]);
+            return side_closed(StringValueCStr(path));
+        }
     return NULL;
 }
 

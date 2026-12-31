@@ -126,6 +126,11 @@ class Answer
 
   def standing?(piece) = @standing[[piece.origin.to_s, piece.name]]
 
+  def reads?(piece)
+    own = self_of(piece).first
+    @owners[piece.name] && own && opening?(piece, names(piece).index(own))
+  end
+
   def locks = @locks ||= @functions.values.filter_map { |piece| seen("part_lock", body(piece))&.[](:flag) }.uniq.sort
 
   def seen(kind, text) = Answer.seen(@shapes, kind, text)
@@ -645,10 +650,7 @@ class Answer
     end
   end
 
-  def reads?(piece)
-    own = self_of(piece).first
-    @owners[piece.name] && own && opening?(piece, names(piece).index(own))
-  end
+  def nested(text) = calls(text).flat_map { |name, list| [[name, list], *nested(list.join(" , "))] }
 
   def opening?(piece, place)
     @opening ||= {}
@@ -659,7 +661,7 @@ class Answer
     return @opening[key] = true if place.zero? && @readers.include?(piece.name)
 
     own = names(piece)[place] or return false
-    @opening[key] = calls(body(piece)).any? do |name, list|
+    @opening[key] = nested(body(piece)).any? do |name, list|
       list.each_index.any? { |index| list[index].delete("() ") == own && (other = callee(piece, name)) && opening?(other, index) }
     end
   end
@@ -674,7 +676,7 @@ class Answer
     @readers = []
     @functions.each_value do |piece|
       list = Answer.parameters(piece.source)
-      next unless piece.source.match?(/\A[^{(]*\bvoid\s*\*\s*#{piece.name}\s*\(/) && list.size == 2 && list[0].last.match?(/\AVALUE\b/) && list[1].last.match?(/\brb_data_type_t\b/)
+      next unless Unit.unadorned(piece.source[/\A[^{]*/]).match?(/\A[^(]*\bvoid\s*\*\s*#{piece.name}\s*\(/) && list.size == 2 && list[0].last.match?(/\AVALUE\b/) && list[1].last.match?(/\brb_data_type_t\b/)
 
       @readers |= [piece.name]
       given, type = list.map(&:first)
