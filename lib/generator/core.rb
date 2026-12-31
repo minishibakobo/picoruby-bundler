@@ -18,6 +18,7 @@ class Core
   LACK = "root_lacks_"
   MAKE = "root_making_"
   TURN = "root_turned_"
+  PART = "root_parted_"
   FIXED = File.expand_path("../../fixed", __dir__)
   OBJECTS = %w[cruby.o ordinary.o picoruby.o].freeze
   PRELUDE = File.join(FIXED, "window.h")
@@ -259,7 +260,8 @@ class Core
   def lack(object, unit, owners)
     bare = unit.functions.select { |piece| blank?(piece) }.map(&:name)
     unit.functions.select { |piece| owners[piece.name] && (@shut[[object, piece.name]] || bare.include?(piece.name)) }.each do |piece|
-      mark = @shut[[object, piece.name]] == :opens && piece.text.include?("root_owned((void *)#{piece.name},") ? TURN : LACK
+      mark = { opens: TURN, strands: PART }[@shut[[object, piece.name]]]
+      mark = LACK unless mark && piece.text.include?("root_owned((void *)#{piece.name},")
       unit.pieces << Unit::Piece.new("void *const #{label(mark, object, piece.name)} = (void *)#{piece.name};", :variable, label(mark, object, piece.name), piece.origin)
     end
   end
@@ -493,7 +495,7 @@ class Core
   def ends(units, lost)
     list = starts(units) & symbols(units.map(&:first), "T")
     more = later(units, starts(units)) & symbols(units.map(&:first), "T")
-    lacks, makes, turns = [LACK, MAKE, TURN].map { |mark| units.flat_map { |_, unit| unit.pieces.filter_map { |piece| piece.name if piece.kind == :variable && piece.name.to_s.start_with?(mark) } }.uniq.sort }
+    lacks, makes, turns, parts = [LACK, MAKE, TURN, PART].map { |mark| units.flat_map { |_, unit| unit.pieces.filter_map { |piece| piece.name if piece.kind == :variable && piece.name.to_s.start_with?(mark) } }.uniq.sort }
     ceded = Ceded.new(units.flat_map { |_, unit| unit.functions.filter_map(&:source) }, @picoruby.scripts)
     kept = classes(units) & symbols(units.map(&:first), "DBRC")
     File.write("#{place("ends.o")}.c", <<~C)
@@ -505,12 +507,13 @@ class Core
       #{kept.map { |name| "extern unsigned long #{name};" }.join("\n")}
       void (*const root_inits[])(void) = { #{list.join(", ")}, 0 };
       void (*const root_later[])(void) = { #{[*more, 0].join(", ")} };
-      #{[*lacks, *turns].map { |name| "extern void *const #{name};" }.join("\n")}
+      #{[*lacks, *turns, *parts].map { |name| "extern void *const #{name};" }.join("\n")}
       #{makes.map { |name| "extern void *const #{name}[];" }.join("\n")}
       void *const *const root_making[] = { #{[*makes, 0].join(", ")} };
       #{@allocating.map { |name| "extern void *const #{Answer.label(name)};" }.join("\n")}
       void *const *const root_allocating[] = { #{[*@allocating.map { |name| "&#{Answer.label(name)}" }, 0].join(", ")} };
       void *const *const root_turned[] = { #{[*turns.map { |name| "&#{name}" }, 0].join(", ")} };
+      void *const *const root_parted[] = { #{[*parts.map { |name| "&#{name}" }, 0].join(", ")} };
       void *const *const root_lacks[] = { #{[*lacks.map { |name| "&#{name}" }, 0].join(", ")} };
       const char *const root_yielded[] = { #{ceded.names.map { |name| "#{name.dump}, ".gsub("\\$", "$") }.join}0 };
       const struct root_class { unsigned long *place; const char *name; } root_classes[] = { #{kept.map { |name| "{&#{name}, \"#{name.sub(/\Arb_[a-z]/, "")}\"}" }.join(", ")}, {0, 0} };

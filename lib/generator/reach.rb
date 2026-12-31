@@ -22,10 +22,17 @@ class Reach
   end
 
   def shut
-    @near.keys.select { |key| @methods[key.last] }.filter_map { |key| [key, fails?(key) ? :fails : :opens] if fails?(key) || opens?(key, self_of(key)) || strands?(key, self_of(key), {}) }.to_h
+    @near.keys.select { |key| @methods[key.last] }.filter_map { |key| (kind = kind(key)) && [key, kind] }.to_h
   end
 
   private
+
+  def kind(key)
+    return :fails if fails?(key)
+    return :strands if strands?(key, self_of(key), {})
+
+    :opens if opens?(key, self_of(key))
+  end
 
   def settled?(name) = @methods[name] || @facts[name]
 
@@ -64,7 +71,8 @@ class Reach
     return false if calls(body(key)).none? { |name, _| ends?(key, name) } && calls(body(key)).any? { |name, list| @tests.include?(name) && list.any? { |item| bare(item, held) } }
 
     @opens[mark] = body(key).to_enum(:scan, @cast).any? { ($~[:held] || $~[:behind]).scan(WORD).intersect?(held) } || hides?(key, held) || calls(body(key)).any? do |name, list|
-      list.each_index.any? { |index| bare(list[index], held) && !ends?(key, name) && (other = find(key, name)) && other != key && !settled?(name) && opens?(other, index) }
+      list.each_index.any? { |index| bare(list[index], held) && !ends?(key, name) && (other = find(key, name)) && other != key && !settled?(name) && opens?(other, index) } ||
+        (list.any? { |item| bare(item, held) } && list.any? { |item| item.to_s.match?(/\A#{WORD}\z/) && !names(key).include?(item) && (other = find(key, item)) && other != key && !settled?(item) && opens?(other, 0) })
     end
   end
 

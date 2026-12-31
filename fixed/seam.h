@@ -119,6 +119,9 @@ word side_super(word home, word self, uint32_t name, long argc, const word *argv
 
 word side_class_at(word outer, uint32_t name, word super, int module);
 word side_class_new(word super, int module);
+word side_class_beside(word klass, int *fresh);
+int side_singleton_p(word klass);
+void side_class_put(word v, word klass);
 word side_single(word v);
 word side_bearer(word klass);
 word side_real_class(word klass);

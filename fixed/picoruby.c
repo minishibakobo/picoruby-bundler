@@ -665,6 +665,34 @@ side_class_at(word outer, uint32_t name, word super, int module)
     return klass_word(made);
 }
 
+word
+side_class_beside(word klass, int *fresh)
+{
+    mrb_sym name = mrb_intern_cstr(mrb, "__beside__");
+    mrb_value held = mrb_iv_get(mrb, value(klass), name);
+    struct RClass *made;
+    *fresh = mrb_nil_p(held);
+    if (*fresh) {
+        made = mrb_class_new(mrb, KLASS(klass));
+        made->tt = MRB_TT_ICLASS;
+        made->flags |= MRB_FL_CLASS_IS_ORIGIN;
+        held = mrb_obj_value(made);
+        mrb_iv_set(mrb, value(klass), name, held);
+    }
+    return kept(held);
+}
+
+void
+side_class_put(word v, word klass)
+{
+    struct RBasic *object = mrb_basic_ptr(value(v));
+    if (object->c->tt == MRB_TT_SCLASS) return;
+    object->c = KLASS(klass);
+    mrb_field_write_barrier(mrb, object, (struct RBasic *)object->c);
+}
+
+int side_singleton_p(word klass) { return KLASS(klass)->tt == MRB_TT_SCLASS; }
+
 word side_class_new(word super, int module) { return kept(mrb_obj_value(module ? mrb_module_new(mrb) : mrb_class_new(mrb, KLASS(super)))); }
 word side_single(word v) { return kept(mrb_singleton_class(mrb, value(v))); }
 word side_bearer(word klass) { return KLASS(klass)->tt == MRB_TT_SCLASS ? mrb_iv_get(mrb, value(klass), mrb_intern_lit(mrb, "__attached__")).w : klass; }

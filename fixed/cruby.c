@@ -332,10 +332,13 @@ discard(void *place)
     now->scraps = scrap;
 }
 
+static int releasing;
+
 static void
 touch(struct view *view)
 {
     long i;
+    if (releasing) return;
     for (i = now->touched_count; i > 0 && i > now->touched_count - 8; i--) if (now->touched[i - 1] == view->object) return;
     if (view->holder == now) return;
     view->holder = now;
@@ -888,6 +891,7 @@ frame_leave(struct frame *frame, word kept)
     now = frame;
     bare = 0;
     for (view = frame->views; view; view = view->line) side_shield(view->object);
+    for (i = 0; i < frame->touched_count; i++) side_shield(frame->touched[i]);
     settle();
     for (i = 0; i < frame->touched_count; i++) hold(frame->touched[i]);
     addresses_hold();
@@ -919,9 +923,11 @@ void
 far_release(void *place)
 {
     struct view *view = place;
+    releasing++;
     if (view->lasts) half_drop(view);
     else rb_gc_obj_free(NULL, BODY(view));
     view_free(view);
+    releasing--;
 }
 
 #define AWAY(expression) (settle(), (expression))
@@ -949,6 +955,10 @@ struct own {
     void *body;
     word home;
     uint32_t name;
+    int argc;
+    enum access access;
+    int parted;
+    int able;
     struct own *next;
 };
 
@@ -978,7 +988,10 @@ owner(void *body, word self)
 int
 root_owned(void *body, VALUE self)
 {
-    return !bare && !loose(self) && *own_place(body) && !shown(outward(self)) && side_kind(outward(self)) != KIND_FOREIGN && owner(body, outward(self));
+    struct own *entry;
+    if (bare || loose(self) || !*own_place(body) || side_kind(outward(self)) == KIND_FOREIGN) return 0;
+    entry = owner(body, outward(self));
+    return entry && (!shown(outward(self)) || (entry->parted && !SPECIAL_CONST_P(self)));
 }
 
 VALUE
@@ -1018,7 +1031,7 @@ int root_truth(void *body, VALUE self, int argc, const VALUE *argv) { return RTE
 long root_count(void *body, VALUE self) { return NUM2LONG(own_with(body, self, 0, NULL, side_constant(KIND_NIL))); }
 
 extern void *const *const root_allocating[];
-extern void *const *const root_lacks[], *const *const root_turned[], *const *const root_making[];
+extern void *const *const root_lacks[], *const *const root_turned[], *const *const root_making[], *const *const root_parted[];
 extern const char *const root_yielded[];
 
 static int
@@ -1042,6 +1055,16 @@ makes_far(void *body)
     return 0;
 }
 
+static uint32_t told_mark(void) { return side_intern("__told__", 8); }
+
+static int
+told(word klass)
+{
+    word none = side_constant(KIND_NIL);
+    for (; klass != none && side_up(klass) != none; klass = side_up(klass)) if (side_variable_p(klass, told_mark())) return 1;
+    return 0;
+}
+
 static struct own allocating;
 
 static void
@@ -1051,7 +1074,7 @@ define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access
     uint32_t name = far_name(mid);
     struct own *entry;
     static word kept;
-    int turned = listed(root_turned, (void *)body);
+    int parted = listed(root_parted, (void *)body), turned = parted || listed(root_turned, (void *)body);
     if (starting && !allocating.body && side_defined_here(home, name) && listed(root_allocating, (void *)body)) {
         allocating.body = (void *)body;
         allocating.home = home;
@@ -1059,15 +1082,19 @@ define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access
         side_keep(home);
         own_name(&allocating);
     }
-    if (starting && side_defined_here(home, name) && (turned || listed(root_lacks, (void *)body) || makes_far((void *)body))) {
+    if (starting && (side_defined_here(home, name) || (!turned && side_singleton_p(home) && side_class_responds(home, name))) && (turned || listed(root_lacks, (void *)body) || makes_far((void *)body))) {
         entry = malloc(sizeof(struct own));
         entry->body = (void *)body;
         entry->home = home;
         if (home != kept) side_keep(kept = home);
         entry->name = name;
+        entry->argc = argc;
+        entry->access = access;
+        entry->parted = parted;
+        entry->able = turned || !listed(root_lacks, (void *)body);
         entry->next = *own_place((void *)body);
         *own_place((void *)body) = entry;
-        if (!turned || !side_class_filled(home)) return;
+        if (!turned || !side_class_filled(home) || told(home)) return;
         own_name(entry);
     }
     if (body == (VALUE (*)(ANYARGS))rb_f_notimplement) return;
@@ -1157,6 +1184,7 @@ static int near_own(VALUE klass) { return starting && side_kind(side_variable(ou
 void
 rb_define_alloc_func(VALUE klass, rb_alloc_func_t func)
 {
+    if (near_own(klass)) side_variable_set(outward(klass), told_mark(), side_constant(KIND_TRUE));
     if (near_own(klass) && side_class_filled(outward(klass))) return;
     side_variable_set(outward(klass), maker(), outward(ULONG2NUM((unsigned long)func)));
     if (!near_own(klass)) side_class_bearing(outward(klass), side_variable_p(outward(klass), far_mark()) ? 2 : 1);
@@ -1165,9 +1193,27 @@ rb_define_alloc_func(VALUE klass, rb_alloc_func_t func)
 void
 rb_undef_alloc_func(VALUE klass)
 {
+    if (near_own(klass)) side_variable_set(outward(klass), told_mark(), side_constant(KIND_TRUE));
     if (near_own(klass) && side_class_filled(outward(klass))) return;
     side_variable_set(outward(klass), maker(), side_constant(KIND_FALSE));
     if (!near_own(klass)) side_class_bearing(outward(klass), 0);
+}
+
+static word
+beside(word klass)
+{
+    word none = side_constant(KIND_NIL), up, made;
+    struct own *entry;
+    int i, fresh;
+    for (up = klass; up != none && !side_variable_p(up, maker()); up = side_up(up)) ;
+    if (!side_class_filled(klass) && (up == none || side_kind(side_variable(up, maker())) == KIND_FALSE)) return none;
+    made = side_class_beside(klass, &fresh);
+    for (up = klass; fresh && up != none; up = side_up(up)) {
+        for (i = 0; i < (int)(sizeof(owned) / sizeof(*owned)); i++) {
+            for (entry = owned[i]; entry; entry = entry->next) if (entry->able && entry->home == up && !side_defined_here(made, entry->name)) side_define(made, entry->name, entry->body, entry->argc, entry->access, 0);
+        }
+    }
+    return made;
 }
 
 static struct view *
@@ -1677,6 +1723,9 @@ void
     if (!SPECIAL_CONST_P(obj)) side_variable_each(outward(obj), walking_step, &walking);
 }
 
+static int counting_step(ID name, VALUE held, st_data_t data) { ++*(st_index_t *)data; return ST_CONTINUE; }
+st_index_t rb_ivar_count(VALUE obj) { st_index_t count = 0; (rb_ivar_foreach)(obj, counting_step, (st_data_t)&count); return count; }
+
 VALUE rb_const_get(VALUE space, ID name) { word v = outward(space); uint32_t far = far_name(name); return in(BACK(AWAY(side_constant_get(v, far)))); }
 VALUE rb_const_get_at(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 1) ? rb_const_get(space, name) : in(BACK(AWAY(side_constant_missing(outward(space), far_name(name))))); }
 VALUE rb_const_get_from(VALUE space, ID name) { return rb_const_get(space, name); }
@@ -1770,9 +1819,12 @@ rb_gc_impl_new_obj(void *space, void *cache, VALUE klass, VALUE flags, bool barr
         bare = 0;
         return BODY(view);
     }
-    if (kind == KIND_FOREIGN && klass && !side_class_filled(outward(klass))) absent_making(klass);
+    if (kind == KIND_FOREIGN && klass && (told(home) || (!adopting && !side_class_filled(home))) && (home = beside(home)) == side_constant(KIND_NIL)) absent_making(klass);
     if (kind == KIND_FOREIGN) {
-        if (adopting) side_foreign_set(object = adopting, view);
+        if (adopting) {
+            side_foreign_set(object = adopting, view);
+            if (klass && told(home)) side_class_put(object, home);
+        }
         else object = side_make_foreign(view, home);
         adopting = 0;
         bind(view, object, KIND_FOREIGN);
@@ -2014,7 +2066,18 @@ root_enter(void (*body)(void))
     if (error) side_raise(result);
 }
 
-extern void *__libc_stack_end;
+static word
+stack_top(void)
+{
+    pthread_attr_t told;
+    void *place = NULL;
+    size_t size = 0;
+    if (pthread_getattr_np(pthread_self(), &told)) return 0;
+    pthread_attr_getstack(&told, &place, &size);
+    pthread_attr_destroy(&told);
+    return (word)place + size;
+}
+
 extern void (*const root_inits[])(void), (*const root_later[])(void);
 
 struct root_class {
@@ -2059,7 +2122,7 @@ root_start(void *state)
 {
     struct frame frame;
     int i;
-    stack_end = (word)__libc_stack_end;
+    stack_end = stack_top();
     side_begin(state);
     side_collect_stop(1);
     starting = 1;

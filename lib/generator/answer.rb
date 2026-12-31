@@ -80,6 +80,7 @@ class Answer
     lasts
     unsets
     standings
+    forwards
     entries
     tolds
     blocks
@@ -404,6 +405,23 @@ class Answer
     end
   end
 
+  def forwards
+    @functions.each_value do |piece|
+      next unless @given[piece.name] && !names(piece).empty? && !piece.source.match?(/\A[^{]*\bstatic\b/)
+
+      own = names(piece)
+      calls(body(piece)).each do |name, list|
+        other = callee(piece, name)
+        next unless other && other.name != piece.name && !@given[name] && result(other) == result(piece) && list.size == names(other).size
+        next unless list.first(own.size) == own && list.drop(own.size).any? && list.drop(own.size).all? { |item| item.match?(/\A\d+\z/) }
+
+        guard = names(other).drop(own.size).zip(list.drop(own.size)).map { |word, value| "#{word} == #{value}" }.join(" && ")
+        call = "#{piece.name}(#{names(other).first(own.size).join(", ")});"
+        @facts[name] ||= Fact.new(name, other.source, result(piece) == "void" ? "if (#{guard}) { #{call} return; }" : "if (#{guard}) return #{call}", [])
+      end
+    end
+  end
+
   def entries
     @functions.each_value do |piece|
       found = body(piece).match(/\A\{ (?:const )?(?<type>\w+) \* (?<held>\w+) = (?<look>\w+) \( (?<home>\w+) , (?<name>\w+) \) ; if \( ! \k<held> \) return (?<none>\w+) ; return (?<tell>\w+) \( \k<held> \) ; \}\z/) or next
@@ -509,6 +527,8 @@ class Answer
       next if made.empty?
 
       copies(made)
+      next if made.any? { |item| body(item).match?(/\b(?:#{typed.join("|")}) \( #{names(item).first} ,/) }
+
       @functions.each_value do |other|
         next unless other.origin == made.first.origin && other.source.match?(/\A[^{]*\bVALUE\s+#{other.name}\b/)
 
@@ -520,6 +540,8 @@ class Answer
       end
     end
   end
+
+  def typed = @typed ||= @units.flat_map(&:pieces).filter_map { |piece| piece.name if piece.kind == :prototype && piece.text.match?(/\bVALUE\s+#{piece.name}\s*\(\s*VALUE\b[^;]*\brb_data_type_t\b/) }.uniq
 
   def copies(made)
     @functions.each_value do |other|
