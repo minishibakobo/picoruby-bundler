@@ -63,7 +63,7 @@ class Core
 
   def join(units, world, path)
     lost = symbols(units.map(&:first), "U") - symbols(units.map(&:first), "TDBRVWCi")
-    world.find(units.map(&:last), lost)
+    world.find(units.map(&:last), missing(lost))
     given = names_given
     excess = yielded(units, given, lost).sort
     abort("fixed/ writes what the source of CRuby yields: #{excess.join(" ")}") if excess.any?
@@ -277,7 +277,7 @@ class Core
   def missing(names)
     File.write("#{place("asked.o")}.c", "#{names.map { |name| "extern void #{name}(void);\n" }.join}void *const root_asked_for[] = { #{names.map { |name| "(void *)#{name}, " }.join}0 };\n")
     system("gcc", "-w", "-fno-builtin", "-fPIC", "-c", "-o", place("asked.o"), "#{place("asked.o")}.c", exception: true)
-    _, error, = Open3.capture3("gcc", "-shared", "-Wl,-z,defs", "-o", File::NULL, place("asked.o"), place("agreed.o"), *@cruby.libraries)
+    _, error, = Open3.capture3("gcc", "-shared", "-Wl,-z,defs", "-o", File::NULL, *%w[asked.o agreed.o].map { |name| place(name) }.select { |file| File.file?(file) }, *@cruby.libraries)
     error.b.scan(/undefined reference to `(\w+)'/).flatten.uniq & names
   end
 

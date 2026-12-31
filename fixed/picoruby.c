@@ -958,6 +958,7 @@ static int
 walking_step(mrb_state *state, mrb_sym name, mrb_value held, void *data)
 {
     struct walking *walking = data;
+    if (!mrb_immediate_p(held) && !mrb_basic_ptr(held)->c) return 0;
     return walking->step(name, held.w, walking->data);
 }
 

@@ -156,6 +156,25 @@ void part_held(void)
     rb_ivar_foreach(any_own, list_given);
 }
 
+void part_removed(void)
+{
+    st_data_t any_key = any_id;
+    if (!st_delete(any_table(any_fields), &any_key, (st_data_t *)&any_kept)) {
+        any_kept = any_undef;
+    }
+}
+
+VALUE like_removed(VALUE any_own, ID any_id, VALUE any_undef) { return any_undef; }
+
+VALUE part_actual(void)
+{
+    VALUE any_kept = CLASS_OF(any_own);
+    if (any_kept) {
+        any_kept = any_real(any_kept);
+    }
+    return any_kept;
+}
+
 void part_shared(void)
 {
     any_store(&RBASIC(any_own)->flags, RBASIC(any_own)->flags | FL_SHAREABLE, list_way);

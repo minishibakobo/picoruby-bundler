@@ -17,10 +17,11 @@ class Packages
 
   def write
     FileUtils.mkdir_p([@bin, File.join(@zone.published, "specifications"), File.dirname(@home)])
+    own = held
     specs = Dir.glob("*.gem", base: @directory).sort.map { |file| unpack(File.join(@directory, file)) }
     made = Crew.map(specs.select { |spec| spec.extensions.any? }) { |spec| build(spec) }
     FileUtils.cp_r(@zone.published, @home)
-    specs.each { |spec| spec.executables.sort.each { |name| start(spec, name) } }
+    [*own, *specs].each { |spec| spec.executables.sort.each { |name| start(spec, name) } }
     made.each { |place, files| files.each { |file| bring(place, file) } }
   end
 
@@ -34,6 +35,17 @@ class Packages
     package.extract_files(place)
     File.write(File.join(@zone.published, "specifications", spec.spec_name), spec.to_ruby_for_cache)
     spec
+  end
+
+  def held
+    place = File.join(@zone.published, Gem.default_specifications_dir.delete_prefix("#{Gem.default_dir}/"))
+    FileUtils.mkdir_p([place, File.join(@zone.published, "gems")])
+    Dir.glob(File.join(Gem.default_specifications_dir, "*.gemspec")).sort.map do |file|
+      FileUtils.cp(file, place)
+      spec = Gem::Specification.load(file)
+      FileUtils.cp_r(spec.full_gem_path, File.join(@zone.published, "gems")) if File.directory?(spec.full_gem_path)
+      spec
+    end
   end
 
   def build(spec)

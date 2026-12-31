@@ -1369,6 +1369,7 @@ VALUE rb_module_new(void) { return in(side_class_new(side_constant(KIND_NIL), 1)
 VALUE rb_singleton_class(VALUE obj) { return in(BACK(AWAY(side_single(outward(obj))))); }
 VALUE rb_class_get_superclass(VALUE klass) { word up = side_up(outward(klass)); return side_kind(up) == KIND_NIL ? Qfalse : in(up); }
 VALUE rb_class_superclass(VALUE klass) { return in(side_up(outward(klass))); }
+VALUE root_real(VALUE klass) { return in(side_real_class(outward(klass))); }
 VALUE rb_obj_class(VALUE obj) { return in(side_real_class(side_class_of(outward(obj)))); }
 VALUE rb_obj_is_kind_of(VALUE obj, VALUE klass) { return TRUTH(side_is_a(outward(obj), outward(klass))); }
 void rb_include_module(VALUE klass, VALUE module) { if (!starting || !side_is_a(outward(klass), outward(module))) AWAY(side_include(outward(klass), outward(module), 0)); epoch++; }
@@ -1881,6 +1882,7 @@ rb_freeze_singleton_class(VALUE obj)
     if (!SPECIAL_CONST_P(obj) && side_frozen(outward(obj))) side_freeze(outward(obj));
 }
 
+VALUE root_removed(VALUE obj, ID name, VALUE missing) { return side_variable_p(outward(obj), far_name(name)) ? in(side_variable_remove(outward(obj), far_name(name))) : missing; }
 VALUE rb_ivar_defined(VALUE obj, ID name) { return TRUTH(side_variable_p(outward(obj), far_name(name))); }
 VALUE rb_ivar_set(VALUE obj, ID name, VALUE val) { word v = outward(obj), held = outward(val); uint32_t far = far_name(name); settle(); side_variable_set(v, far, held); return val; }
 void rb_copy_generic_ivar(VALUE clone, VALUE obj) { side_variable_copy(outward(clone), outward(obj)); }
@@ -1926,7 +1928,7 @@ rb_const_set(VALUE space, ID name, VALUE val)
     if (starting && side_constant_p(v, far_name(name), 1)) {
         word old = side_constant_get(v, far_name(name));
         if (side_heir_p(old) && side_heir_p(held) && old != held) half_merge(held, old);
-        if (side_space_p(old) || (side_kind(held) == KIND_FOREIGN && near_own(rb_obj_class(val)))) return;
+        if (side_space_p(old) || (side_kind(held) == KIND_FOREIGN && !side_singleton_p(side_class_of(held)) && near_own(rb_obj_class(val)))) return;
         if (v == side_outermost()) side_zone_keep(far_name(name), old);
     }
     settle();

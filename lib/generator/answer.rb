@@ -100,6 +100,8 @@ class Answer
     shared
     letters
     counted
+    removed
+    reals
     lifts
     entries
     asks
@@ -566,6 +568,28 @@ class Answer
 
       list = names(piece).join(", ")
       @facts[piece.name] ||= Fact.new(piece.name, piece.source, "extern VALUE root_counted(#{@likes.fetch("like_counted").join(", ")}); return root_counted(#{list});", [], true)
+    end
+  end
+
+  def removed
+    @functions.values.each do |piece|
+      next unless result(piece) == "VALUE" && kinds(piece) == @likes.fetch("like_removed")
+
+      found = seen("part_removed", body(piece)) or next
+      own, *rest = names(piece)
+      next unless rest == [found[:id], found[:undef]]
+
+      @facts[piece.name] ||= Fact.new(piece.name, piece.source, "extern VALUE root_removed(#{@likes.fetch("like_removed").join(", ")}); return root_removed(#{[own, *rest].join(", ")});", [], true)
+    end
+  end
+
+  def reals
+    @functions.values.each do |piece|
+      found = seen("part_actual", body(piece)) or next
+      target = callee(piece, found[:real]) or next
+      next unless names(piece) == [found[:own]] && names(target).size == 1
+
+      @facts[target.name] ||= Fact.new(target.name, target.source, "extern VALUE root_real(VALUE); return root_real(#{names(target).first});", [], true)
     end
   end
 
