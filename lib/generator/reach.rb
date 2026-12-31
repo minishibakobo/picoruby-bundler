@@ -48,6 +48,16 @@ class Reach
     @owned = @near.filter_map { |(_, name), _| name if names([_, name]).empty? && body([_, name]).match?(/\A\{ ?return \w+\(rb_c(?:#{words.join("|")})\b[^;]*\); ?\}\z/i) }.uniq
   end
 
+  def lost?(key) = @lost[key]
+
+  def vain?(key)
+    @vain ||= {}
+    return @vain[key] if @vain.key?(key)
+
+    @vain[key] = false
+    @vain[key] = calls(Reach.straight(body(key), true)).any? { |name, _| @lost[name] && !near?(key, name) || (other = find(key, name)) && other != key && (@lost[other] || !settled?(name) && (fails?(other) || vain?(other))) }
+  end
+
   def never?(key) = @near.key?(key) && fails?(key)
 
   def works?(key) = !@near.key?(key) || !(kind(key).then { |kind| kind && kind != :opens } || stuck?(key))
@@ -215,16 +225,22 @@ class Reach
     "#{round.split(/&&|\|\||\?/).first};" if round
   end
 
-  def self.straight(text)
-    depth, line, lines, left = 0, [], [], false
+  EMPTY = /\Areturn\s+(?:\(+\s*VALUE\s*\)\s*RUBY_Q(?:nil|false)\s*\)*|\w+\s*\(\s*\))\s*;\z/m
+
+  def self.straight(text, past = false)
+    depth, line, lines, left, way = 0, [], [], false, nil
     text.scan(Unit::TOKEN) do |word|
       depth -= 1 if word == "}"
       left ||= %w[return goto].include?(word) && !line.join.match?(/\A\s*if\s*\(\s*!\s*#{WORD}\s*\)/)
+      way = [] if past && word == "return"
+      way&.push(word)
       line << word if depth == 1 && !"{}".include?(word)
       depth += 1 if word == "{"
       next unless depth == 1 && [";", "}"].include?(word)
 
       lines << line.join.strip
+      left = false if way && lines.last.match?(/\Aif\b/) && way.join[/\A[^;]*;/].to_s.match?(EMPTY)
+      way = nil
       break if left
 
       line = []

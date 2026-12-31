@@ -143,6 +143,14 @@ VALUE whole_taken(void)
     }
 }
 
+VALUE whole_parted(void)
+{
+    if (FL_TEST(any_self, any_flag)) {
+        return any_name(any_self);
+    }
+    return Qnil;
+}
+
 void part_put(void)
 {
     FL_SET_RAW(any_self, rest_flag);

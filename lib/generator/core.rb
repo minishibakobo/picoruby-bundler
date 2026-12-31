@@ -77,6 +77,7 @@ class Core
     @types = types(units, answer.types)
     @facts = answer.facts
     @allocating = answer.allocating
+    answer.homes = @picoruby.maker.made.first.map { |name| name.delete_suffix("_class") }
     world.entry = Entry.new(units.map(&:last), world.told, given_names, world.tags, world.types) { |kind, text| answer.seen(kind, text) }.text
     world.context = @native.context
     world.caught = Caught.new(world.brief, given_names, lost) { |kind, text| answer.seen(kind, text) }.text
@@ -89,7 +90,7 @@ class Core
     keeps = side.scan(/^VALUE (\w+)\(VALUE \w+, ID \w+[^)]*\)\s*\{[^\n]*\bside_variable/).flatten
     keeps |= side.scan(/^VALUE (\w+)\(VALUE (\w+), ID (\w+)\) \{ return (\w+)\(\2, \3\);/).filter_map { |name, _, _, inner| name if keeps.include?(inner) }
     gone = units.flat_map { |object, unit| unit.functions.select { |piece| piece.source && blank?(piece) && !@facts[piece.name]&.whole }.flat_map { |piece| [[object, piece.name], (piece.name unless piece.source.match?(/\A[^{]*\bstatic\b/))].compact } }
-    away = [*missing(lost - given - made), *gone, *instants(units)].to_h { |name| [name, true] }
+    away = [*missing(lost - given - made), *gone, *instants(units), *barren(units, final)].to_h { |name| [name, true] }
     reach = Reach.new(functions, final, owners, @tags - Core.opened - [base], asked, keeps, given_names, away, @facts.select { |_, fact| fact.whole || fact.methods.empty? })
     pieces = units.flat_map { |object, unit| unit.functions.select(&:source).map { |piece| [[object, piece.name], piece] } }.to_h
     reach.owned(@picoruby.maker.made.first.map { |name| name.delete_suffix("_class") }) { |key, place| pieces[key] && answer.unwraps?(pieces[key], place) }
@@ -98,7 +99,7 @@ class Core
     @whole = whole(units, reach)
     _, members = running(units)
     @runners = members ? units.flat_map { |_, unit| unit.functions.filter_map { |piece| piece.name if piece.source && owners[piece.name] && answer.runner?(piece, members) } }.uniq.select { |name| pieces.keys.count { |_, other| other == name } == 1 }.sort : []
-    units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :fails if piece.source && (answer.standing?(piece) || answer.reads?(piece) || (answer.hands[piece.name] && !@whole.include?(answer.hands[piece.name]))) } }
+    units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :fails if piece.source && (answer.standing?(piece) || answer.reads?(piece) || reach.lost?([object, piece.name]) || reach.vain?([object, piece.name]) ||  (answer.hands[piece.name] && !@whole.include?(answer.hands[piece.name]))) } }
     units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :opens if piece.source && answer.twice.include?(piece.name) } }
     world.locks = answer.locks
     world.specials = Specials.new(world.brief, @picoruby.compilers, functions.reject { |_, _, source| source.match?(/\A[^{]*\bstatic\b/) }.to_h { |_, name, source| [name, Unit.unadorned(source[/\A[^{]*/]).strip] }).text
@@ -392,6 +393,15 @@ class Core
         end
       end
     end.uniq
+  end
+
+  def barren(units, final)
+    pieces = units.flat_map { |object, unit| unit.functions.select(&:source).map { |piece| [object, piece] } }
+    never = pieces.select { |_, piece| piece.source.sub(/\A[^{]*/, "").match?(/\A\{\s*(?:#{final.join("|")})\s*\(/) }.map { |_, piece| piece.name }
+    homes = pieces.flat_map { |_, piece| piece.source.scan(/\brb_define_alloc_func\s*\(\s*(\w+)\s*,\s*(\w+)\s*\)/) }.select { |_, name| never.include?(name) }.map(&:first).uniq
+    return [] if homes.empty?
+
+    pieces.select { |_, piece| piece.source.match?(/\brb_data_typed_object_\w+\s*\(\s*\(*(?:#{homes.join("|")})\b/) }.map { |object, piece| [object, piece.name] }
   end
 
   def instants(units)

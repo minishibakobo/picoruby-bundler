@@ -6,6 +6,7 @@
 #include "gc/gc.h"
 #include "gc/gc_impl.h"
 #include <dlfcn.h>
+#include <locale.h>
 #include <stdio.h>
 #include <sys/mman.h>
 #include "seam.h"
@@ -1886,7 +1887,18 @@ kind_for(VALUE type)
 
 int root_makes(VALUE klass) { return !bare && !SPECIAL_CONST_P(klass) && (!side_class_filled(outward(klass)) || told(outward(klass))); }
 VALUE root_new(VALUE klass) { return rb_class_new_instance(0, NULL, klass); }
-int root_asks(VALUE self) { return !bare && !(now->call && now->call->native && now->call->self == outward(self)) && !loose(self) && (SPECIAL_CONST_P(self) || !side_foreign_p(outward(self))) && told(side_real_class(side_class_of(outward(self)))); }
+static int asked_near(VALUE self) { return !bare && !(now->call && now->call->native && now->call->self == outward(self)) && !loose(self) && (SPECIAL_CONST_P(self) || !side_foreign_p(outward(self))); }
+int root_asks(VALUE self) { return asked_near(self) && told(side_real_class(side_class_of(outward(self)))); }
+int root_beside(VALUE self) { return asked_near(self) && !taken(side_real_class(side_class_of(outward(self)))); }
+VALUE
+rb_obj_reveal(VALUE obj, VALUE klass)
+{
+    if (SPECIAL_CONST_P(obj)) return obj;
+    if (!loose(obj) && klass && side_real_class(side_class_of(outward(obj))) != outward(klass) && !side_class_put(outward(obj), outward(klass))) absent("class of an object with its own methods");
+    *(VALUE *)&((struct RBasic *)root_view(obj, sizeof(struct RBasic)))->klass = klass;
+    return obj;
+}
+
 static VALUE
 handed_count(VALUE yielded, VALUE extra, int argc, const VALUE *argv, VALUE block)
 {
@@ -2255,6 +2267,12 @@ words_keep(int count, char **words)
     given_words = words;
 }
 
+static void
+locale_meet(void)
+{
+    rb_enc_set_default_external(rb_enc_from_encoding(rb_locale_encoding()));
+}
+
 void
 root_start(void *state)
 {
@@ -2266,9 +2284,11 @@ root_start(void *state)
     starting = 1;
     frame_enter(&frame, NULL);
     classes_set();
+    setlocale(LC_CTYPE, "");
     ruby_sysinit(&given_count, &given_words);
     for (i = 0; root_inits[i]; i++) root_try(root_inits[i], "Init");
     classes_set();
+    root_try(locale_meet, "locale");
     root_try(variables_meet, "variables");
     starting = 0;
     grown = 1;

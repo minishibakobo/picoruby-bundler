@@ -133,6 +133,7 @@ int side_block_range(word block, int *most);
 word side_single(word v);
 word side_bearer(word klass);
 word side_real_class(word klass);
+int side_class_put(word object, word klass);
 word side_up(word klass);
 void side_include(word klass, word module, int before);
 int side_is_a(word v, word klass);

@@ -11,6 +11,7 @@ extern int root_makes(unsigned long);
 extern unsigned long root_make(unsigned long);
 extern unsigned long root_new(unsigned long);
 extern int root_asks(unsigned long);
+extern int root_beside(unsigned long);
 extern unsigned long root_ask(unsigned long, const char *, int, const unsigned long *);
 extern int root_truth(void *, unsigned long, int, const unsigned long *);
 extern long root_count(void *, unsigned long);

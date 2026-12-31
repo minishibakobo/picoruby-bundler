@@ -790,6 +790,17 @@ int side_singleton_p(word klass) { return KLASS(klass)->tt == MRB_TT_SCLASS; }
 word side_class_new(word super, int module) { return kept(mrb_obj_value(module ? mrb_module_new(mrb) : mrb_class_new(mrb, KLASS(super)))); }
 word side_single(word v) { return kept(mrb_singleton_class(mrb, value(v))); }
 word side_bearer(word klass) { return KLASS(klass)->tt == MRB_TT_SCLASS ? mrb_iv_get(mrb, value(klass), mrb_intern_lit(mrb, "__attached__")).w : klass; }
+int
+side_class_put(word object, word klass)
+{
+    struct RBasic *basic = mrb_basic_ptr(value(object));
+    struct RClass *made = KLASS(klass);
+    if (basic->c->tt == MRB_TT_SCLASS || made->tt != MRB_TT_CLASS) return 0;
+    basic->c = made;
+    mrb_field_write_barrier(mrb, basic, (struct RBasic *)made);
+    return 1;
+}
+
 word side_real_class(word klass) { return klass_word(mrb_class_real(KLASS(klass))); }
 
 word
