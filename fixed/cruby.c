@@ -1959,8 +1959,44 @@ root_fresh(uintptr_t end)
     epoch++;
 }
 
+struct lead { int (*body)(void *, int); void *thread; int given, told, failed; word error; };
+
+static word
+lead_step(void *data)
+{
+    struct lead *lead = data;
+    lead->told = lead->body(lead->thread, lead->given);
+    settle();
+    return side_constant(KIND_NIL);
+}
+
 static void
-strand_begin(void (*step)(void *), void *data, word end)
+lead_body(void *data)
+{
+    struct lead *lead = data;
+    struct frame frame;
+    word result;
+    frame_enter(&frame, NULL);
+    result = side_protect(lead_step, lead, &lead->failed);
+    frame_leave(&frame, result);
+    if (lead->failed) lead->error = result;
+}
+
+int
+root_lead(void *body, void *thread, int given, int *told)
+{
+    struct lead lead = {(int (*)(void *, int))body, thread, given};
+    VALUE held = rb_errinfo();
+    if (!side_lead(lead_body, &lead, &lead.error)) return 0;
+    rb_set_errinfo(held);
+    if (lead.failed) side_lead_raise(lead.error);
+    *told = lead.told;
+    return 1;
+}
+
+static void
+strand_begin(
+void (*step)(void *), void *data, word end)
 {
     struct frame frame;
     now = NULL;

@@ -350,7 +350,79 @@ seat_return(void)
     return error;
 }
 
-void side_open(void) { opened = 1; }
+static mrb_task *chief, *opener;
+static __thread int leading;
+static int chosen;
+
+void
+side_open(void)
+{
+    opened = 1;
+    chosen = 0;
+    opener = mrb_task_running(mrb);
+}
+
+static void
+choose(void)
+{
+    if (!opened || chosen || (opener && mrb_task_running(mrb) == opener)) return;
+    chosen = 1;
+    chief = mrb_task_running(mrb);
+}
+
+static int
+task_lives(mrb_task *task)
+{
+    int i;
+    mrb_task *item;
+    for (i = 0; i < (int)(sizeof(mrb->task.queues) / sizeof(*mrb->task.queues)); i++) for (item = mrb->task.queues[i]; item; item = item->next) if (item == task) return task->status != MRB_TASK_STATUS_DORMANT;
+    return 0;
+}
+
+struct led { void (*body)(void *); void *data; word *error; };
+
+static mrb_value
+led_body(mrb_state *state, void *data)
+{
+    struct led *led = data;
+    led->body(led->data);
+    return *led->error ? value(*led->error) : mrb_nil_value();
+}
+
+int
+side_lead(void (*body)(void *), void *data, word *error)
+{
+    mrb_task *task = child ? child : chief, *here = mrb_task_running(mrb);
+    struct seat own = {0}, *seat;
+    struct led led = {body, data, error};
+    mrb_bool failed = FALSE;
+    mrb_value told;
+    if (leading || !chosen || !task || !here || here == task || !task_lives(task) || mrb->task.scheduler_lock == UINT8_MAX) return 0;
+    seat = seat_of(task);
+    seat_keep(&own);
+    here->parked = own.context == &here->c ? NULL : own.context;
+    if (here->parked) mrb_write_barrier(mrb, (struct RBasic *)here->parked->fib);
+    mrb->gc.arena_capa = 256;
+    mrb->gc.arena = mrb_calloc(mrb, 256, sizeof(*mrb->gc.arena));
+    root_fresh(own.room[2]);
+    mrb->c = seat ? seat->context : &task->c;
+    mrb->jmp = NULL;
+    strand = seat ? seat->strand : NULL;
+    mrb->task.scheduler_lock++;
+    leading = 1;
+    told = mrb_protect_error(mrb, led_body, &led, &failed);
+    leading = 0;
+    mrb->task.scheduler_lock--;
+    mrb_gc_register(mrb, told);
+    mrb_free(mrb, mrb->gc.arena);
+    seat_back(&own);
+    here->parked = NULL;
+    if (failed || *error) *error = kept(told);
+    mrb_gc_unregister(mrb, told);
+    return 1;
+}
+
+void side_lead_raise(word error) { mrb_funcall(mrb, (child ? child : chief)->self, "raise", 1, value(error)); }
 
 void
 side_forked(void)

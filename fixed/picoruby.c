@@ -824,12 +824,15 @@ pass_step(mrb_state *state, const mrb_irep *irep, const mrb_code *pc, mrb_value 
 
 void side_passes(void) { mrb->code_fetch_hook = pass_step; }
 
+static void choose(void);
+
 static mrb_value
 enter(struct call *call, mrb_value self)
 {
     mrb_value *argv, block = mrb_nil_value();
     mrb_int argc;
     mrb_callinfo *ci = mrb->c->ci;
+    choose();
     if (ci->n == 15 && !ci->kw) unpass(ci, 1);
     call->keywords = ci->kw && !mrb_hash_empty_p(mrb, ci->stack[ci->n == 15 ? 2 : ci->n + 1]);
     if (!call->block) mrb_get_args(mrb, "*&", &argv, &argc, &block);

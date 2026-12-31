@@ -92,6 +92,7 @@ class Answer
     places
     searches
     loads
+    leads
     lasts
     unsets
     standings
@@ -473,6 +474,15 @@ class Answer
       fact = @facts[test.name] ||= Fact.new(test.name, test.source, +"", [])
       fact.text << " if (__builtin_constant_p(#{place}) && #{place} == #{flag} && root_owned(#{one}, #{own})) return root_own(#{one}, #{own}, 0, #{none}) != (unsigned long)RUBY_Qnil ? #{place} : 0;"
       fact.methods << piece.name
+    end
+  end
+
+  def leads
+    @functions.each_value do |piece|
+      first, second, *more = names(piece)
+      next unless second && more.empty? && result(piece) == "int" && body(piece).match?(/\bif \( #{first} = = #{first} -> (?:\w+ (?:->|\.) )*\w+ \)/)
+
+      @facts[piece.name] ||= Fact.new(piece.name, piece.source, "extern int root_lead(void *, void *, int, int *); int led; if (root_lead((void *)#{piece.name}, #{first}, #{second}, &led)) return led;", [])
     end
   end
 

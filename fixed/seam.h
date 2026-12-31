@@ -110,6 +110,8 @@ int side_seated(void);
 int side_known(void);
 void side_open(void);
 void side_forked(void);
+int side_lead(void (*body)(void *), void *data, word *error);
+void side_lead_raise(word error);
 void side_waits(const char *const *names);
 void side_titles(const char *const *names, const char *const *titles);
 void root_keep(uintptr_t *room);
