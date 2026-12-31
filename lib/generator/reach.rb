@@ -15,14 +15,14 @@ class Reach
     @shown = functions.flat_map { |_, _, source| source.scan(/\b(#{WORD})\s*=[^;"]{0,300}?"@\w+"/).flatten }.to_h { |name| [name, true] }
     @final = final.to_h { |name| [name, true] }
     @methods, @given, @lost, @facts = methods, given, lost, facts
-    @bodies, @opens, @fails, @names = {}, {}, {}, {}
+    @bodies, @opens, @fails, @strands, @names = {}, {}, {}, {}, {}
     widen(functions)
     contents -= asked.filter_map { |name| made(name) }
     @cast = /\(\s*(?:const\s+)?struct\s+(?:#{contents.join("|")})\s*\*\s*\)\s*(?<held>\((?:[^()]|\g<held>)*\)|#{WORD})|(?<behind>#{WORD})[\s)]*\+\s*sizeof\s*\(\s*struct\s+(?:#{contents.join("|")})\s*\)/
   end
 
   def shut
-    @near.keys.select { |key| @methods[key.last] && (opens?(key, self_of(key)) || fails?(key)) }
+    @near.keys.select { |key| @methods[key.last] }.filter_map { |key| [key, fails?(key) ? :fails : :opens] if fails?(key) || opens?(key, self_of(key)) || strands?(key, self_of(key), {}) }.to_h
   end
 
   private
@@ -68,9 +68,34 @@ class Reach
     end
   end
 
-  def hides?(key, held)
-    calls(body(key)).any? do |name, list|
-      @keeps.include?(name) && bare(list.first.to_s, held) && list[1].to_s.match?(/\A#{WORD}\z/) && !names(key).include?(list[1]) && list[1].start_with?("id") && !@shown[list[1]]
+  def hides?(key, held) = hidden(key, held).any? { |name, _| set[name] }
+
+  def hidden(key, held)
+    calls(body(key)).filter_map do |name, list|
+      next unless @keeps.include?(name) && bare(list.first.to_s, held) && list[1].to_s.match?(/\A#{WORD}\z/)
+
+      [list[1], list.size > 2] if !names(key).include?(list[1]) && list[1].start_with?("id") && !@shown[list[1]]
+    end
+  end
+
+  def set
+    @set ||= begin
+      found = {}
+      seen = {}
+      left = @near.keys.select { |key| @methods[key.last] }.map { |key| [key, self_of(key)] }
+      while (mark = left.pop)
+        next if seen[mark]
+
+        seen[mark] = true
+        key, place = mark
+        own = names(key)[place] or next
+        held = aliases(body(key), own)
+        hidden(key, held).each { |name, sets| found[name] = true if sets }
+        calls(body(key)).each do |name, list|
+          list.each_index { |index| bare(list[index], held) && !ends?(key, name) && (other = find(key, name)) && !settled?(name) and left << [other, index] }
+        end
+      end
+      found
     end
   end
 
@@ -96,6 +121,43 @@ class Reach
 
     @fails[key] = false
     @fails[key] = calls(straight(body(key))).any? { |name, _| @lost[name] && !near?(key, name) || (other = find(key, name)) && other != key && (@lost[other] || !settled?(name) && fails?(other)) }
+  end
+
+  def strands?(key, place, bound)
+    mark = [key, place, bound]
+    return @strands[mark] if @strands.key?(mark)
+
+    @strands[mark] = false
+    own = names(key)[place] or return false
+    held = aliases(body(key), own)
+    steps = calls(plain(body(key)))
+    return false if steps.any? { |name, _| ends?(key, name) }
+
+    @strands[mark] = steps.any? do |name, list|
+      name = bound.fetch(name, name)
+      next if list.none? { |item| bare(item, held) }
+      next true if @lost[name] && !near?(key, name)
+      next unless (other = find(key, name)) && other != key && !settled?(name)
+
+      given = names(other).zip(list).filter_map { |inner, item| [inner, item] if item.to_s.match?(/\A#{WORD}\z/) && find(key, item) }.to_h
+      @lost[other] || fails?(other) || outer?(other) || list.each_index.any? { |index| bare(list[index], held) && strands?(other, index, given) }
+    end
+  end
+
+  def outer?(key) = names(key).one? && body(key).match?(/\breturn[^;]*->\s*flags\s*\)*\s*>>[^;]*;\s*\}\s*\z/)
+
+  def plain(text)
+    depth, line, lines = 0, [], []
+    text.scan(Unit::TOKEN) do |word|
+      depth -= 1 if word == "}"
+      line << word if depth == 1 && !"{}".include?(word)
+      depth += 1 if word == "{"
+      next unless depth == 1 && [";", "}"].include?(word)
+
+      lines << line.join.strip
+      line = []
+    end
+    lines.reject { |item| item.match?(/\A(?:else|if|while|for|do|case|switch)\b/) || item.match?(/&&|\|\||\?/) }.join("\n")
   end
 
   def straight(text)

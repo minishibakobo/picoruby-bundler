@@ -85,7 +85,8 @@ class Core
     keeps |= side.scan(/^VALUE (\w+)\(VALUE (\w+), ID (\w+)\) \{ return (\w+)\(\2, \3\);/).filter_map { |name, _, _, inner| name if keeps.include?(inner) }
     gone = units.flat_map { |object, unit| unit.functions.select { |piece| piece.source && blank?(piece) && !@facts[piece.name]&.whole }.flat_map { |piece| [[object, piece.name], (piece.name unless piece.source.match?(/\A[^{]*\bstatic\b/))].compact } }
     away = [*missing(lost - given - made), *gone].to_h { |name| [name, true] }
-    @shut = Reach.new(functions, final, owners, @tags - Core.opened - [base], asked, keeps, given_names, away, @facts.select { |_, fact| fact.whole || fact.methods.empty? }).shut.to_h { |key| [key, true] }
+    @shut = Reach.new(functions, final, owners, @tags - Core.opened - [base], asked, keeps, given_names, away, @facts.select { |_, fact| fact.whole || fact.methods.empty? }).shut
+    units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :fails if piece.source && answer.standing?(piece) } }
     world.locks = answer.locks
     world.specials = Specials.new(world.brief, @picoruby.compilers, functions.reject { |_, _, source| source.match?(/\A[^{]*\bstatic\b/) }.to_h { |_, name, source| [name, Unit.unadorned(source[/\A[^{]*/]).strip] }).text
     units = Crew.map(units) { |object, unit| [object, finish(object, unit, given, owners)] }
@@ -258,7 +259,7 @@ class Core
   def lack(object, unit, owners)
     bare = unit.functions.select { |piece| blank?(piece) }.map(&:name)
     unit.functions.select { |piece| owners[piece.name] && (@shut[[object, piece.name]] || bare.include?(piece.name)) }.each do |piece|
-      mark = piece.text.include?("root_owned((void *)#{piece.name},") ? TURN : LACK
+      mark = @shut[[object, piece.name]] == :opens && piece.text.include?("root_owned((void *)#{piece.name},") ? TURN : LACK
       unit.pieces << Unit::Piece.new("void *const #{label(mark, object, piece.name)} = (void *)#{piece.name};", :variable, label(mark, object, piece.name), piece.origin)
     end
   end

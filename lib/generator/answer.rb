@@ -23,7 +23,7 @@ class Answer
 
   def self.parameters(source)
     head = Unit.unadorned(source[/\A[^{]*/])
-    split(head[/\((.*)\)\s*\z/m, 1]).reject { |item| item == "void" }.map { |item| [item[/(\w+)\s*(?:\[\s*\])?\s*\z/, 1], item] }
+    split(head[/\((.*)\)\s*\z/m, 1]).reject { |item| item == "void" }.map { |item| [item[/\(\s*\*\s*(\w+)\s*\)\s*\(/, 1] || item[/(\w+)\s*(?:\[\s*\])?\s*\z/, 1], item] }
   end
 
   def self.calls(text) = text.to_enum(:scan, CALL).map { [$~[:name], split($~[:round][1..-2])] }
@@ -65,6 +65,7 @@ class Answer
     @bodies = {}.compare_by_identity
     @owners, @makers, @given = owners, makers, given
     @facts = {}
+    @standing = {}
     @methods = owners.keys.sort.flat_map { |name| @near.fetch(name, []) }
     truths
     outs
@@ -78,6 +79,7 @@ class Answer
     loads
     lasts
     unsets
+    standings
     entries
     tolds
     blocks
@@ -99,6 +101,8 @@ class Answer
       end.then { |told| told if told.is_a?(String) }
     end.uniq
   end
+
+  def standing?(piece) = @standing[[piece.origin.to_s, piece.name]]
 
   def locks = @locks ||= @functions.values.filter_map { |piece| seen("part_lock", body(piece))&.[](:flag) }.uniq.sort
 
@@ -384,6 +388,19 @@ class Answer
       @facts[get.name] ||= Fact.new(get.name, get.source, "{ return root_variable(#{names(get).first}); }", [], true)
       value, name = names(set)
       @facts[set.name] ||= Fact.new(set.name, set.source, "{ root_variable_set(#{name}, #{value}); return; }", [], true)
+    end
+  end
+
+  def standings
+    @methods.each do |item|
+      name = @owners[item.name] == 0 && body(item)[/\A\{ return (\w+) \( \) ; \}\z/, 1] or next
+      piece = callee(item, name) or next
+      next unless result(piece) == "VALUE" && names(piece).empty? && (place = body(piece)[/\A\{ return (\w+ \( \) (?:(?:- ?>|\.) \w+ )+); \}\z/, 1])
+      next if @functions.each_value.any? { |other| body(other).include?("#{place}= ") }
+
+      @standing[[item.origin.to_s, item.name]] = true
+      label = Answer.label(item.name)
+      @facts[piece.name] ||= Fact.new(piece.name, piece.source, "if (root_lent(#{label})) return root_own(#{label}, root_lent(#{label}), 0, (const unsigned long[]){0});", [item.name])
     end
   end
 

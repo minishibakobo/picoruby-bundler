@@ -1075,7 +1075,7 @@ define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access
 }
 
 unsigned int root_index(void) { return now->call ? (unsigned int)now->call->index : 0; }
-void root_indexed(VALUE klass, ID mid, void *body, int argc, unsigned int index) { side_define(outward(klass), far_name(mid), body, argc, ACCESS_PUBLIC, index); }
+void root_indexed(VALUE klass, ID mid, void *body, int argc, unsigned int index) { if (starting && side_defined_here(outward(klass), far_name(mid))) return; side_define(outward(klass), far_name(mid), body, argc, ACCESS_PUBLIC, index); }
 
 void (rb_define_method_id)(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc) { define(klass, mid, body, argc, ACCESS_PUBLIC); }
 void (rb_define_method)(VALUE klass, const char *name, VALUE (*body)(ANYARGS), int argc) { define(klass, rb_intern(name), body, argc, ACCESS_PUBLIC); }
@@ -1165,6 +1165,7 @@ rb_define_alloc_func(VALUE klass, rb_alloc_func_t func)
 void
 rb_undef_alloc_func(VALUE klass)
 {
+    if (near_own(klass) && side_class_filled(outward(klass))) return;
     side_variable_set(outward(klass), maker(), side_constant(KIND_FALSE));
     if (!near_own(klass)) side_class_bearing(outward(klass), 0);
 }
