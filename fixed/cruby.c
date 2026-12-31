@@ -1977,6 +1977,7 @@ root_keep(uintptr_t *room)
     room[2] = stack_end;
     room[3] = (uintptr_t)*root_chain();
     room[4] = ready ? outward(rb_errinfo()) : side_constant(KIND_NIL);
+    side_shield(room[4]);
 }
 
 void

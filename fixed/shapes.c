@@ -3,9 +3,6 @@
 
 void empty_check(void) { RUBY_ASSERT(0); }
 
-VALUE whole_truth(void) { return ((any_name(list_given)) ? Qtrue : Qfalse); }
-VALUE whole_mark(void) { return ((RTEST(any_name(list_given))) ? Qtrue : Qfalse); }
-
 void part_loaded(void)
 {
     const any_code *any_held = any_look(any_place);
@@ -55,31 +52,6 @@ int part_native(void)
 }
 
 bool whole_function(void) { return (any_def->any_kind == any_name && any_def->any_body.any_inner.any_place == any_given); }
-VALUE whole_mark_bare(void) { return ((any_name(list_given)) ? Qtrue : Qfalse); }
-
-VALUE whole_count_int(void) { return INT2FIX(any_name(any_self)); }
-VALUE whole_count_long(void) { return LONG2NUM(any_name(any_self)); }
-VALUE whole_count_fix(void) { return LONG2FIX(any_name(any_self)); }
-VALUE whole_count_size(void) { return SIZET2NUM(any_name(any_self)); }
-
-VALUE part_out(void) { if (any_name(list_given)) { return (VALUE)any_kept; } }
-
-VALUE part_absence(void)
-{
-    any_kept = any_name(list_given);
-    if (!RB_UNDEF_P(any_kept)) {
-        rest_more
-        return any_kept;
-    }
-    else {
-        if (rb_block_given_p()) {
-            return rb_yield(any_key);
-        }
-        else {
-            return Qnil;
-        }
-    }
-}
 
 int whole_each(void) { rb_yield(rb_assoc_new(any_key, any_value)); return ST_CONTINUE; }
 
@@ -98,23 +70,6 @@ VALUE part_place(void)
     if (any_place != -1) {
         return any_name(any_self, any_place);
     }
-}
-
-VALUE whole_kept_marked(void)
-{
-    if (any_test(any_self, any_flag)) {
-        return any_name(any_self);
-    }
-    return Qnil;
-}
-
-VALUE part_kept_bare(void)
-{
-    any_kept = any_name(any_self);
-    if (any_test(any_self, any_flag)) {
-        rest_more
-    }
-    return any_kept;
 }
 
 void part_flagged(void)
@@ -168,14 +123,6 @@ VALUE whole_taken(void)
     else {
         return Qundef;
     }
-}
-
-VALUE whole_parted(void)
-{
-    if (FL_TEST(any_self, any_flag)) {
-        return any_name(any_self);
-    }
-    return Qnil;
 }
 
 void part_held(void)
@@ -267,13 +214,6 @@ VALUE part_again(void)
 VALUE part_fresh(void)
 {
     struct any_kind *(any_object) = (struct any_kind *)any_fresh(list_context, (any_class), (any_type), sizeof(struct any_kind));
-}
-
-VALUE whole_started(void)
-{
-    VALUE any_kept = rb_obj_alloc(any_class);
-    any_start(any_kept, list_given);
-    return any_kept;
 }
 
 VALUE whole_copy(void)

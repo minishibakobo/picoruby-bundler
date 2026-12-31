@@ -3,11 +3,15 @@ require_relative "summary"
 class Telling
   Told = Struct.new(:target, :method, :list, :way, :count, :flags)
 
-  UNDEF = 36
-  TRUE = 20
+  THING = 2**40
+  MOST = 2**64
 
-  def initialize(summaries, owners, given)
-    @summaries, @owners, @given = summaries, owners, given
+  def self.marks(file, flags)
+    Summary.taken(file, flags).filter_map { |name, part| [name[/\Amark_(\w+)\z/, 1].to_sym, Summary.made(name, part).roads.first.told] if name.start_with?("mark_") }.to_h
+  end
+
+  def initialize(summaries, owners, given, marks)
+    @summaries, @owners, @given, @marks = summaries, owners, given, marks
   end
 
   def list
@@ -41,16 +45,22 @@ class Telling
       words = list.filter_map { |item| item[1] if item.is_a?(Array) && item[0] != :out }
       next unless words == words.uniq && words.sort == [*0...words.size]
 
-      next unless uses.all? { |road, step| alone?(road, step, own) } && covered?(roads, uses.map(&:first), count, words.size)
+      next unless count == -1 || words.size == count
+      next unless uses.all? { |road, step| alone?(road, step, own) } && covered?(summary.roads, uses, count, words.size)
 
       uses = uses.select { |road, _| fits?(road, words.size) } if count == -1
       way = way(uses, seen(name)) or next
+      next unless opens?(name, list.index(:self))
+
       Told.new(name, summary.name, list, way, words.size, flags(uses.map(&:first), own, count, words))
     end
   end
 
-  def covered?(roads, used, count, size)
-    roads.all? { |road| used.any? { |other| other.equal?(road) } || (count == -1 && !fits?(road, size)) || nameless?(road) }
+  def covered?(roads, uses, count, size)
+    roads.all? do |road|
+      use = uses.find { |other, _| other.equal?(road) }
+      use ? road.ended : (count == -1 && !fits?(road, size)) || nameless?(road)
+    end
   end
 
   def fits?(road, size)
@@ -65,16 +75,53 @@ class Telling
     road.known.any? { |told, yes| told.is_a?(Array) && told[0] == :op && told[3] == 0 && (told[1] == "==") == yes && told[2].is_a?(Array) && told[2][0] == :call && seen(told[2][2])&.result.to_s.match?(/\bID\z/) }
   end
 
-  def alone?(road, step, own)
-    return true if road.known.any? { |told, yes| missing?(told, yes, step) }
+  def opens?(name, place)
+    @opens ||= {}
+    key = [@at, name, place]
+    return @opens[key] if @opens.key?(key)
 
+    @opens[key] = false
+    summary = seen(name) or return false
+    own = [:given, place]
+    @opens[key] = summary.roads.any? do |road|
+      [road.known.map(&:first), road.told, road.steps].any? { |part| touched?(part, own) } ||
+        road.steps.any? { |step| step[0] == :call && step.drop(3).each_with_index.any? { |item, index| item == own && opens?(step[2], index) } }
+    end
+  end
+
+  def touched?(part, own) = part.is_a?(Array) && ((%i[field load].include?(part[0]) && part[1] == own) || part.any? { |item| touched?(item, own) })
+
+  def alone?(road, step, own)
+    return true if step.any? { |item| item.is_a?(Array) && item[0] == :at && item[2].nil? } && holds?(road, step, 0) && !holds?(road, step, 1)
+    return true if seen(step[2]).result == "VALUE" && holds?(road, step, @marks[:undef]) && !holds?(road, step, THING)
+
+    kept = [:given, own]
     void = seen(step[2]).result == "void" || (!used?(road, step) && itself?(seen(step[2])))
     road.steps.all? do |item|
-      next true if item == step
-      next item[1][0] == :name unless item[0] == :call
+      next true if item == step || (item == road.told && number?(item, step, seen(step[2]).result.to_s))
+      next item[1][0] == :local unless item[0] == :call
 
-      quiet?(item[2]) || (seen(item[2])&.result == "void" && (void ? step.size > 4 && item.drop(3).all? { |word| word == [:given, own] || word.is_a?(Integer) } : item.drop(3) == [[:given, own]]))
+      list = item.drop(3)
+      quiet?(item[2]) || (seen(item[2])&.result == "void" && !lone?(item[2]) && !(item[1] > step[1] && quiet?(step[2])) && list.include?(kept) && (void ? step.size > 4 && list.all? { |word| word == kept || word.is_a?(Integer) } : list == [kept]))
     end
+  end
+
+  def lone?(name)
+    @lone ||= begin
+      at = @at
+      found = @owners.flat_map do |method, count|
+        next [] if count < -1 || !(summary = @summaries.of(nil, method))
+
+        @at = @summaries.place(method)
+        own = [:given, count == -1 ? 2 : 0]
+        roads = summary.roads.select(&:ended).map { |road| road.steps.reject { |step| step[0] == :call ? quiet?(step[2]) : step[1][0] == :local } }
+        names = roads.map { |deeds| deeds[0][2] if deeds.size == 1 && deeds[0][0] == :call && deeds[0].drop(3) == [own] }.uniq
+        names.size == 1 && names[0] ? names : []
+      end
+      @at = at
+      found.to_h { |item| [item, true] }
+    end
+    @lone[name]
   end
 
   def quiet?(name, seen = [])
@@ -84,7 +131,7 @@ class Telling
 
     summary = seen(name) or return @quiet[[@at, name]] = false
     roads = summary.roads.select(&:ended)
-    @quiet[[@at, name]] = summary.whole? && roads.any? && roads.all? { |road| road.steps.all? { |step| step[0] == :call ? quiet?(step[2], seen + [name]) : step[1][0] == :name } }
+    @quiet[[@at, name]] = summary.whole? && roads.any? && roads.all? { |road| road.steps.all? { |step| step[0] == :call ? quiet?(step[2], seen + [name]) : step[1][0] == :local } }
   end
 
   def flags(roads, own, count, words)
@@ -107,7 +154,7 @@ class Telling
       return :self if item[1] == own
 
       count >= 0 ? [:arg, item[1] - 1] : [:other]
-    when :load then count == -1 && item[1] == [:given, 1] && item.size == 3 ? [:arg, item[2] / 8] : [:other]
+    when :load then count == -1 && item[1] == [:given, 1] && item.size == 3 ? [:arg, item[2] / @marks[:word]] : [:other]
     when :at then item[2] ? named(item[2], own, count) : [:out]
     when :out then item[3] ? named(item[3], own, count) : [:other]
     when :call
@@ -119,16 +166,74 @@ class Telling
 
   def way(uses, target)
     kind = target.result.to_s.sub(/\A(?:static|inline|const| )+/, "")
-    return :done if kind == "void"
-    return :kept if uses.none? { |road, step| used?(road, step) } && itself?(target)
+    bare = uses.all? { |road, _| road.told.nil? || road.told.is_a?(Integer) || (road.told.is_a?(Array) && road.told[0] == :given) }
+    bare &&= uses.map { |road, _| road.told }.uniq.size == 1
+    return (:done if bare) if kind == "void"
+    return :kept if bare && uses.none? { |road, step| used?(road, step) } && itself?(target)
 
-    ways = uses.map { |road, step| one(road, step, kind) }.uniq
-    return ways[0] if ways.size == 1 && ways[0] && ways[0] != :absent
+    flag = uses[0][1].drop(3).grep(Integer).find(&:positive?) if kind == "VALUE"
+    ways = uses.map { |road, step| one(road, step, kind, flag) }.uniq
+    return ways[0] if ways.size == 1 && %i[same number].include?(ways[0])
     return :truth if ways.sort_by(&:to_s) == %i[no yes]
     return :found if ways.include?(:held) && (ways - [:held]).all? { |way| way == :absent }
-    return :undef if ways.include?(:same) && uses.any? { |road, _| handed?(road) } && (ways - [:same]).all? { |way| way == :absent }
 
-    nil
+    :undef if ways.include?(:same) && uses.any? { |road, _| handed?(road) } && (ways - [:same]).all? { |way| way == :absent }
+  end
+
+  def one(road, step, kind, flag)
+    none, some = kind == "VALUE" && !flag ? [@marks[:undef], [@marks[:nil], THING]] : [0, flag ? [flag] : kind == "_Bool" ? [1] : [1, 2, 256, 2**31 - 1]]
+    empty = holds?(road, step, none)
+    full = some.all? { |value| holds?(road, step, value) }
+    if kind == "VALUE" && !flag
+      return :same if road.told == step && full
+      return :absent if empty && some.none? { |value| holds?(road, step, value) }
+
+      return
+    end
+    return :number if number?(road.told, step, kind) && empty && full
+    return :held if road.told.is_a?(Array) && road.told.first(2) == [:out, step[1]] && full && !empty
+    return :yes if road.told == @marks[:true] && full && !empty
+    return unless empty && !full
+
+    [@marks[:false], @marks[:nil], step].include?(road.told) ? :no : (:absent unless flag)
+  end
+
+  def holds?(road, step, given)
+    road.known.all? do |told, yes|
+      next true unless within?(told, step)
+
+      value = value(told, [], step, given)
+      !value.nil? && yes.equal?(value != 0)
+    end
+  end
+
+  def within?(item, step) = item == step || (item.is_a?(Array) && item.any? { |inner| within?(inner, step) })
+
+  def number?(told, step, kind)
+    return false if kind.match?(/\*|\b(?:VALUE|ID|_Bool|double|float|struct|union)\b/)
+
+    value(told, [], step, 1) == @marks[:one] && value(told, [], step, 1000) == @marks[:many]
+  end
+
+  def value(told, list, step = nil, given = nil, depth = 0)
+    return given if step && told == step
+    return told % MOST if told.is_a?(Integer)
+    return if depth > 8 || !told.is_a?(Array)
+
+    case told[0]
+    when :given then list[told[1]]
+    when :op
+      sides = told.drop(2).map { |item| value(item, list, step, given, depth) }
+      return if sides.any?(&:nil?)
+
+      result = sides.size == 1 ? { "~" => ~sides[0], "-" => -sides[0], "!" => sides[0].zero? }[told[1]] : (sides[0].public_send(told[1], sides[1]) unless told[1] == "/" || told[1] == "%")
+      result.is_a?(Integer) ? result % MOST : { true => 1, false => 0 }[result]
+    when :call
+      summary = seen(told[2]) or return
+      words = told.drop(3).map { |item| value(item, list, step, given, depth) }
+      road = summary.whole? && summary.roads.find { |item| item.ended && item.steps.all? { |inner| inner[0] == :call } && item.known.all? { |test, yes| (held = value(test, words, nil, nil, depth + 1)) && yes.equal?(held != 0) } }
+      value(road.told, words, nil, nil, depth + 1) if road
+    end
   end
 
   def handed?(road)
@@ -140,36 +245,6 @@ class Telling
   def used?(road, step) = [road.told, *road.known.map(&:first), *road.steps.reject { |item| item == step }].flatten(1).any? { |item| item == step }
 
   def itself?(target) = target.kinds.first == "VALUE" && target.whole? && target.roads.select(&:ended).then { |roads| roads.any? && roads.all? { |road| road.told == [:given, 0] } }
-
-  def one(road, step, kind)
-    return :same if road.told == step && kind == "VALUE" && road.known.none? { |told, _| told.is_a?(Array) && told[2] == step && told[3] == 0 }
-    return :number if kind.match?(/\b(?:int|long|size_t|unsigned)\b/) && counted?(road.told, step)
-
-    out = [:out, step[1]]
-    return :held if road.told.is_a?(Array) && road.told.first(2) == out
-
-    test = road.known.find { |told, _| told.is_a?(Array) && told[0] == :op && (told[2] == step || tests?(told[2], step)) && told[3] == 0 }
-    yes = (test[0][1] == "!=") == test[1] if test
-    return :yes if yes && road.told == TRUE
-    return :no if yes == false && [0, 4, step].include?(road.told)
-
-    :absent if road.known.any? { |told, yes| missing?(told, yes, step) }
-  end
-
-  def tests?(told, step) = told.is_a?(Array) && told[0] == :call && told.size == 4 && told[3] == step && seen(told[2])&.result == "_Bool"
-
-  def missing?(told, yes, step)
-    return false unless told.is_a?(Array) && told[0] == :op && %w[== !=].include?(told[1])
-    return (told[1] == "==") == yes if told[2] == step && [0, UNDEF].include?(told[3])
-
-    told[2].is_a?(Array) && told[2][0] == :call && told[2].size == 4 && told[2][3] == step && told[3] == 0 && (told[1] == "!=") == yes
-  end
-
-  def counted?(told, step)
-    return true if told.is_a?(Array) && told[0] == :call && told.size == 4 && told[3] == step
-
-    told == [:op, "+", [:op, "*", step, 2], 1] || told == [:op, "|", [:op, "<<", step, 1], 1]
-  end
 end
 
 class Telling
@@ -236,11 +311,6 @@ class Telling
     known ? (known[1] = "#{known[1]} #{text}"; known[2] |= [one.method]) : found << [test, text, [one.method]]
   end
 
-  private
-
-  public
-
-  NIL = 4
   Half = Struct.new(:method, :held, :test, :flag, :yes)
 
   def halves
@@ -251,9 +321,9 @@ class Telling
       self_at = [:given, count == -1 ? 2 : 0]
       roads = summary.roads.select { |road| road.ended && (count.zero? || fits?(road, 0)) }
       held = roads.filter_map { |road| road.told if road.told.is_a?(Array) && road.told[0] == :call && road.told.drop(3) == [self_at] }.map { |call| call[2] }.uniq
-      next [] unless held.size == 1 && roads.all? { |road| road.told == NIL || (road.told.is_a?(Array) && road.told[2] == held[0]) }
+      next [] unless held.size == 1 && roads.all? { |road| road.told == @marks[:nil] || (road.told.is_a?(Array) && road.told[2] == held[0]) }
 
-      tests = roads.map { |road| road.known.filter_map { |told, yes| [told[2][2], told[2][4], (told[1] == "!=") == yes, road.told != NIL] if told.is_a?(Array) && told[0] == :op && told[3] == 0 && told[2].is_a?(Array) && told[2][0] == :call && told[2].size == 5 && told[2][3] == self_at && told[2][4].is_a?(Integer) } }
+      tests = roads.map { |road| road.known.filter_map { |told, yes| [told[2][2], told[2][4], (told[1] == "!=") == yes, road.told != @marks[:nil]] if told.is_a?(Array) && told[0] == :op && told[3] == 0 && told[2].is_a?(Array) && told[2][0] == :call && told[2].size == 5 && told[2][3] == self_at && told[2][4].is_a?(Integer) } }
       next [] unless roads.size == 2 && tests.all? { |list| list.size == 1 } && tests.flatten(1).map(&:last).uniq.size == 2
 
       test, flag, yes = tests.flatten(1).find(&:last)

@@ -5,12 +5,9 @@ class Answer
   Fact = Struct.new(:name, :source, :text, :methods, :whole)
 
   CALL = /\b(?!(?:if|for|while|switch)\b)(?<name>[A-Za-z_]\w*)\s*(?<round>\((?:"(?:\\.|[^"\\])*"|[^()"]|\g<round>)*\))/
-  NONE = /\A(?:[()\s*]|void\b)*\b0[)\s]*\z/
-  MARK = /\A(?:[^,]*\bunsigned int\b[\s)]*\w+[\s)]*|\w+)\z/
   LIST = /(?:[^();{}]|(?<round>\((?:[^();{}]|\g<round>)*\)))*/
 
   attr_reader :facts
-
 
   def self.label(name) = "root_of_#{name}"
 
@@ -55,8 +52,8 @@ class Answer
 
   def self.plain(text) = text[/\{.*\z/m].scan(Unit::TOKEN).reject { |word| word.match?(/\A\s/) }.join(" ")
 
-  def initialize(units, owners, makers, opened, contents, shapes, given, methods, instants, summaries)
-    @summaries = summaries
+  def initialize(units, owners, makers, opened, contents, shapes, given, methods, instants, summaries, signs)
+    @summaries, @signs = summaries, signs
     @instants = instants
     @kinds = contents
     @direct = methods.select(&:direct)
@@ -109,7 +106,6 @@ class Answer
     lifts
     entries
     asks
-    tolds
     blocks
     ranges
     frameds
@@ -242,13 +238,13 @@ class Answer
   def listed(words) = "#{words.size}, (const unsigned long[]){#{[*words, 0].join(", ")}}"
 
   def tellings
-    telling = @telling = Telling.new(@summaries, @owners, @given)
+    telling = @telling = Telling.new(@summaries, @owners, @given, @signs)
     telling.halves
     @marked = telling.marks
-    telling.facts { |method, name| callee(@near.fetch(method).first, name) }.each { |piece, text, methods| add(piece, text, *methods.map { |name| @near.fetch(name).first }) }
+    telling.facts { |method, name| callee(@near.fetch(method).first, name) }.each do |piece, text, methods|
+      @facts[piece.name] ||= Fact.new(piece.name, piece.source, text, methods) unless @owners[piece.name] || piece.source.match?(@opened)
+    end
   end
-
-  def pointers(piece, names) = Answer.parameters(piece.source).select { |name, item| names.include?(name) && item.include?("*") }
 
   def walks
     found = @methods.flat_map do |piece|
@@ -266,13 +262,6 @@ class Answer
       own, step, given = names(target)
       add(target, "if (root_owned(#{Answer.label(one.name)}, #{own})) { root_walk(#{Answer.label(one.name)}, #{Answer.label(two.name)}, #{own}, (void *)#{step}, #{given}); return; }", one, two)
     end
-  end
-
-  def settled(word)
-    return word unless word.match?(/\A[A-Za-z_]\w*\z/)
-
-    @settled ||= {}
-    @settled[word] ||= @units.lazy.flat_map(&:pieces).filter_map { |piece| piece.text[/[{,]\s*#{word}\s*=\s*([^,{}]+?)\s*[,}]/, 1] if piece.kind != :function }.first
   end
 
   def places
@@ -708,19 +697,6 @@ class Answer
   def within(piece)
     found = [piece]
     found.each { |item| calls(body(item)).each { |name, _| (other = @functions[[item.origin.to_s, name]]) && !found.include?(other) and found << other } }
-  end
-
-  def tolds
-    @methods.each do |piece|
-      found = body(piece).match(/\A\{ (?:int|long) (?<held>\w+) = (?<name>\w+) \( (?<own>\w+) \) ; return (?<told>[^;]*) ; \}\z/) or next
-      next unless @owners[piece.name] == 0 && found[:own] == names(piece).first && found[:told].match?(/\b#{found[:held]}\b/)
-
-      target = callee(piece, found[:name]) or next
-      next unless names(target).size == 1 && target.source.match?(/\A[^{(]*\b(?:int|long)\b/)
-
-      own = names(target).first
-      add(target, "if (root_owned(#{Answer.label(piece.name)}, #{own})) return root_count(#{Answer.label(piece.name)}, #{own});", piece)
-    end
   end
 
   def blocks

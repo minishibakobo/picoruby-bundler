@@ -12,7 +12,7 @@ class Summary
     Dir.mktmpdir do |place|
       text, status = Open3.capture2e(*flags, "-w", "-O1", "-g0", "-fno-inline", "-fdump-tree-optimized-blocks=#{place}/told", "-c", "-o", "#{place}/made", file)
       abort("#{file} is not summed up\n#{text}") unless status.success?
-      read(File.read("#{place}/told"))
+      File.file?("#{place}/told") ? read(File.read("#{place}/told")) : {}
     end
   end
 
@@ -29,8 +29,9 @@ class Summary
 
   def initialize(name, head, body)
     @name, @head = name, head
-    @blocks, @after = {}, {}
-    body.scan(BLOCK) { |number, text, after| @blocks[number.to_i], @after[number.to_i] = lines(text), after.scan(/\d+/).map(&:to_i) }
+    @blocks, @after, @labels = {}, {}, {}
+    @locals = body[/\A.*?(?=^;;   basic block)/m].to_s.lines.reject { |line| line.match?(/\bstatic\b/) }.filter_map { |line| line[/\A  \S.*?\b(\w+)(?:\[[^\]]*\])*(?:\)\s*\(.*\))?;\s*\z/, 1] }.to_h { |name| [name, true] }
+    body.scan(BLOCK) { |number, text, after| text.scan(/^\s*<?(L\d+|\w+)>?:\s*$/) { |label,| @labels[label] = number.to_i }; @blocks[number.to_i], @after[number.to_i] = lines(text), after.scan(/\d+/).map(&:to_i) }
     list = Summary.split(head[/#{Regexp.escape(name)} \((.*)\)\z/, 1].to_s)
     @places = list.each_with_index.to_h { |item, index| [item[/(\w+)\)? *(?:\(.*\))?\z/, 1], index] }
     @kinds = list.map { |item| item.sub(/\s*\b\w+\z/, "") }
@@ -40,7 +41,9 @@ class Summary
 
   def result = head[/\A(.*?)\s*\b#{Regexp.escape(name)} \(/, 1]
 
-  def self.split(text)
+  def self.split(text) = (@split ||= {})[text] ||= parted(text).freeze
+
+  def self.parted(text)
     level, quoted = 0, false
     parts = [+""]
     text.scan(/"(?:\\.|[^"\\])*"|\\?./m) do |mark|
@@ -53,22 +56,24 @@ class Summary
 
   def roads
     @roads ||= begin
-      @found, @count = [], 0
+      @found, @count, @passed = [], 0, 0
+      return @found.tap { @unread = true } if @blocks.empty?
+
       walk(@blocks.keys.first, nil, {}, @places.to_h { |name, index| [name, [:given, index]] }, [], [], [])
       @found
     end
   end
 
-  def whole? = (roads; @count < MOST)
+  def whole? = (roads; @count < MOST && @passed <= MOST * 16 && !@unread)
 
   private
 
   def lines(text)
-    text.gsub(/\s*\[(?:local count|\d+\.\d+%)[^\]]*\]/, "").lines.map(&:strip).reject { |line| line.empty? || line.start_with?(";;") || line.end_with?(":") }
+    text.gsub(/\s*\[(?:local count|\d+\.\d+%)[^\]]*\]/, "").gsub(/; \[(?:tail call|must tail call)\]$/, ";").gsub(" ={v} ", " = ").lines.map(&:strip).reject { |line| line.empty? || line.start_with?(";;") || line.end_with?(":") }
   end
 
   def walk(at, from, held, room, known, steps, seen)
-    return if @count >= MOST
+    return if @count >= MOST || (@passed += 1) > MOST * 16
     return if seen.count(at) > 1
 
     seen += [at]
@@ -93,7 +98,13 @@ class Summary
         return
       when /\Aswitch \((\S+)\) <(.*)>\z/
         told = read($1, held, room)
-        Summary.split($2).each { |item| walk(item[/<bb (\d+)>|<L(\d+)>/, 1].to_i, at, held, room, known + [[told, item[/\A(?:case )?([^:]*):/, 1]]], steps, seen) if item.match?(/<bb \d+>/) }
+        Summary.split($2).each do |item|
+          mark, to = item.match(/\A(?:case )?([^:]*): <(.*)>\z/)&.captures
+          to = to && (to[/\Abb (\d+)\z/, 1]&.to_i || @labels[to])
+          next @unread = true unless to
+
+          walk(to, at, held, room, known + [[told, mark]], steps, seen)
+        end
         return
       when /\Agoto <bb (\d+)>;/
         return walk($1.to_i, at, held, room, known, steps, seen)
@@ -112,17 +123,17 @@ class Summary
   end
 
   def take(line, held, room, steps)
-    return if line.match?(/\{CLOBBER/)
+    return if line.match?(/\{CLOBBER|\A__asm__ (?:__volatile__)?\(""/)
 
     to, from = line.match(/\A(\S+|MEM\s*\[.*?\]\S*|\S.*?) = (.*)\z/m)&.captures
     from ||= line
     told = given(from, held, room, steps)
-    return unless to
+    return @unread ||= !(told.is_a?(Array) && told[0] == :call) unless to
 
     if to.match?(/\A\w[\w.]*_\d+(?:\(D\))?\z|\A_\d+\z/) then held[to] = told
     elsif to.match?(/\A[A-Za-z_][\w.]*\z/)
       room[to] = told
-      steps << [:put, [:name, to], told]
+      steps << [:put, [@locals[to[/\A\w+/]] ? :local : :name, to], told]
     else
       place = read(to, held, room)
       room[place] = told
@@ -162,7 +173,7 @@ class Summary
     when /\A[A-Za-z_][\w.]*\z/ then room[text] || [:name, text]
     when /\A\*(\S+)\z/ then inside([:load, read($1, held, room), 0], room)
     when /\AMEM\s*\[\((.*?)\)(\S+)(?: \+ (-?\d+)B)?\](.*)\z/ then inside([:load, read($2, held, room), $3.to_i, *($4.empty? ? [] : [$4])], room)
-    when /\A(\(?\*?[\w.()]+?\)?)(?:->|\.)([\w.\[\]]+(?:->.*)?)\z/ then inside([:field, read($1.start_with?("(") ? $1[1..-2] : $1, held, room), $2], room)
+    when /\A(\(\*\S+?\)|[\w.]*_\d+(?:\(D\))?|\w+)(?:->|\.)(\S+)\z/ then inside([:field, read($1.start_with?("(") ? $1[1..-2] : $1, held, room), $2], room)
     else [:unknown, text]
     end
   end

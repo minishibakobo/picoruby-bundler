@@ -600,11 +600,11 @@ int side_jump_p(word v) { return mrb_break_p(value(v)); }
 word
 side_jump_new(void *to)
 {
+    mrb_value place = mrb_cptr_value(mrb, to);
     struct RBreak *made = (struct RBreak *)mrb_obj_alloc(mrb, MRB_TT_BREAK, NULL);
     made->ci_break_index = 0;
-    mrb_break_value_set(made, mrb_nil_value());
+    mrb_break_value_set(made, place);
     kept(mrb_obj_value(made));
-    mrb_break_value_set(made, mrb_cptr_value(mrb, to));
     return mrb_obj_value(made).w;
 }
 
