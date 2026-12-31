@@ -32,8 +32,10 @@ struct view {
     int fresh;
     int born;
     int lasts;
-    word space[2];
-    word object;
+    struct {
+        word space[UNIT / sizeof(word) - 1];
+        word object;
+    } __attribute__((aligned(UNIT)));
 } __attribute__((aligned(UNIT)));
 
 _Static_assert(offsetof(struct view, object) + sizeof(word) == sizeof(struct view), "root_name reads the object right before the body");
@@ -150,8 +152,7 @@ text_reading(VALUE raw, struct bytes *bytes)
 {
     int index = RB_ENCODING_GET_INLINED(raw);
     _Static_assert(ENCODING_INLINE_MAX == READING_MOST, "room for the encoding");
-    bytes->binary = index != rb_utf8_encindex();
-    bytes->reading = bytes->binary ? index : 0;
+    bytes->reading = index == rb_utf8_encindex() ? READING_TEXT : index;
 }
 
 static word
@@ -322,6 +323,7 @@ touch(struct view *view)
     for (i = now->touched_count; i > 0 && i > now->touched_count - 8; i--) if (now->touched[i - 1] == view->object) return;
     if (view->holder == now) return;
     view->holder = now;
+    side_shield(view->object);
     if (now->touched_count == now->touched_room) {
         now->touched_room = now->touched_room * 2 + 16;
         now->touched = realloc(now->touched, now->touched_room * sizeof(word));
@@ -372,7 +374,7 @@ text_open(struct view *view)
         str->as.heap.ptr = now_held.place;
         str->as.heap.aux.capa = now_held.room;
     }
-    RB_ENCODING_SET_INLINED(raw, now_held.binary ? now_held.reading : rb_utf8_encindex());
+    RB_ENCODING_SET_INLINED(raw, now_held.reading == READING_TEXT ? rb_utf8_encindex() : now_held.reading);
     view->seen = now_held;
     if (!view->copy) view->copy = malloc(64);
     if (now_held.inside) memcpy(view->copy, now_held.place, now_held.length + 1);
@@ -414,7 +416,7 @@ text_close(struct view *view)
         bytes.room = str->as.heap.aux.capa;
         side_text_adopt(view->object, &bytes);
     }
-    else if (given || view->born || held.binary != bytes.binary || held.reading != bytes.reading || held.length != bytes.length || (bytes.length && memcmp(held.place, bytes.place, bytes.length))) {
+    else if (given || view->born || held.reading != bytes.reading || held.length != bytes.length || (bytes.length && memcmp(held.place, bytes.place, bytes.length))) {
         if (!heap && !held.inside && held.place) side_release(held.place);
         side_text_copy(view->object, &bytes);
     }
@@ -1369,9 +1371,13 @@ attempt(VALUE (*body)(VALUE), VALUE data, int *error)
     struct trial trial = {body, data};
     struct frame *frame = now;
     struct leap *leap = leaps;
+    struct view *view, *before = now->views;
+    long count = now->touched_count;
     word result = BACK(AWAY(side_protect(trial_body, &trial, error)));
     now = frame;
     leaps = leap;
+    for (view = now->views; view && view != before; view = view->line) side_shield(view->object);
+    for (; count < now->touched_count; count++) side_shield(now->touched[count]);
     return in(result);
 }
 

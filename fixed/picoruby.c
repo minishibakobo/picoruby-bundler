@@ -261,15 +261,14 @@ side_text(word v, struct bytes *bytes)
     bytes->length = RSTR_LEN(str);
     bytes->inside = !!RSTR_EMBED_P(str);
     bytes->room = RSTR_CAPA(str);
-    bytes->binary = RSTR_BINARY_P(str);
-    bytes->reading = bytes->binary ? (str->flags & READING_MASK) >> READING_SHIFT : 0;
+    bytes->reading = RSTR_BINARY_P(str) ? (int)((str->flags & READING_MASK) >> READING_SHIFT) : READING_TEXT;
 }
 
 static void
 text_marks(struct RString *str, const struct bytes *bytes)
 {
-    RSTR_ENCODING_SET(str, bytes->binary ? MRB_STR_ENCODING_BINARY : MRB_STR_ENCODING_UTF8);
-    str->flags = (str->flags & ~READING_MASK) | ((uint32_t)bytes->reading << READING_SHIFT & READING_MASK);
+    RSTR_ENCODING_SET(str, bytes->reading == READING_TEXT ? MRB_STR_ENCODING_UTF8 : MRB_STR_ENCODING_BINARY);
+    str->flags = (str->flags & ~READING_MASK) | (bytes->reading == READING_TEXT ? 0 : (uint32_t)bytes->reading << READING_SHIFT);
     RSTR_CODERANGE_SET(str, MRB_STR_CODERANGE_UNKNOWN);
 }
 

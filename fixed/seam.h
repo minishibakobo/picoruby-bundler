@@ -13,13 +13,13 @@ enum kind {
 enum access { ACCESS_PUBLIC, ACCESS_PRIVATE, ACCESS_PROTECTED };
 
 #define READING_MOST 127
+#define READING_TEXT -1
 
 struct bytes {
     char *place;
     long length;
     long room;
     int inside;
-    int binary;
     int reading;
 };
 
