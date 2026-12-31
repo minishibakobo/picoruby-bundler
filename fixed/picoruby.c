@@ -920,10 +920,6 @@ static struct RProc *scope;
 void
 side_zone_keep(uint32_t name, word v)
 {
-    if (!zone) {
-        zone = mrb_module_new(mrb);
-        mrb_gc_register(mrb, mrb_obj_value(zone));
-    }
     mrb_const_set(mrb, mrb_obj_value(zone), name, value(v));
 }
 
@@ -940,9 +936,10 @@ zone_enter(mrb_state *state, struct RBasic *object, void *data)
 }
 
 void
-side_zone_close(void)
+side_zone_open(void)
 {
-    if (!zone) return;
+    zone = mrb_module_new(mrb);
+    mrb_gc_register(mrb, mrb_obj_value(zone));
     scope = mrb_proc_new(mrb, NULL);
     mrb_gc_register(mrb, mrb_obj_value(scope));
     scope->upper = NULL;

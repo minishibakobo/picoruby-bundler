@@ -180,6 +180,21 @@ class Answer
     @runner[key] = text.match?(/-> (?:#{members.join("|")})\b/) || nested(text).any? { |name, _| !@given[name] && !@facts[name] && (other = callee(piece, name)) && runner?(other, members) }
   end
 
+  LOOP = /\b(?:while|for|switch) (?<round>\((?:[^()]|\g<round>)*\)) (?<block>\{(?:[^{}]|\g<block>)*\})/
+
+  def waits?(piece) = !@given[piece.name] && nested(body(piece).gsub(LOOP, "")).any? { |name, _| (other = callee(piece, name)) && halts?(other) }
+
+  def halts?(piece)
+    @halts ||= {}
+    key = [piece.origin.to_s, piece.name]
+    return @halts[key] if @halts.key?(key)
+
+    @halts[key] = false
+    text = body(piece)
+    kept = text[/\bwhile \( (\w+ -> \w+) = ?= \w+ \)/, 1]
+    @halts[key] = kept && names(piece).include?(kept[/\A\w+/]) && text.include?("#{kept} = ") || nested(surely(piece)).any? { |name, _| !@given[name] && !@facts[name] && (other = callee(piece, name)) && halts?(other) }
+  end
+
   def unwraps?(piece, place) = opening?(piece, place) || bares?(piece, place)
 
   def locks = @locks ||= @functions.values.filter_map { |piece| seen("part_lock", body(piece))&.[](:flag) }.uniq.sort

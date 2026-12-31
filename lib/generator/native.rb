@@ -99,6 +99,9 @@ class Native
       return edit(node.location.start_offset, node.location.end_offset, "nil") if !held && shut?(node)
 
       given = define(node, held)
+    when Ruby::Prism::ClassNode, Ruby::Prism::ModuleNode
+      outer = node.constant_path.parent if node.constant_path.is_a?(Ruby::Prism::ConstantPathNode)
+      edit(node.location.end_offset, node.location.end_offset, " if defined?(#{outer.slice})") if outer
     when Ruby::Prism::AliasMethodNode
       guard(node, node.new_name.unescaped, false)
     when Ruby::Prism::CallNode

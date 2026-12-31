@@ -200,6 +200,12 @@ void part_reached(void)
     if (any_place) rb_gc_mark_maybe(*any_place);
 }
 
+VALUE part_forced(void)
+{
+    return any_yield(any_context, any_handler(any_context), 1, &any_args,
+                     0, 0, NULL, FALSE, TRUE);
+}
+
 void part_shared(void)
 {
     any_store(&RBASIC(any_own)->flags, RBASIC(any_own)->flags | FL_SHAREABLE, list_way);

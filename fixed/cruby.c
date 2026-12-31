@@ -94,6 +94,9 @@ static struct view *halves[1 << 12];
 static struct { word from, into; } *forwards;
 static long forward_count;
 extern VALUE root_half(VALUE super);
+extern const struct root_lean { void *const *maker; VALUE *home; } root_leans[];
+extern const char *const root_spaces[];
+VALUE rb_yield_splat(VALUE ary);
 
 static uint32_t maker(void) { return side_intern("__make__", 8); }
 static int inside(word v) { return v - REGION < SPAN; }
@@ -1266,9 +1269,17 @@ take(word klass)
 }
 
 static int
+leaning(void *func)
+{
+    const struct root_lean *lean;
+    for (lean = root_leans; lean->maker; lean++) if (*lean->maker == func && (!*lean->home || near_own(*lean->home))) return 1;
+    return 0;
+}
+
+static int
 foreign_maker(VALUE klass, rb_alloc_func_t func)
 {
-    if (!listed(root_whole, (void *)func)) return 0;
+    if (!listed(root_whole, (void *)func) || leaning((void *)func)) return 0;
     probed = KIND_NIL;
     probing = 1;
     func(klass);
@@ -1486,6 +1497,7 @@ yield(int argc, const VALUE *argv)
 }
 
 VALUE rb_yield(VALUE val) { return RB_UNDEF_P(val) ? yield(0, NULL) : yield(1, &val); }
+VALUE root_spread(VALUE ary) { return rb_block_given_p() && rb_proc_lambda_p(rb_block_proc()) == Qtrue && rb_proc_arity(rb_block_proc()) != 1 ? rb_yield_splat(ary) : rb_yield(ary); }
 VALUE rb_yield_values2(int n, const VALUE *argv) { return yield(n, argv); }
 VALUE rb_yield_values_kw(int n, const VALUE *argv, int kw) { return yield(n, argv); }
 
@@ -1955,6 +1967,8 @@ int rb_const_defined(VALUE space, ID name) { return side_constant_p(outward(spac
 int rb_const_defined_at(VALUE space, ID name) { return (ready || !starting) && side_constant_p(outward(space), far_name(name), 1); }
 int rb_const_defined_from(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 0); }
 
+static word brought;
+
 void
 rb_const_set(VALUE space, ID name, VALUE val)
 {
@@ -1963,6 +1977,7 @@ rb_const_set(VALUE space, ID name, VALUE val)
         word old = side_constant_get(v, far_name(name));
         if (side_heir_p(old) && side_heir_p(held) && old != held) half_merge(held, old);
         if (side_space_p(old) || (side_kind(held) == KIND_FOREIGN && !side_singleton_p(side_class_of(held)) && near_own(rb_obj_class(val)))) return;
+        if (v == side_outermost() && brought && RTEST(rb_ary_includes(in(brought), ID2SYM(name)))) return;
         if (v == side_outermost()) side_zone_keep(far_name(name), old);
     }
     settle();
@@ -2373,6 +2388,11 @@ root_try(void (*body)(void), const char *unit)
     return error;
 }
 
+static void begin(void);
+static word opened;
+
+static word names_now(void) { return side_send(side_outermost(), side_intern("constants", 9), 0, NULL, side_constant(KIND_NIL), 0); }
+
 void
 root_enter(void (*body)(void))
 {
@@ -2380,6 +2400,8 @@ root_enter(void (*body)(void))
     struct frame frame;
     int error;
     word result;
+    static int begun;
+    if (!begun++) begin();
     call.self = side_top();
     call.home = call.given = side_constant(KIND_NIL);
     settle();
@@ -2454,7 +2476,6 @@ root_ready(void)
     int i;
     for (i = 0; root_later[i]; i++) root_try(root_later[i], "Init");
     rb_set_end_proc(finish_look, Qnil);
-    root_land();
     side_finish(root_finish);
 }
 
@@ -2469,6 +2490,19 @@ words_keep(int count, char **words)
 }
 
 static void
+spaces_meet(void)
+{
+    int i;
+    for (i = 0; root_spaces[i]; i++) {
+        ID name = rb_intern(root_spaces[i]);
+        VALUE held;
+        if (!side_constant_p(side_outermost(), far_name(name), 1)) continue;
+        held = rb_const_get(rb_cObject, name);
+        if (!SPECIAL_CONST_P(held) && side_space_p(outward(held)) && !near_own(held)) rb_const_remove(rb_cObject, name);
+    }
+}
+
+static void
 locale_meet(void)
 {
     rb_enc_set_default_external(rb_enc_from_encoding(rb_locale_encoding()));
@@ -2477,13 +2511,21 @@ locale_meet(void)
 void
 root_start(void *state)
 {
-    struct frame frame;
-    int i;
     stack_end = (word)given_words;
     side_begin(state);
+    side_zone_open();
+    side_keep(opened = names_now());
+}
+
+static void
+begin(void)
+{
+    struct frame frame;
+    int i;
     side_collect_stop(1);
     starting = 1;
     frame_enter(&frame, NULL);
+    side_keep(brought = side_send(names_now(), side_intern("-", 1), 1, &opened, side_constant(KIND_NIL), 0));
     classes_set(1);
     setlocale(LC_CTYPE, "");
     ruby_sysinit(&given_count, &given_words);
@@ -2491,10 +2533,10 @@ root_start(void *state)
     classes_set(0);
     root_try(locale_meet, "locale");
     root_try(variables_meet, "variables");
+    root_try(spaces_meet, "spaces");
     starting = 0;
     grown = 1;
     frame_leave(&frame, side_constant(KIND_NIL));
-    side_zone_close();
     ready = 1;
     side_collect_stop(0);
 }

@@ -55,6 +55,23 @@ class Reach
 
   def lost?(key) = @lost[key]
 
+  def leans(key, kinds) = (@near.key?(key) ? names(key) : []).each_index.reject { |place| place == self_of(key) }.flat_map { |place| leaned(key, place, kinds, {}) }.uniq
+
+  def leaned(key, place, kinds, known)
+    return [] if known[[key, place]]
+
+    known[[key, place]] = true
+    return [] unless @near.key?(key) && (own = names(key)[place])
+
+    held = aliases(body(key), own)
+    calls(Reach.straight(body(key))).flat_map do |name, list|
+      next [] unless list.any? { |item| bare(item, held) }
+
+      list.filter_map { |item| kinds[item[/\A[(\s]*&[(\s]*(\w+)[)\s]*\z/, 1]] } +
+        list.each_index.select { |index| bare(list[index], held) }.flat_map { |index| (other = find(key, name)) && other != key ? leaned(other, index, kinds, known) : [] }
+    end
+  end
+
   def vain?(key)
     @vain ||= {}
     return @vain[key] if @vain.key?(key)

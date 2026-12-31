@@ -9,8 +9,42 @@ class Interpreter
     #!/bin/sh
     own=$(readlink -f "$0")
     root=${own%%/*/*}
-    exec "$root/engine/%<program>s" -r"$root/engine/values.rb" %<first>s "$@"
+    line='
+    '
+    ENGINE_FIRST=
+    for word in $RUBYOPT; do
+      case "$word" in
+        -r?*) ENGINE_FIRST="$ENGINE_FIRST${word#-r}$line" ;;
+        *) set -- "$word" "$@" ;;
+      esac
+    done
+    left=$# leading=1
+    while [ "$left" -gt 0 ]; do
+      case "$leading:$1" in
+        1:-r?*) ENGINE_FIRST="$ENGINE_FIRST${1#-r}$line" ;;
+        1:-I?* | 1:-w | 1:-W*) set -- "$@" "$1" ;;
+        *) leading=; set -- "$@" "$1" ;;
+      esac
+      shift
+      left=$((left - 1))
+    done
+    export ENGINE_FIRST
+    exec "$root/engine/%<program>s" -r"$root/engine/first.rb" "$@"
   SHELL
+  FIRST = <<~'RUBY'
+    Task.new(name: "first", priority: 0) do
+      __load_extension(File.join(__dir__, "core.so"), "root_land")
+      %<places>p.each { |place| $LOAD_PATH.push(File.expand_path("../#{place}", __dir__)) }
+      __load_extension(File.join(__dir__, "core.so"), "root_ready")
+      load File.join(__dir__, "values.rb")
+      [*%<features>p, *ENV.delete("ENGINE_FIRST").to_s.split("\n")].each { |feature| require feature }
+    rescue SystemExit => error
+      exit!(error.status)
+    rescue Exception => error
+      $stderr.write(error.full_message)
+      exit!(1)
+    end
+  RUBY
   MAGIC = "\x7FELF".b
   PATIENCE = 10
 
@@ -40,12 +74,11 @@ class Interpreter
     build(names, chosen)
     program = programs(@tree).find { |file| File.basename(file) == chosen }
     place(program)
-    File.write(File.join(@output, "engine", "values.rb"), leading + texts.map { |name, text| own(name, text) }.join + Values.new(program, Values.uses(@source)).text)
+    File.write(File.join(@output, "engine", "first.rb"), format(FIRST, places: Library::PLACES, features: first))
+    File.write(File.join(@output, "engine", "values.rb"), texts.map { |name, text| own(name, text) }.join + Values.new(program, Values.uses(@source)).text)
   end
 
   private
-
-  def leading = "#{Library::PLACES.inspect}.each { |place| $LOAD_PATH.push(File.expand_path(\"../\#{place}\", __dir__)) }\n__load_extension(File.join(__dir__, \"core.so\"), \"root_ready\")\n"
 
   def own(name, text)
     place = File.join(@output, "engine", "core")
@@ -86,7 +119,7 @@ class Interpreter
     FileUtils.mkdir_p([engine, File.join(@output, "bin")])
     FileUtils.cp(program, engine)
     starter = File.join(@output, "bin", "ruby")
-    File.write(starter, format(STARTER, program: File.basename(program), first: first.map { |feature| "-r#{feature}" }.join(" ")))
+    File.write(starter, format(STARTER, program: File.basename(program)))
     FileUtils.chmod(0o755, starter)
   end
 

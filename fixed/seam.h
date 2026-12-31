@@ -151,7 +151,7 @@ word side_path(word klass);
 void side_path_set(word klass, word outer, uint32_t name);
 word side_outermost(void);
 void side_zone_keep(uint32_t name, word v);
-void side_zone_close(void);
+void side_zone_open(void);
 
 word side_variable(word v, uint32_t name);
 int side_variable_p(word v, uint32_t name);

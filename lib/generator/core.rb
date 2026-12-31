@@ -25,6 +25,7 @@ class Core
   PRELUDE = File.join(FIXED, "window.h")
   ENTRY = /,\s*\(*\s*([A-Za-z_]\w*)\s*\)*\s*,\s*\(*\s*(-?\d+)\s*\)*\s*\)/
   HOME = /\(\s*(\w+)[\s)]*,\s*\(*\s*(?:\w+\s*\(+\s*)?(?:"[^"]*"|\w+)[\s)]*,\s*\(*\s*([A-Za-z_]\w*)[\s)]*,\s*\(*\s*-?\d+\s*\)/
+  WRAPPED = /\brb_data_typed_object_\w+\s*\(\s*\(*(rb_c\w+)[^;]*?&[\s(]*(\w+)/
   CLASS = /\b(\w+)\s*=\s*\(*\w+\s*\([^;"]*"\w+"[\s)]*,\s*\(*\s*([A-Za-z_]\w*)[\s)]*[,;]/
   MAKER = /\brb_define_alloc_func\s*\(\s*\w+\s*,\s*(\w+)\s*\)/
   ALIAS = /__attribute__\s*\(\(\s*(?:__)?alias(?:__)?\s*\(\s*"(\w+)"\s*\)\s*\)\)/
@@ -84,8 +85,9 @@ class Core
     world.entry = Entry.new(units.map(&:last), world.told, given_names, world.tags, world.types) { |kind, text| answer.seen(kind, text) }.text
     world.context = @native.context
     world.caught = Caught.new(world.brief, given_names, lost) { |kind, text| answer.seen(kind, text) }.text
+    world.spread = spread(world.brief, lost) { |kind, text| answer.seen(kind, text) }
     world.twins = Twin.new(world.brief, given_names, lost, world.entered, answer.checks) { |kind, text| answer.seen(kind, text) }.text
-    made = [world.caught, world.twins].join("\n").scan(/^(?!static\b)[\w *]*?\b(\w+)\s*\([^{};]*\)\s*\{/).flatten
+    made = [world.caught, world.twins, world.spread].join("\n").scan(/^(?!static\b)[\w *]*?\b(\w+)\s*\([^{};]*\)\s*\{/).flatten
     functions = units.flat_map { |object, unit| unit.functions.select(&:source).map { |piece| [object, piece.name, piece.source] } }
     final = units.flat_map { |_, unit| unit.pieces.filter_map { |piece| piece.name if %i[prototype function].include?(piece.kind) && (piece.source || piece.text)[/\A[^{;]*/].match?(/\b_*[Nn]oreturn_*\b/) } }.uniq
     side = File.read(File.join(FIXED, "cruby.c"))
@@ -106,7 +108,7 @@ class Core
     @whole = whole(units, reach)
     _, members = running(units)
     @runners = members ? units.flat_map { |_, unit| unit.functions.filter_map { |piece| piece.name if piece.source && owners[piece.name] && answer.runner?(piece, members) } }.uniq.select { |name| pieces.keys.count { |_, other| other == name } == 1 }.sort : []
-    units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :fails if piece.source && (answer.standing?(piece) || answer.reads?(piece) || reach.lost?([object, piece.name]) || reach.vain?([object, piece.name]) ||  (answer.hands[piece.name] && !@whole.include?(answer.hands[piece.name]))) } }
+    units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :fails if piece.source && (answer.standing?(piece) || answer.reads?(piece) || (owners[piece.name] && answer.waits?(piece)) || reach.lost?([object, piece.name]) || reach.vain?([object, piece.name]) ||  (answer.hands[piece.name] && !@whole.include?(answer.hands[piece.name]))) } }
     units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :opens if piece.source && answer.twice.include?(piece.name) } }
     world.locks = answer.locks
     world.specials = Specials.new(world.brief, @picoruby.compilers, functions.reject { |_, _, source| source.match?(/\A[^{]*\bstatic\b/) }.to_h { |_, name, source| [name, Unit.unadorned(source[/\A[^{]*/]).strip] }).text
@@ -281,6 +283,14 @@ class Core
     error.b.scan(/undefined reference to `(\w+)'/).flatten.uniq & names
   end
 
+  def spread(brief, lost)
+    brief.filter_map do |name, text|
+      own, *rest = Answer.parameters(text).map(&:first)
+      inner = brief[text[/\{\s*return\s+(\w+)\s*\([^;]*,\s*#{own}\s*\)\s*;\s*\}\s*\z/, 1]] if own && rest.empty? && lost.include?(name)
+      "extern VALUE root_spread(VALUE); #{text[/\A[^{]*/]}{ return root_spread(#{own}); }" if inner && yield("part_forced", inner)
+    end.join("\n")
+  end
+
   def label(mark, object, name) = "#{mark}#{object.gsub(/\W/, "_")}_#{name}"
 
   def lack(object, unit, owners)
@@ -440,6 +450,8 @@ class Core
   end
 
   def whole(units, reach)
+    leans = Hash.new { |all, name| all[name] = [] }
+    kinds = units.flat_map { |_, unit| unit.functions.flat_map { |piece| piece.source.to_s.scan(WRAPPED) } }.group_by(&:last).transform_values { |list| list.map(&:first).uniq }
     makes, works, called = {}, Hash.new { |all, name| all[name] = [] }, Hash.new { |all, name| all[name] = [] }
     tag, members = running(units)
     units.each do |object, unit|
@@ -452,7 +464,10 @@ class Core
           next if step.include?("_singleton_")
 
           home, name = step.match(/\(\s*\(?(\w+)\)?\s*,\s*(?:"[^"]*"|\w+\s*\(\s*"[^"]*"\s*\)|\w+)\s*,\s*\(?(\w+)\)?\s*,\s*\(?\s*-?\d+\s*\)?\s*\)\s*\z/)&.captures
-          works[home] << reach.works?([object, name]) if home && @owners[name]
+          next unless home && @owners[name]
+
+          works[home] << reach.works?([object, name])
+          leans[home] |= reach.leans([object, name], kinds).flatten
         end
       end
     end
@@ -461,7 +476,9 @@ class Core
       list = method.bodies.filter_map { |name| places[name] }
       called[method.home].each { |home| works[home] << list.all? { |key| reach.works?(key) && !(tag && reach.runs?(key, tag, members)) } }
     end
-    makes.select { |name, homes| places[name] && homes.all? { |home| works[home].any? && works[home].all? } }.keys.sort
+    found = makes.select { |name, homes| places[name] && homes.all? { |home| works[home].any? && works[home].all? } }
+    @leans = found.flat_map { |name, homes| homes.flat_map { |home| leans[home] - found.values.flatten }.uniq.map { |other| [name, other] } }.sort
+    found.keys.sort
   end
 
   def inside(unit)
@@ -629,7 +646,7 @@ class Core
     more = later(units, starts(units)) & symbols(units.map(&:first), "T")
     lacks, makes, turns, parts = [LACK, MAKE, TURN, PART].map { |mark| units.flat_map { |_, unit| unit.pieces.filter_map { |piece| piece.name if piece.kind == :variable && piece.name.to_s.start_with?(mark) } }.uniq.sort }
     ceded = Ceded.new(units.flat_map { |_, unit| unit.functions.filter_map(&:source) }, @picoruby.scripts)
-    kept = classes(units) & symbols(units.map(&:first), "DBRC")
+    kept = (classes(units) | @leans.map(&:last)) & symbols(units.map(&:first), "DBRC")
     File.write("#{place("ends.o")}.c", <<~C)
       extern void absent(const char *) __attribute__((noreturn));
       extern const char *#{naming}(int);
@@ -647,6 +664,7 @@ class Core
       #{(@runners - @allocating - @whole).map { |name| "extern void *const #{Answer.label(name)};" }.join("\n")}
       void *const *const root_runners[] = { #{[*@runners.map { |name| "&#{Answer.label(name)}" }, 0].join(", ")} };
       #{@whole.map { |name| "extern void *const #{Answer.label(name)};" }.join("\n")}
+      const struct root_lean { void *const *maker; unsigned long *home; } root_leans[] = { #{@leans.map { |name, home| "{&#{Answer.label(name)}, &#{home}}, " }.join}{0, 0} };
       void *const *const root_whole[] = { #{[*@whole.map { |name| "&#{Answer.label(name)}" }, 0].join(", ")} };
       #{@standers.map { |label, _| "extern unsigned long *const #{label};" }.join("\n")}
       #{@types.map { |label| "extern const void *const #{label}[];" }.join("\n")}
@@ -667,6 +685,9 @@ class World
   RECORD = /\A\{ struct (\w+) \w+ ;/
   Accessor = Struct.new(:name, :text, :tag, :function)
 
+  SPACE = /\brb_[cm][A-Z]\w*\s*=\s*\(*\w+\s*\([^;"]*"([A-Z]\w*)"[^;"]*;/
+
+  attr_accessor :spread
   attr_reader :wanted, :tags, :types, :told, :brief, :entered
   attr_writer :entry, :context, :specials, :locks
   attr_accessor :caught, :twins
@@ -684,6 +705,7 @@ class World
       end
     end
     @written = machine.flat_map { |unit| included(unit).flat_map { |piece| piece.text.scan(/->\s*(\w+)\s*=[^=]/).flatten } }.uniq
+    @spaces = machine.flat_map { |unit| unit.functions.select { |piece| piece.origin == main(unit) }.flat_map { |piece| (piece.source || piece.text).scan(SPACE).flatten } }.uniq
     @wanted = []
     @brief = machine.flat_map(&:functions).select { |piece| piece.text.size < BRIEF }.to_h { |piece| [piece.name, piece.text] }
     @entered = machine.flat_map(&:functions).flat_map { |piece| piece.text.scan(Twin::ENTERED).map(&:reverse) }.reverse.to_h
@@ -809,20 +831,24 @@ class World
     links += landings.map { |tag, name, kind| "the_#{tag}.#{name} = &the_#{kind};" }
     given = @units.flat_map(&:pieces).lazy.filter_map { |piece| reached(piece) if piece.name == @context && %i[prototype function].include?(piece.kind) }.first
     grounds = given ? members(given).select { |_, kind| kind && !kinds.include?(kind) && landing?(kind) } : []
+    stored = [*kinds, *landings.map(&:last), *grounds.map(&:last)].uniq
     body = <<~C
       extern void *root_carried(unsigned long, unsigned long, unsigned long);
-      #{[*kinds, *landings.map(&:last), *grounds.map(&:last)].uniq.map { |tag| "static struct #{tag} the_#{tag};" }.join("\n")}
+      #{(stored - kept.filter_map { |piece| piece.text[/\bstruct\s+(\w+)\s*\{/, 1] if %i[tag type].include?(piece.kind) }).map { |tag| @tags[tag] }.join("\n")}
+      #{stored.map { |tag| "static struct #{tag} the_#{tag};" }.join("\n")}
       #{@wanted.map { |item| item.function ? "struct #{item.tag} *#{item.name}(void) { return #{carried(item.tag) || "&the_#{item.tag}"}; }" : "#{"__thread " if item.text.match?(/\b(?:_Thread_local|__thread)\b/)}struct #{item.tag} *#{item.name} = &the_#{item.tag};" }.join("\n")}
       #{@plain.map { |piece| plain(piece.text) }.join("\n")}
       static void __attribute__((constructor)) join(void) { #{links.join(" ")} }
       #{@entry}
       #{@caught}
+      #{@spread}
+      const char *const root_spaces[] = { #{[*@spaces.map(&:dump), 0].join(", ")} };
       #{@twins}
       #{@specials}
       const unsigned long root_locks = #{[*@locks, 0].join(" | ")};
       #{"extern void *context_of(void) __asm__(\"#{@context}\");" if @context}
       void *root_context(void) { return #{@context ? "context_of()" : 0}; }
-      void root_land(void) { #{"struct #{given} *place = context_of(); if (!place) return; #{grounds.map { |name, kind| "if (!place->#{name}) place->#{name} = &the_#{kind};" }.join(" ")}" if grounds.any?} }
+      __attribute__((visibility("default"))) void root_land(void) { #{"struct #{given} *place = context_of(); if (!place) return; #{grounds.map { |name, kind| "if (!place->#{name}) place->#{name} = &the_#{kind};" }.join(" ")}" if grounds.any?} }
     C
     "#{known(unit, kept, body)}\n#{body}"
   end
