@@ -637,7 +637,7 @@ class Answer
 
       taken = calls(body(piece)).find { |name, list| list.first == found[:state] && list[1] == found[:level] && list[2] == found[:count] && list.last == "1" && callee(piece, name) } or next
       steps = callee(piece, taken.first).then { |first| [first, *calls(body(first)).filter_map { |name, _| callee(first, name) }] }
-        yielded = steps.flat_map { |step| calls(body(step)) }.find { |name, _| name == "rb_yield" }&.last&.first.to_s[/\w+(?= \()/] or next
+        yielded = steps.filter_map { |step| seen("part_given", body(step))&.[](:made) }.first or next
       partner = @methods.find { |other| lists?(other, piece, found[:range], taken.first, yielded) } or next
       own, = self_of(piece)
       @facts[piece.name] ||= Fact.new(piece.name, piece.source, "extern VALUE root_traced(void *, VALUE, int, const VALUE *, int); return root_traced(#{Answer.label(partner.name)}, #{own}, argc, argv, #{found[:least]});", [partner.name], true)

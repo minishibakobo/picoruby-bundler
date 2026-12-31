@@ -154,6 +154,11 @@ VALUE whole_alike(void)
     return Qfalse;
 }
 
+void part_given(void)
+{
+    rb_yield(any_made(list_given));
+}
+
 VALUE whole_taken(void)
 {
     st_data_t any_place = (st_data_t)any_key, any_kept;
