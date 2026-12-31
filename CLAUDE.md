@@ -2,21 +2,42 @@
 
 ## Goal
 
-A generator that turns a RubyGem into what runs on PicoRuby, by mechanical rules, one RubyGem at a time, and keeps doing so while CRuby and PicoRuby change.
+A generator that turns any RubyGem into what runs on PicoRuby, by mechanical rules, and keeps doing so while CRuby, PicoRuby and the RubyGems change.
 
-- Input: an unmodified RubyGem and the RubyGem packages it depends on, the CRuby at hand (its source and headers) and a revision of PicoRuby.
+- Input: unmodified RubyGem packages, the CRuby at hand (its source and headers) and a revision of PicoRuby.
 - Output: code or a binary that runs on PicoRuby.
 - The same input gives the same output to the last byte, whenever it is made. Nobody decides or touches up anything in between.
-- It works when the program gives the same output and exit status as on CRuby. A standard Rails app is the main measure.
+- The result is that standard Rails, unmodified and unpatched, works and can be used: the same output and exit status as on CRuby. A check that passes or a count that grows is not a result.
+
+## Why
+
+Classes, methods and RubyGems used to be fixed by name. Each new version brought more to fix, and it never ended. The generator exists to stop that.
+
+- One name written to get past a stop leads back there.
+- At a stop, look for the rule that holds for everything of the same shape. When there is none, say what is missing and stop. Do not fill the gap by hand.
+
+## Parts
+
+The generator has two parts, and both are the generator itself.
+
+1. The rules, in `bin/` and `lib/`. They read the source and the headers at hand and make the output. Every class is treated the same way. Telling classes apart by the number of a type, a table or a setting is the same as naming them.
+2. The fixed definition, in `fixed/`. It is how the C API of CRuby meets the VM of PicoRuby, where neither source says it and no class or RubyGem changes it: the marks of values, defining and calling methods, blocks, exceptions, GC, and the lowest openings to the content of a value whose kind the name in the C API itself tells (where it is, how long it is, how it is allocated).
+
+- What a source tells is made by the rules and is not written in `fixed/`.
+- What a method of Ruby or a function of CRuby does is written in neither part. It is generated from the source of CRuby.
+- An empty function that only lets things go on is not written. What cannot be made raises an error that says its name.
+- Two functions of one name mean that the one written by hand is too much. The link does not choose between them.
+- The output has no instructions, compiler, frames or stack of CRuby. PicoRuby compiles and runs all Ruby code. A String, an Array and the other values are PicoRuby's own.
+- The C extension of a RubyGem is built with its own `extconf.rb`.
+
+Before writing, ask: does it work with nothing changed when CRuby gains a class or a method tomorrow, or when an unknown RubyGem comes?
 
 ## Never
 
-- Write the name of a particular RubyGem, class, module, method, constant, C function or line of PicoRuby in the generator or its settings. Read names from the input. There are no exceptions, and no list of exceptions.
-- Define, redefine or make up for a class, a method or a function of CRuby by hand. They go on changing, so this never ends.
+- Write in the generator what holds only for a particular RubyGem, class, module, method, constant, C function or line of PicoRuby. The rules read names from the input. `fixed/` uses only names that the public headers of CRuby and PicoRuby at hand declare.
+- Define, redefine or make up for a class, a method or a function of CRuby by hand.
 - Replace lines in the source of PicoRuby or mruby, or patch an installed RubyGem.
 - Skip, narrow or loosen a check to make it pass.
-
-When no mechanical rule is found, stop and tell the person who asked. Do not fill the gap by hand.
 
 Calling a method in the ordinary way is no violation.
 
@@ -30,7 +51,7 @@ They are different things. A RubyGem is a package of CRuby. An mrbgem is a part 
 
 | Check | What it asks | File |
 | --- | --- | --- |
-| A | No hand-written file here defines, changes or lists what CRuby has, names a RubyGem that Apps uses, or replaces a line of PicoRuby. A word that CRuby's library also uses for a variable or a value is no evidence | `test/names/check.rb` |
+| A | No hand-written file here defines, changes or lists what CRuby has, names a RubyGem that Apps uses, or replaces a line of PicoRuby. A word that CRuby's library also uses for a variable or a value is no evidence. In `fixed/`, a name from the public headers at hand is allowed; a name of a function that they do not declare, a RubyGem and a method of Ruby that is defined are not | `test/names/check.rb` |
 | B | The same input gives the same bytes twice | `test/repeat.rb` |
 | C | A class, a method and a C function with random names, added to the source of CRuby, work on PicoRuby with nothing changed here, and PicoRuby is what runs the program | `test/unknown.rb` |
 | Apps | An app that `rails new` makes behaves as on CRuby, and PicoRuby is what runs it | `test/apps/run.rb` |
