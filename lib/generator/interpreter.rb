@@ -1,0 +1,73 @@
+require "etc"
+require "open3"
+require "timeout"
+
+class Interpreter
+  STARTER = <<~'SHELL'
+    #!/bin/sh
+    own=$(readlink -f "$0")
+    root=${own%%/*/*}
+    export RUBYLIB="${RUBYLIB:+$RUBYLIB:}%<places>s"
+    exec "$root/engine/%<program>s" -r"$root/engine/values.rb" %<first>s "$@"
+  SHELL
+  MAGIC = "\x7FELF".b
+  PATIENCE = 10
+
+  def initialize(source, cruby, library, output)
+    @source, @cruby, @library, @output = source, cruby, library, output
+  end
+
+  def write
+    Dir.mktmpdir do |work|
+      tree = File.join(work, "source")
+      FileUtils.cp_r(@source, tree)
+      build(tree, File.join(work, "recipe.rb"))
+      program = choose(programs(tree), work)
+      place(program)
+      File.write(File.join(@output, "engine", "values.rb"), Values.new(program, Values.uses(@source)).text)
+    end
+  end
+
+  private
+
+  def build(tree, recipe)
+    File.write(recipe, Recipe.new(tree, @library).text)
+    log = "#{@output}.log"
+    environment = { "MRUBY_CONFIG" => recipe, "SOURCE_DATE_EPOCH" => "0", "CFLAGS" => "-O2 -ffile-prefix-map=#{tree}=." }
+    done = system(environment, "rake", "--jobs", Etc.nprocessors.to_s, chdir: tree, out: log, err: [:child, :out])
+    abort("PicoRuby does not build, see #{log}") unless done
+  end
+
+  def programs(tree)
+    Dir.glob(File.join(tree, "build", "*", "bin", "*")).sort.select { |file| File.binread(file, MAGIC.size) == MAGIC }
+  end
+
+  def choose(candidates, work)
+    asked = File.join(work, "asked.rb")
+    File.write(asked, "puts ARGV.size * 21\n")
+    candidates.find { |file| answer(file, asked) == "42\n" } || abort("no program of PicoRuby runs a file")
+  end
+
+  def answer(file, asked)
+    Open3.popen2(file, asked, "one", "two", err: File::NULL, pgroup: true) do |input, output, thread|
+      input.close
+      Timeout.timeout(PATIENCE) { output.read }
+    rescue Timeout::Error
+      Process.kill("KILL", -thread.pid)
+    end
+  end
+
+  def place(program)
+    engine = File.join(@output, "engine")
+    FileUtils.mkdir_p([engine, File.join(@output, "bin")])
+    FileUtils.cp(program, engine)
+    starter = File.join(@output, "bin", "ruby")
+    places = Library::PLACES.map { |place| "$root/#{place}" }.join(":")
+    File.write(starter, format(STARTER, places: places, program: File.basename(program), first: first.map { |feature| "-r#{feature}" }.join(" ")))
+    FileUtils.chmod(0o755, starter)
+  end
+
+  def first
+    @library.features(File.join(@cruby, "gem_prelude.rb")).select { |feature| @library.path(feature) }.uniq
+  end
+end
