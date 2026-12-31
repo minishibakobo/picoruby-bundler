@@ -605,6 +605,8 @@ side_include(word klass, word module, int before)
 
 int side_is_a(word v, word klass) { return mrb_obj_is_kind_of(mrb, value(v), KLASS(klass)); }
 
+void side_path_set(word klass, word outer, uint32_t name) { mrb_class_name_class(mrb, KLASS(outer), KLASS(klass), name); }
+
 word
 side_path(word klass)
 {

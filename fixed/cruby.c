@@ -83,6 +83,12 @@ static size_t far_count, far_room;
 
 static word stack_end;
 
+static struct view *halves[1 << 12];
+static struct { word from, into; } *forwards;
+static long forward_count;
+extern VALUE root_half(VALUE super);
+
+static uint32_t maker(void) { return side_intern("__make__", 8); }
 static int inside(word v) { return v - REGION < SPAN; }
 static int loose(word v) { return inside(v) || v - (word)__builtin_frame_address(0) < stack_end - (word)__builtin_frame_address(0); }
 
@@ -196,6 +202,12 @@ outward(VALUE v)
     if (!SPECIAL_CONST_P(v) && !loose(v) && side_kind(v) == KIND_FOREIGN) {
         VALUE body = BODY(foreign(v));
         if (RB_BUILTIN_TYPE(body) == T_SYMBOL) return side_name(far_name(rb_sym2id(v)));
+    }
+    if (forward_count) {
+        word object = out(v);
+        long i;
+        for (i = 0; i < forward_count; i++) if (forwards[i].from == object) return forwards[i].into;
+        return object;
     }
     return out(v);
 }
@@ -658,6 +670,98 @@ number_close(struct view *view)
     if (side_kind(made) == view->kind) side_become(view->object, made);
 }
 
+static struct view **
+half_slot(word object)
+{
+    return &halves[(object >> 4) * 2654435761UL % COUNT(halves)];
+}
+
+static struct view *
+half_find(word object)
+{
+    struct view *view;
+    for (view = *half_slot(object); view; view = view->next) if (view->object == object) return view;
+    return NULL;
+}
+
+static void
+half_drop(struct view *view)
+{
+    struct view **place;
+    for (place = half_slot(view->object); *place && *place != view; place = &(*place)->next) ;
+    if (*place) *place = view->next;
+}
+
+static void
+half_bind(struct view *view, word object)
+{
+    view->object = object;
+    view->kind = KIND_CLASS;
+    view->next = *half_slot(object);
+    *half_slot(object) = view;
+    side_variable_set(object, side_intern("__half__", 8), side_make_foreign(view, side_constant(KIND_NIL)));
+}
+
+static struct view *
+half_open(word object, enum kind kind)
+{
+    struct view *view = half_find(object);
+    struct RBasic *basic;
+    if (!view) {
+        word up = kind == KIND_CLASS ? side_up(object) : side_constant(KIND_NIL);
+        if (side_kind(up) == KIND_CLASS) {
+            int was = bare;
+            half_open(up, KIND_CLASS);
+            bare = 1;
+            view = VIEW(root_half(up));
+            bare = was;
+        }
+        else view = view_new(640);
+        half_bind(view, object);
+    }
+    basic = (struct RBasic *)BODY(view);
+    basic->flags = (basic->flags & ~(VALUE)(T_MASK | RUBY_FL_SINGLETON)) | (kind == KIND_MODULE ? T_MODULE : kind == KIND_INCLUDED ? T_ICLASS : T_CLASS) | (kind == KIND_SINGLE ? RUBY_FL_SINGLETON : 0) | (side_frozen(object) ? RUBY_FL_FREEZE : 0);
+    *(VALUE *)&basic->klass = klass_of(object);
+    return view;
+}
+
+void
+root_half_begin(VALUE near)
+{
+    root_view(near, 0);
+    bare = 1;
+}
+
+VALUE
+root_half_end(VALUE made, VALUE half)
+{
+    struct view *view = half_find(outward(made));
+    bare = 0;
+    if (view) half_drop(view);
+    half_bind(VIEW(half), outward(made));
+    return made;
+}
+
+static void
+half_merge(word from, word into)
+{
+    struct view *view = half_open(from, KIND_CLASS), *old = half_find(into);
+    half_drop(view);
+    side_foreign_set(side_variable(from, side_intern("__half__", 8)), NULL);
+    if (old) half_drop(old);
+    half_bind(view, into);
+    if (side_variable_p(from, maker())) side_variable_set(into, maker(), side_variable(from, maker()));
+    forwards = realloc(forwards, (forward_count + 1) * sizeof(*forwards));
+    forwards[forward_count].from = from;
+    forwards[forward_count++].into = into;
+}
+
+static struct view *
+lasting(word object)
+{
+    return side_kind(object) == KIND_FOREIGN ? side_foreign(object) : half_find(object);
+}
+
 static struct view *
 view_open(word object)
 {
@@ -743,7 +847,17 @@ root_view(VALUE v, size_t size)
         touch(view);
         return (void *)BODY(view);
     }
-    if (!view) view = view_open(v);
+    if (!view) {
+        enum kind kind = side_kind(v);
+        if (kind == KIND_CLASS || kind == KIND_SINGLE || kind == KIND_MODULE || kind == KIND_INCLUDED) {
+            view = half_open(v, kind);
+            if (size > view->size) absent("content");
+            touch(view);
+            await(view);
+            return (void *)BODY(view);
+        }
+        view = view_open(v);
+    }
     else if (view->epoch != epoch) view_renew(view);
     if (size > view->size) absent("content");
     await(view);
@@ -774,12 +888,18 @@ gather_push(VALUE obj)
 static void
 hold(word object)
 {
-    struct view *view = side_foreign(object);
+    struct view *view = lasting(object);
     long base = gathered_count;
     int held = gathering;
     if (!view) return;
     gathering = 1;
-    rb_gc_mark_children(NULL, BODY(view));
+    if (view->kind == KIND_CLASS) {
+        const VALUE *words = (const VALUE *)BODY(view);
+        size_t count = view->size / sizeof(VALUE), i;
+        for (i = 2; i < count; i++) if (!SPECIAL_CONST_P(words[i])) rb_gc_impl_mark_maybe(NULL, words[i]);
+        object = side_variable(object, side_intern("__half__", 8));
+    }
+    else rb_gc_mark_children(NULL, BODY(view));
     gathering = held;
     side_hold(object, gathered + base, gathered_count - base);
     gathered_count = base;
@@ -842,12 +962,13 @@ frame_leave(struct frame *frame, word kept)
     struct scrap *scrap;
     long i;
     now = frame;
+    bare = 0;
     settle();
     for (i = 0; i < frame->touched_count; i++) hold(frame->touched[i]);
     addresses_hold();
     roots_hold();
     settle();
-    for (i = 0; i < frame->touched_count; i++) ((struct view *)side_foreign(frame->touched[i]))->holder = NULL;
+    for (i = 0; i < frame->touched_count; i++) lasting(frame->touched[i])->holder = NULL;
     free(frame->touched);
     while ((view = frame->views)) {
         VALUE raw = BODY(view);
@@ -872,7 +993,8 @@ void
 far_release(void *place)
 {
     struct view *view = place;
-    rb_gc_obj_free(NULL, BODY(view));
+    if (view->kind == KIND_CLASS) half_drop(view);
+    else rb_gc_obj_free(NULL, BODY(view));
     view_free(view);
 }
 
@@ -1014,7 +1136,6 @@ allocate_far(VALUE klass)
     return in(BACK(AWAY(side_make(KIND_PLAIN, outward(klass)))));
 }
 
-static uint32_t maker(void) { return side_intern("__make__", 8); }
 
 rb_alloc_func_t
 rb_get_alloc_func(VALUE klass)
@@ -1085,6 +1206,7 @@ VALUE rb_obj_class(VALUE obj) { return in(side_real_class(side_class_of(outward(
 VALUE rb_obj_is_kind_of(VALUE obj, VALUE klass) { return TRUTH(side_is_a(outward(obj), outward(klass))); }
 void rb_include_module(VALUE klass, VALUE module) { if (!starting || !side_is_a(outward(klass), outward(module))) AWAY(side_include(outward(klass), outward(module), 0)); epoch++; }
 void rb_prepend_module(VALUE klass, VALUE module) { AWAY(side_include(outward(klass), outward(module), 1)); epoch++; }
+void rb_set_class_path_string(VALUE klass, VALUE outer, VALUE name) { side_path_set(outward(klass), outward(outer), far_name(rb_intern_str(name))); }
 VALUE rb_class_path(VALUE klass) { return in(side_path(outward(klass))); }
 
 static word given(void) { return now->call ? now->call->given : side_constant(KIND_NIL); }
@@ -1400,14 +1522,18 @@ VALUE rb_const_get(VALUE space, ID name) { word v = outward(space); uint32_t far
 VALUE rb_const_get_at(VALUE space, ID name) { return rb_const_get(space, name); }
 VALUE rb_const_get_from(VALUE space, ID name) { return rb_const_get(space, name); }
 int rb_const_defined(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 0); }
-int rb_const_defined_at(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 1); }
+int rb_const_defined_at(VALUE space, ID name) { return !starting && side_constant_p(outward(space), far_name(name), 1); }
 int rb_const_defined_from(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 0); }
 
 void
 rb_const_set(VALUE space, ID name, VALUE val)
 {
     word v = outward(space), held = outward(val);
-    if (starting && side_constant_p(v, far_name(name), 1)) return;
+    if (starting && side_constant_p(v, far_name(name), 1)) {
+        word old = side_constant_get(v, far_name(name));
+        if (side_kind(old) == KIND_CLASS && side_kind(held) == KIND_CLASS && old != held) half_merge(held, old);
+        return;
+    }
     settle();
     side_constant_set(v, far_name(name), held);
 }
@@ -1476,6 +1602,7 @@ rb_gc_impl_new_obj(void *space, void *cache, VALUE klass, VALUE flags, bool barr
         bare = 0;
         return BODY(view);
     }
+    if ((flags & T_MASK) == T_CLASS || (flags & T_MASK) == T_MODULE || (flags & T_MASK) == T_ICLASS) absent("allocation of a class");
     if (kind == KIND_FOREIGN) {
         if (adopting) side_foreign_set(object = adopting, view);
         else object = side_make_foreign(view, home);
@@ -1644,6 +1771,16 @@ struct root_class {
 
 extern const struct root_class root_classes[];
 
+static void
+classes_set(void)
+{
+    int i;
+    for (i = 0; root_classes[i].place; i++) {
+        uint32_t name = side_intern(root_classes[i].name, (long)strlen(root_classes[i].name));
+        if (side_constant_p(side_outermost(), name, 1)) *root_classes[i].place = side_constant_get(side_outermost(), name);
+    }
+}
+
 void
 root_start(void *state)
 {
@@ -1654,11 +1791,9 @@ root_start(void *state)
     side_collect_stop(1);
     starting = 1;
     frame_enter(&frame, NULL);
-    for (i = 0; root_classes[i].place; i++) {
-        uint32_t name = side_intern(root_classes[i].name, (long)strlen(root_classes[i].name));
-        if (side_constant_p(side_outermost(), name, 1)) *root_classes[i].place = side_constant_get(side_outermost(), name);
-    }
+    classes_set();
     for (i = 0; root_inits[i]; i++) root_try(root_inits[i], "Init");
+    classes_set();
     frame_leave(&frame, side_constant(KIND_NIL));
     starting = 0;
     side_collect_stop(0);

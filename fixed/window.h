@@ -9,6 +9,8 @@ extern void *root_view(unsigned long, unsigned long);
 extern int root_owned(void *, unsigned long);
 extern unsigned long root_own(void *, unsigned long, int, const unsigned long *);
 extern void *root_guard(void *);
+extern void root_half_begin(unsigned long);
+extern unsigned long root_half_end(unsigned long, unsigned long);
 extern void root_unguard(void *, const char *);
 extern int root_mark(void *) __asm__("_setjmp") __attribute__((returns_twice));
 

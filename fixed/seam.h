@@ -120,6 +120,7 @@ word side_up(word klass);
 void side_include(word klass, word module, int before);
 int side_is_a(word v, word klass);
 word side_path(word klass);
+void side_path_set(word klass, word outer, uint32_t name);
 word side_outermost(void);
 
 word side_variable(word v, uint32_t name);

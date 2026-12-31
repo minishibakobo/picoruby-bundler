@@ -1,7 +1,7 @@
 require "open3"
 
 class Unit
-  Piece = Struct.new(:text, :kind, :name, :origin, :state, :source)
+  Piece = Struct.new(:text, :kind, :name, :origin, :state, :source, :soft)
   Segment = Struct.new(:text, :plain, :level, :guard)
   TOKEN = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\n(?:\#[^\n]*)?|[A-Za-z_]\w*|\d[\w.]*|->|\+\+|--|[ \t]+|./m
   MARK = /\A\n\#\s*(\d+)\s+"([^"]*)"/
@@ -75,6 +75,8 @@ class Unit
       wrong = errors(flags)
       return self if wrong.empty?
 
+      last = wrong.find { |place| place.last }&.first
+      wrong = wrong.reject { |place| last && place.first > last }.map { |place| place[0, 3] }
       wrong.group_by(&:first).each do |index, places|
         piece = pieces.fetch(index)
         if piece.state.is_a?(Array) then places.each { |_, line, name| spread(piece, line, name) }
@@ -89,24 +91,47 @@ class Unit
     functions.each { |piece| close(piece) if piece.state.is_a?(Array) && !yield(piece) && hopeless?(piece) }
   end
 
-  def hopeless?(piece)
-    depth = 0
+  def hopeless?(piece, wrong = /absent\("/, through = nil)
+    blocks = []
     fresh = true
+    before = ""
     piece.state.drop(1).each do |part|
       text = part.text.strip
-      return true if depth == 1 && fresh && text.include?("absent(\"")
+      return true if blocks.size.positive? && blocks.all? && fresh && text.match?(wrong)
       return false if text.match?(/\A(?:return|goto)\b/)
 
-      depth += 1 if text.end_with?("{")
-      depth -= 1 if text == "}"
+      if text.end_with?("{") then blocks << (blocks.empty? || (through && before.match?(through)) || false)
+      elsif text == "}" then blocks.pop
+      end
       fresh = text.match?(/[;{}]\z/)
+      before = text
     end
     false
   end
 
   def errors(flags)
     _, error, = Open3.capture3(*flags, "-Werror=implicit-function-declaration", "-Werror=int-conversion", "-Werror=incompatible-pointer-types", "-fno-diagnostics-show-caret", "-fsyntax-only", "-x", "c", "-", stdin_data: text)
-    error.b.scan(/^piece(\d+):(\d+):(?:\d+:)? (?:fatal )?error:(?: \S*?(\w+)\S* undeclared)?/).map { |index, line, name| [index.to_i, line.to_i - 1, name] }.uniq
+    error.b.scan(/^piece(\d+):(\d+):(?:\d+:)? (?:fatal )?error:(?: \S*?(\w+)\S* undeclared| (expected) )?/).map { |index, line, name, broken| [index.to_i, line.to_i - 1, name, broken] }.uniq
+  end
+
+  def soften
+    return if pieces.none?(&:soft)
+
+    lost = functions.select { |piece| piece.text.include?("absent(\"") }.map(&:name)
+    loop do
+      wrong = /\b(?:#{lost.join("|")})\s*\(/
+      more = functions.reject(&:soft).select { |piece| piece.state.is_a?(Array) && !lost.include?(piece.name) && piece.text.match?(wrong) && hopeless?(piece, wrong, /\A(?:for|if)\s*\(/) }.map(&:name)
+      break if more.empty?
+
+      lost |= more
+    end
+    wrong = /\b(?:#{lost.join("|")})\b/
+    loop do
+      changed = pieces.select(&:soft).sum do |piece|
+        piece.state.each_index.count { |index| index.positive? && piece.state[index].level < 4 && piece.state[index].text.match?(wrong) && damage(piece, index) }
+      end
+      return if changed.zero?
+    end
   end
 
   def spread(piece, line, name)
@@ -137,12 +162,22 @@ class Unit
       part.level = 1
     else
       part.level = [part.level, 1].max + 1
-      part.text = broken(piece.name, part.plain, part.level) or return close(piece)
+      part.text = (piece.soft ? softened(part.plain, part.level) : broken(piece.name, part.plain, part.level)) or return close(piece)
     end
     assemble(piece)
   end
 
   private
+
+  def softened(text, level)
+    case text.strip
+    when /\A(if|while|switch)\s*\(/ then "#{$1} (0)"
+    when /\Afor\s*\(/ then "for (; 0; )"
+    when /;\z/m
+      head, = Unit.parted(text) if level < 3 && text.match?(DECLARATION)
+      head ? "#{head};" : ";"
+    end
+  end
 
   def broken(name, text, level)
     call = "absent(\"#{name}\")"
@@ -166,7 +201,7 @@ class Unit
       words << (word.start_with?("\n") ? " " : word)
       next if word.match?(/\A\s/)
 
-      if word == "{" && (last == "=" || value)
+      if word == "{" && (value || (last == "=" && level.zero?))
         value = true
         level += 1
       elsif word.match?(/\A[(\[]\z/) then level += 1

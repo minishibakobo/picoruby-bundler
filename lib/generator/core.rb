@@ -1,6 +1,7 @@
 require "fileutils"
 require_relative "casts"
 require_relative "crew"
+require_relative "half"
 require_relative "unit"
 
 class Core
@@ -19,10 +20,14 @@ class Core
   def write(path) = join(*converted, path)
 
   def converted
+    given = names_given.to_h { |name| [name, true] }
     units = Crew.map(@cruby.files) { |object, file| [object, Unit.preprocess(file, flags)] }
     machine, units = units.partition { |_, unit| unit.pieces.any? { |piece| @cruby.machine?(piece.origin) } }
     tags = Casts.tags(units.map(&:last), base)
     world = World.new(units.map(&:last), machine.map(&:last), @cruby.root)
+    @half = Half.new(File.read(File.join(FIXED, "halved.h")), [*units, *machine].map(&:last), given, world.tags, world.types)
+    units.each { |_, unit| @half.lend(unit) }
+    units.each { |_, unit| @half.divide(unit) }
     units += machine.select { |_, unit| world.keeper?(unit) }.map { |object, unit| [object, world.pare(unit)] }
     first = units.max_by { |object, unit| [unit.functions.count { |piece| shared?(piece) }, object] }
     common = first.last.functions.select { |piece| shared?(piece) }
@@ -71,6 +76,7 @@ class Core
 
   def convert(object, unit, tags, world, known = {})
     casts = Casts.new(tags - closed)
+    unit.pieces.each { |piece| @half.narrow(piece) if piece.kind == :tag }
     outside = unit.pieces.select { |piece| %i[prototype variable].include?(piece.kind) && piece.text.include?("(") && piece.origin.to_s.start_with?("/") && !piece.origin.start_with?(@cruby.root) }.to_h { |piece| [piece.text[/(\w+)\s*\(/, 1], true] }
     inside = unit.functions.to_h { |piece| [piece.name, true] }
     unit.pieces.each do |piece|
@@ -92,6 +98,8 @@ class Core
     end
     unit.trim(flags_plain)
     unit.whole { |piece| start?(piece) }
+    unit.soften
+    unit.trim(flags_plain)
     save(object, unit)
     unit
   end
@@ -288,7 +296,7 @@ end
 class World
   Accessor = Struct.new(:name, :text, :tag, :function)
 
-  attr_reader :wanted
+  attr_reader :wanted, :tags, :types
 
   def initialize(units, machine, root)
     @root = root
@@ -297,6 +305,7 @@ class World
     [*units, *machine].each do |unit|
       unit.pieces.each do |piece|
         @tags[piece.name] ||= piece.text if piece.kind == :tag && piece.text.include?("{") && piece.text.match?(/\A\s*struct\b/)
+        @types[$1] ||= :function if piece.kind == :type && piece.text =~ /\Atypedef\b[^;]*\(\s*\*?\s*(\w+)\s*\)\s*\([^;]*;\z/
         @types[$2] ||= $1 if piece.kind == :type && piece.text =~ /\Atypedef\s+struct\s+(\w+)\s+(\w+)\s*;\z/
         @types[$3], @tags[$1] = $1, "struct #{$1} #{$2};" if piece.kind == :type && piece.text =~ /\Atypedef\s+struct\s+(\w+)\s*(\{.*\})\s*(\w+)\s*;\z/m && !@types[$3]
       end

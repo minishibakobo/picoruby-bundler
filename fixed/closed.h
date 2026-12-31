@@ -1,2 +1,1 @@
-struct RClass;
 struct RObject;
