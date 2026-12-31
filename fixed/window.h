@@ -22,6 +22,7 @@ extern unsigned long root_variable(unsigned long);
 extern void root_variable_set(unsigned long, unsigned long);
 extern int root_near(unsigned long);
 extern unsigned long root_member(unsigned long, long);
+extern int root_range(unsigned long, int *);
 extern int root_owned(void *, unsigned long);
 extern unsigned long root_lent(void *);
 extern int root_told(void *, int, const unsigned long *);

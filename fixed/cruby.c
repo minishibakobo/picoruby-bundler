@@ -1723,6 +1723,8 @@ void
     if (!SPECIAL_CONST_P(obj)) side_variable_each(outward(obj), walking_step, &walking);
 }
 
+int root_range(VALUE block, int *most) { return side_block_range(outward(block), most); }
+
 static int counting_step(ID name, VALUE held, st_data_t data) { ++*(st_index_t *)data; return ST_CONTINUE; }
 st_index_t rb_ivar_count(VALUE obj) { st_index_t count = 0; (rb_ivar_foreach)(obj, counting_step, (st_data_t)&count); return count; }
 
@@ -2066,17 +2068,6 @@ root_enter(void (*body)(void))
     if (error) side_raise(result);
 }
 
-static word
-stack_top(void)
-{
-    pthread_attr_t told;
-    void *place = NULL;
-    size_t size = 0;
-    if (pthread_getattr_np(pthread_self(), &told)) return 0;
-    pthread_attr_getstack(&told, &place, &size);
-    pthread_attr_destroy(&told);
-    return (word)place + size;
-}
 
 extern void (*const root_inits[])(void), (*const root_later[])(void);
 
@@ -2122,7 +2113,7 @@ root_start(void *state)
 {
     struct frame frame;
     int i;
-    stack_end = stack_top();
+    stack_end = (word)given_words;
     side_begin(state);
     side_collect_stop(1);
     starting = 1;

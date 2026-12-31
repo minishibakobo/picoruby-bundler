@@ -143,12 +143,13 @@ class Reach
 
     @strands[mark] = steps.any? do |name, list|
       name = bound.fetch(name, name)
-      next if list.none? { |item| bare(item, held) }
       next true if @lost[name] && !near?(key, name)
       next unless (other = find(key, name)) && other != key && !settled?(name)
+      next true if @lost[other] || fails?(other)
+      next if list.none? { |item| bare(item, held) }
 
       given = names(other).zip(list).filter_map { |inner, item| [inner, item] if item.to_s.match?(/\A#{WORD}\z/) && find(key, item) }.to_h
-      @lost[other] || fails?(other) || outer?(other) || list.each_index.any? { |index| bare(list[index], held) && strands?(other, index, given) }
+      outer?(other) || list.each_index.any? { |index| bare(list[index], held) && strands?(other, index, given) }
     end
   end
 

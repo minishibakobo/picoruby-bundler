@@ -8,6 +8,7 @@
 #include <mruby/hash.h>
 #include <mruby/internal.h>
 #include <mruby/numeric.h>
+#include <mruby/opcode.h>
 #include <mruby/proc.h>
 #include <mruby/range.h>
 #include <mruby/string.h>
@@ -680,6 +681,25 @@ side_class_beside(word klass, int *fresh)
         mrb_iv_set(mrb, value(klass), name, held);
     }
     return kept(held);
+}
+
+int
+side_block_range(word block, int *most)
+{
+    const struct RProc *proc = mrb_proc_ptr(value(block));
+    const mrb_code *code;
+    mrb_aspec told;
+    int least;
+    *most = -1;
+    if (MRB_PROC_ALIAS_P(proc) || MRB_PROC_CFUNC_P(proc)) return 0;
+    *most = 0;
+    if (!proc->body.irep || !proc->body.irep->ilen) return 0;
+    code = proc->body.irep->iseq;
+    if (*code != OP_ENTER) return 0;
+    told = PEEK_W(code + 1);
+    least = MRB_ASPEC_REQ(told) + MRB_ASPEC_POST(told);
+    *most = MRB_ASPEC_REST(told) ? -1 : least + MRB_ASPEC_OPT(told);
+    return least;
 }
 
 void

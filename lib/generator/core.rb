@@ -76,7 +76,7 @@ class Core
     world.entry = Entry.new(units.map(&:last), world.told, given_names, world.tags, world.types) { |kind, text| answer.seen(kind, text) }.text
     world.context = @native.context
     world.caught = Caught.new(world.brief, given_names, lost) { |kind, text| answer.seen(kind, text) }.text
-    world.twins = Twin.new(world.brief, given_names, lost) { |kind, text| answer.seen(kind, text) }.text
+    world.twins = Twin.new(world.brief, given_names, lost, world.entered) { |kind, text| answer.seen(kind, text) }.text
     made = [world.caught, world.twins].join("\n").scan(/^(?!static\b)[\w *]*?\b(\w+)\s*\([^{};]*\)\s*\{/).flatten
     functions = units.flat_map { |object, unit| unit.functions.select(&:source).map { |piece| [object, piece.name, piece.source] } }
     final = units.flat_map { |_, unit| unit.pieces.filter_map { |piece| piece.name if %i[prototype function].include?(piece.kind) && (piece.source || piece.text)[/\A[^{;]*/].match?(/\b_*[Nn]oreturn_*\b/) } }.uniq
@@ -401,15 +401,20 @@ class Core
   def own(unit, owners)
     unit.functions.each do |piece|
       count = owners[piece.name] or next
-      next if !piece.state.is_a?(Array) || piece.state[1].text.strip != "{"
+      empty = blank?(piece)
+      next if !empty && (!piece.state.is_a?(Array) || piece.state[1].text.strip != "{")
 
-      names = parameters(piece.state.first.text) or next
+      head = empty ? piece.text[/\A[^{]*/] : piece.state.first.text
+      names = parameters(head) or next
       self_name, size, values =
         if count == -1 && names.size == 3 then [names[2], names[0], names[1]]
         elsif names.size == count + 1 then [names[0], count, "(const unsigned long[]){#{[*names.drop(1), 0].join(", ")}}"]
         else next
         end
-      piece.state[1].text = "{ if (root_owned((void *)#{piece.name}, #{self_name})) return root_own((void *)#{piece.name}, #{self_name}, #{size}, #{values});"
+      given = "{ if (root_owned((void *)#{piece.name}, #{self_name})) return root_own((void *)#{piece.name}, #{self_name}, #{size}, #{values});"
+      next piece.text = "#{head}#{given} absent(\"#{piece.name}\"); }" if empty
+
+      piece.state[1].text = given
       unit.assemble(piece)
     end
   end
@@ -526,7 +531,7 @@ class World
   BRIEF = 1000
   Accessor = Struct.new(:name, :text, :tag, :function)
 
-  attr_reader :wanted, :tags, :types, :told, :brief
+  attr_reader :wanted, :tags, :types, :told, :brief, :entered
   attr_writer :entry, :context, :specials, :locks
   attr_accessor :caught, :twins
 
@@ -545,6 +550,7 @@ class World
     @written = machine.flat_map { |unit| included(unit).flat_map { |piece| piece.text.scan(/->\s*(\w+)\s*=[^=]/).flatten } }.uniq
     @wanted = []
     @brief = machine.flat_map(&:functions).select { |piece| piece.text.size < BRIEF }.to_h { |piece| [piece.name, piece.text] }
+    @entered = machine.flat_map(&:functions).flat_map { |piece| piece.text.scan(Twin::ENTERED).map(&:reverse) }.reverse.to_h
     @told = machine.flat_map(&:functions).select { |piece| Answer.parameters(piece.text).map(&:last).then { |list| list.size == 2 && list[0].match?(/\AVALUE\b/) && list[1].match?(/\AID\b/) } }.to_h { |piece| [piece.name, piece.text] }
     held = machine.flat_map { |unit| unit.pieces.select { |piece| made?(piece) }.filter_map { |piece| [unit, piece.name, reached(piece)] if reached(piece) } }
     tags = held.map(&:last).uniq

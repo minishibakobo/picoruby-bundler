@@ -9,14 +9,17 @@ class Twin
 
   attr_reader :text, :told
 
-  def initialize(told, given, lost)
-    @told = told
+  ENTERED = /"([^"]+)"\s*\)*\s*,\s*\(*\s*(\w+)\s*\)*\s*,\s*\(*\s*-1\s*\)/
+
+  def initialize(told, given, lost, entered)
+    @told, @entered = told, entered
     @given = given
     kinds = told.select { |name, _| given[name] }.group_by { |_, source| Answer.parameters(source).size }
     @text = (lost & told.keys).sort.filter_map do |name|
       first, *rest = Answer.parameters(told[name]).map(&:first)
       framed = yield("whole_framed", Answer.plain(told[name])) and next "#{told[name][/\A[^{]*/]}{ return (*#{framed[:body]})(#{framed[:given]}); }"
       carried = carried(name) and next carried
+      asked = asked(name) and next "#{told[name][/\A[^{]*/]}#{asked}"
       aside = aside(told[name]) and next "#{told[name][/\A[^{]*/]}#{aside}"
       next if rest.empty?
 
@@ -28,6 +31,22 @@ class Twin
   end
 
   private
+
+  def tail(name) = (found = squeezed(told[name]).match(TAIL)) && [found[:name], Answer.split(found[:round][1..-2])]
+
+  def asked(name)
+    own = Answer.parameters(told[name]).map(&:first)
+    target, list = tail(name)
+    return unless target && own.size == 3 && list.first(3) == own && list.size > 3
+
+    method = @entered.find do |other, _|
+      next unless told[other] && other != name && (found = tail(other)) && found.first == target && found.last.size == list.size
+      next unless found.last.first(3) == Answer.parameters(told[other]).map(&:first)
+
+      list.zip(found.last).drop(3).all? { |one, two| one == two || (one.match?(/\A\d+\z/) && Answer.calls(two).any? { |_, given| given.empty? }) }
+    end
+    "{ return rb_funcall_passing_block(#{own[2]}, rb_intern(#{method.last.dump}), #{own[0]}, #{own[1]}); }" if method
+  end
 
   def carried(name)
     return unless told[name][/\A[^{]*/].match?(/\bvoid\s+#{name}\s*\(/)

@@ -84,6 +84,8 @@ class Answer
     entries
     tolds
     blocks
+    ranges
+    frameds
     keeps
     jumps
     reaches
@@ -481,6 +483,33 @@ class Answer
       found = body(piece).match(/\b(?<block>\w+) = \w+ \( \w+ \) ; .*?(?<guard>if \( \k<block> = = 0 \) \{ [^{}]* \}) .*\bcase \w+ : return (?<tell>\w+) \( \k<block> \) ;/) or next
       @facts[piece.name] ||= Fact.new(piece.name, piece.source, "#{found[:guard].sub(/\bif \( \w+ = = 0 \)/, "if (!rb_block_given_p())")} return #{found[:tell]}(rb_block_proc());", [], true)
     end
+  end
+
+  def frameds
+    @functions.each_value do |piece|
+      found = @given[piece.name] ? nil : seen("whole_framed", body(piece)) or next
+      @facts[piece.name] ||= Fact.new(piece.name, piece.source, "return (*#{found[:body]})(#{found[:given]});", [], true)
+    end
+  end
+
+  def ranges
+    @functions.each_value do |piece|
+      found = body(piece).match(/\A\{ (?<before>.*?)VALUE (?<block>\w+) = \w+ \( \w+ \) ; struct \w+ (?<room>\w+) ; (?<guard>if \( \k<block> = = 0 \) \{ [^{}]* \}) \w+ \( & \k<room> , \k<block> \) ; (?<rest>.*) \}\z/) or next
+      rest = found[:rest].gsub(/\b\w+ \( & #{found[:room]} , ((?:& )?\w+) \)/) { "root_range(#{found[:block]}, #{$1})" }
+      rest = rest.sub(/\bswitch \( \w+ \( & #{found[:room]} \) \) (?<round>\{(?:[^{}]|\g<round>)*\})/) { $~[:round][/\bcase \w+ : (?<way>\{ VALUE \w+ = #{found[:block]} ;(?:[^{}]|(?<round>\{(?:[^{}]|\g<round>)*\}))*\})/, "way"] || $& }
+      rest = lambdas(rest) or next
+      next if rest.match?(/\b#{found[:room]}\b/)
+
+      head = found[:before][/\Aint [\w ,]+ ; /]
+      @facts[piece.name] ||= Fact.new(piece.name, piece.source, "#{head}VALUE #{found[:block]}; #{found[:guard].sub(/\bif \( \w+ = = 0 \)/, "if (!rb_block_given_p())")} #{found[:block]} = rb_block_proc(); #{rest.gsub("! =", "!=").gsub("= =", "==")}", [], true)
+    end
+  end
+
+  def lambdas(text)
+    found = text.match(/(?<type>\w+) \* (?<held>\w+) ; [( ]*\k<held>[ )]* = \( \k<type> \* \) \w+ \( [( ]*(?<from>\w+)[ )]* \) \) ; /) or return text
+    field = text[/\b#{found[:held]} - ?> ((?:\w+ \. )?\w+)/, 1] or return
+    teller = @methods.find { |item| @owners[item.name] == 0 && body(item).match?(/\A\{ #{found[:type]} \* (\w+) ; .*; return [( ]*\1 - ?> #{Regexp.escape(field)} \) \?[^;]*Qtrue[^;]*; \}\z/) } or return
+    text.sub(found[0], "").gsub(/\b#{found[:held]} - ?> #{Regexp.escape(field)}/, "RTEST(#{teller.name}(#{found[:from]}))")
   end
 
   def loads
