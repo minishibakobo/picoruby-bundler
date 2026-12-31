@@ -34,6 +34,7 @@ struct view {
     int fresh;
     int born;
     int lasts;
+    VALUE marks;
     struct {
         word space[UNIT / sizeof(word) - 1];
         word object;
@@ -708,6 +709,8 @@ lasting(word object)
     return side_kind(object) == KIND_FOREIGN ? side_foreign(object) : half_find(object);
 }
 
+#define MARKS (~(VALUE)0 << RUBY_FL_USHIFT)
+
 static struct view *
 view_open(word object)
 {
@@ -730,6 +733,7 @@ view_open(word object)
         view->size = sizeof(struct RBasic);
         bind(view, object, kind == KIND_FOREIGN ? KIND_OTHER : kind);
         stamp(view, type_of(object));
+        view->marks = 0;
         break;
     }
     return view;
@@ -743,7 +747,12 @@ view_renew(struct view *view)
       case KIND_TEXT: text_open(view); break;
       case KIND_LIST: list_open(view); break;
       case KIND_FLOAT: case KIND_INTEGER: break;
-      default: stamp(view, ((struct RBasic *)BODY(view))->flags & (T_MASK | RUBY_FL_SINGLETON)); break;
+      default: {
+        struct view *half = view->lasts ? view : half_find(view->object);
+        view->marks = half ? ((struct RBasic *)BODY(half))->flags & MARKS : 0;
+        stamp(view, (((struct RBasic *)BODY(view))->flags & (T_MASK | RUBY_FL_SINGLETON)) | view->marks);
+        break;
+      }
     }
 }
 
@@ -757,7 +766,11 @@ view_close(struct view *view)
       default: {
         VALUE flags = ((struct RBasic *)BODY(view))->flags;
         if (flags & RUBY_FL_FREEZE) side_freeze(view->object);
-        if (!view->lasts && flags >> RUBY_FL_USHIFT) ((struct RBasic *)BODY(half_open(view->object)))->flags |= flags;
+        if (!view->lasts && (flags & MARKS) != view->marks) {
+            struct RBasic *half = (struct RBasic *)BODY(half_open(view->object));
+            half->flags = (half->flags & ~(view->marks & ~flags)) | (flags & MARKS);
+            view->marks = flags & MARKS;
+        }
         break;
       }
     }
@@ -1627,6 +1640,17 @@ root_walk(void *each, void *away, VALUE self, void *step, VALUE data)
     if (state) rb_jump_tag(state);
 }
 
+VALUE
+root_alike(VALUE one, VALUE two)
+{
+    const word *left, *right;
+    long count, other;
+    settle();
+    side_list(outward(one), &left, &count);
+    side_list(outward(two), &right, &other);
+    return TRUTH(count == other && !memcmp(left, right, count * sizeof(word)));
+}
+
 int root_near(VALUE v) { return !bare && !SPECIAL_CONST_P(v) && !loose(v) && side_kind(v) == KIND_OTHER; }
 
 VALUE
@@ -1838,8 +1862,8 @@ rb_thread_call_with_gvl(void *(*body)(void *), void *data)
 }
 
 __attribute__((visibility("default"))) void root_opened(void) { side_open(); }
-int ruby_thread_has_gvl_p(void) { return side_seated(); }
-int ruby_native_thread_p(void) { return side_known(); }
+int root_seated(void) { return side_seated(); }
+int root_known(void) { return side_known(); }
 
 void
 root_keep(uintptr_t *room)

@@ -132,6 +132,28 @@ int whole_walked(void)
     }
 }
 
+int whole_changed(void)
+{
+    if (any_split(any_self)) {
+        int any_result = any_near(any_self, any_key, any_step, any_given);
+        if (any_result == -1) {
+            any_force(any_self);
+        }
+        else {
+            return any_result;
+        }
+    }
+    return st_update(any_table(any_self), any_key, any_step, any_given);
+}
+
+VALUE whole_alike(void)
+{
+    if (!any_near(any_one) && any_apart(any_one) && !any_near(any_two) && any_apart(any_two) && any_root(any_one) == any_root(any_two) && (((void)0), ((struct RArray *)(any_one))->as.heap.len) == (((void)0), ((struct RArray *)(any_two))->as.heap.len)) {
+        return Qtrue;
+    }
+    return Qfalse;
+}
+
 VALUE whole_taken(void)
 {
     st_data_t any_place = (st_data_t)any_key, any_kept;

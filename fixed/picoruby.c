@@ -881,11 +881,14 @@ side_super(word home_word, word self, uint32_t name, long argc, const word *argv
     char text[256];
     mrb_sym other;
     mrb_method_t method;
-    if (mrb_nil_p(value(home_word)) || !KLASS(home_word)->super) side_raise_named("RuntimeError", "super called outside of method");
-    place = KLASS(home_word)->super;
+    if (mrb_nil_p(value(home_word))) side_raise_named("RuntimeError", "super called outside of method");
+    place = KLASS(home_word);
+    if (place->tt == MRB_TT_MODULE) for (place = mrb_class(mrb, value(self)); place && !(place->tt == MRB_TT_ICLASS && place->c == KLASS(home_word) && !(place->flags & MRB_FL_CLASS_IS_ORIGIN)); place = place->super) ;
+    else MRB_CLASS_ORIGIN(place);
+    if (!place || !(place = place->super)) side_raise_named("RuntimeError", "super called outside of method");
     method = mrb_method_search_vm(mrb, &place, name);
     if (MRB_METHOD_UNDEF_P(method)) mrb_raisef(mrb, mrb_class_get(mrb, "NoMethodError"), "super: no superclass method '%n'", name);
-    if (place->tt == MRB_TT_ICLASS) place = place->c;
+    if (place->tt == MRB_TT_ICLASS && !(place->flags & MRB_FL_CLASS_IS_ORIGIN)) place = place->c;
     snprintf(text, sizeof(text), "__up_%p_%s", (void *)place, mrb_sym_name(mrb, name));
     other = mrb_intern_cstr(mrb, text);
     if (!mrb_obj_respond_to(mrb, place, other)) mrb_alias_method(mrb, place, other, name);

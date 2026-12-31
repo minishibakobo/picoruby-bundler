@@ -118,6 +118,8 @@ class Answer
     jumps
     reaches
     starts
+    changes
+    alikes
   end
 
   def allocating
@@ -597,8 +599,31 @@ class Answer
       @facts[open.name] ||= Fact.new(open.name, open.source, "extern void root_wake(void (*)(void *), void *); root_wake(#{wake}, #{extra});", [])
       @facts[leave.name] ||= Fact.new(leave.name, leave.source, "extern void root_leave(void); root_leave(); return;", [], true)
       @facts[close.name] ||= Fact.new(close.name, close.source, "extern void root_return(void); root_return();", [])
+      turns(close)
     end
     abort("the source of CRuby does not show where it waits without the lock of its VM") if @facts.empty?
+  end
+
+  def turns(close)
+    kept = body(close).scan(/-> (\w+) = 0 ;/).flatten
+    bare = @functions.values.select { |piece| names(piece).compact.empty? && result(piece) == "int" }
+    asks = bare.select { |piece| kept.any? { |word| body(piece).match?(/\bif \( \w+ & & \w+ -> #{word} = = 0 \)/) } }
+    near = asks.filter_map { |piece| calls(body(piece)).map(&:first).find { |name| callee(piece, name) } }
+    asks.each { |piece| @facts[piece.name] ||= Fact.new(piece.name, piece.source, "extern int root_seated(void); return root_seated();", [], true) }
+    bare.each do |piece|
+      next unless near.any? { |name| body(piece).match?(/\A\{ [\w ]+\* (\w+) = #{name} \( \) ; return \1 ! = 0 ; \}\z/) }
+
+      @facts[piece.name] ||= Fact.new(piece.name, piece.source, "extern int root_known(void); return root_known();", [], true)
+    end
+  end
+
+  def alikes
+    @functions.values.each do |piece|
+      found = seen("whole_alike", body(piece)) or next
+      next unless names(piece) == [found[:one], found[:two]]
+
+      @facts[piece.name] ||= Fact.new(piece.name, piece.source, "extern VALUE root_alike(VALUE, VALUE); return root_alike(#{names(piece).join(", ")});", [], true)
+    end
   end
 
   def counted
@@ -1044,6 +1069,33 @@ class Answer
         guard = fact.text[/\Aif \((root_owned\(\w+, )#{found[:self]}\)\)/, 1] or next
         @facts[target.name] = Fact.new(target.name, target.source, "extern unsigned long #{piece.name}(unsigned long, unsigned long); if (#{guard}#{own})) { unsigned long taken = #{piece.name}(#{own}, *#{key}); if (taken == root_none) return 0; if (#{value}) *#{value} = taken; return 1; }", fact.methods)
       end
+    end
+  end
+
+  def changes
+    @functions.values.each do |piece|
+      next if @facts[piece.name] || !seen("whole_changed", body(piece))
+
+      own, key, step, given = names(piece)
+      near = @facts.values.select { |fact| @near.fetch(fact.name, []).first&.origin == piece.origin }
+      has, get = near.filter_map { |fact| fact.text.match(/!root_truth\((\w+), .*?= root_own\((\w+), /)&.captures }.first
+      gone = near.filter_map { |fact| fact.text[/unsigned long taken = (\w+)\(/, 1] }.first
+      put = @methods.find { |other| stores?(other, piece) } or next
+      next unless has && gone
+
+      label = Answer.label(put.name)
+      taking = near.find { |fact| fact.name == gone }.methods
+      used = near.find { |fact| fact.text.include?("!root_truth(#{has}, ") }.methods
+      @facts[piece.name] = Fact.new(piece.name, piece.source, "extern unsigned long #{gone}(unsigned long, unsigned long); if (root_owned(#{has}, #{own}) && root_owned(#{label}, #{own})) { unsigned long at = #{key}, held = 0; int known = root_truth(#{has}, #{own}, 1, (const unsigned long[]){#{key}, 0}), told; if (known) held = root_own(#{get}, #{own}, 1, (const unsigned long[]){#{key}, 0}); told = #{step}(&at, &held, #{given}, known); if (told == ST_CONTINUE) root_own(#{label}, #{own}, 2, (const unsigned long[]){at, held, 0}); else if (told == ST_DELETE && known) #{gone}(#{own}, #{key}); return known; }", [*used, *taking, put.name].uniq)
+    end
+  end
+
+  def stores?(piece, table)
+    own, key, value = names(piece)
+    return false unless @owners[piece.name] == 2 && last(piece) == value
+
+    calls(body(piece)).any? do |name, list|
+      list.size == 4 && [own, key].each_with_index.all? { |word, place| list[place].delete("() ") == word } && list.last.match?(/\b#{value}\b/) && (inner = callee(piece, name)) && calls(body(inner)).any? { |word, _| word == table.name }
     end
   end
 
