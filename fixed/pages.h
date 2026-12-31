@@ -216,13 +216,19 @@ pages(size_t size)
 static struct sheet *
 sheet_spare(word object, long count)
 {
-    struct sheet **place, *sheet;
+    struct sheet **place, **chosen = NULL, *sheet;
     for (place = &spares; (sheet = *place); place = &sheet->next) {
         if (sheet->room <= count || sheet->room / 4 > count) continue;
-        *place = sheet->next;
+        if (!chosen || sheet->object == object) chosen = place;
+        if (sheet->object == object) break;
+    }
+    if (chosen) {
+        sheet = *chosen;
+        *chosen = sheet->next;
         spare_count--;
+        if (sheet->object == object) sheet_turn(sheet, count);
+        else sheet_shut(sheet, count);
         sheet->object = object;
-        sheet->count = sheet->length = count;
         sheet->turn = forward_count;
         sheet->next = sheets;
         return sheets = sheet;
@@ -235,8 +241,7 @@ release(void *place)
 {
     struct sheet *sheet = sheet_of(place), **slot;
     if (sheet && sheet->place == place && spare_count < 8) {
-        sheet_shut(sheet, 0);
-        sheet->dirty = 0;
+        if (sheet->dirty) sheet_shut(sheet, 0);
         for (slot = &sheets; *slot != sheet; slot = &(*slot)->next) ;
         *slot = sheet->next;
         sheet->next = spares;
