@@ -3,6 +3,7 @@ require_relative "answer"
 require_relative "casts"
 require_relative "caught"
 require_relative "region"
+require_relative "indexed"
 require_relative "crew"
 require_relative "entry"
 require_relative "half"
@@ -10,6 +11,7 @@ require_relative "native"
 require_relative "unit"
 
 class Core
+  LACK = "root_lacks_"
   FIXED = File.expand_path("../../fixed", __dir__)
   OBJECTS = %w[cruby.o ordinary.o picoruby.o].freeze
   PRELUDE = File.join(FIXED, "window.h")
@@ -31,6 +33,8 @@ class Core
     machine, kept = units.partition { |_, unit| unit.pieces.any? { |piece| @cruby.machine?(piece.origin) } }
     @native = Native.new(units.map(&:last), machine.map(&:last), @cruby.root)
     units = kept
+    shapes = Unit.preprocess(File.join(FIXED, "shapes.c"), flags)
+    Indexed.new(units.map(&:last), machine.map(&:last)) { |kind, text| Answer.seen(Answer.shapes(shapes), kind, text) }
     tags = @tags = Casts.tags(units.map(&:last), base)
     world = World.new(units.map(&:last), machine.map(&:last), @cruby.root)
     @half = Half.new([*units, *machine].map(&:last), given, world.tags, world.types)
@@ -206,9 +210,17 @@ class Core
     answer(unit)
     literal(unit, given)
     own(unit, owners)
+    lack(unit, owners)
     unit.trim(flags_plain)
     save(object, unit)
     unit
+  end
+
+  def lack(unit, owners)
+    bare = unit.functions.select { |piece| piece.text.match?(/\A[^{]*\{\s*absent\("/) }.map(&:name)
+    unit.functions.select { |piece| owners[piece.name] && (bare.include?(piece.name) || bare.include?(piece.source && lone(piece)&.first)) }.each do |piece|
+      unit.pieces << Unit::Piece.new("void *const #{LACK}#{piece.name} = (void *)#{piece.name};", :variable, "#{LACK}#{piece.name}", piece.origin)
+    end
   end
 
   def show(piece)
@@ -415,6 +427,7 @@ class Core
   def ends(units, lost)
     list = starts(units) & symbols(units.map(&:first), "T")
     more = later(units, starts(units)) & symbols(units.map(&:first), "T")
+    lacks = units.flat_map { |_, unit| unit.pieces.filter_map { |piece| piece.name if piece.kind == :variable && piece.name.to_s.start_with?(LACK) } }.uniq.sort
     kept = classes(units) & symbols(units.map(&:first), "DBRC")
     File.write("#{place("ends.o")}.c", <<~C)
       extern void absent(const char *) __attribute__((noreturn));
@@ -425,6 +438,8 @@ class Core
       #{kept.map { |name| "extern unsigned long #{name};" }.join("\n")}
       void (*const root_inits[])(void) = { #{list.join(", ")}, 0 };
       void (*const root_later[])(void) = { #{[*more, 0].join(", ")} };
+      #{lacks.map { |name| "extern void *const #{name};" }.join("\n")}
+      void *const *const root_lacks[] = { #{[*lacks.map { |name| "&#{name}" }, 0].join(", ")} };
       const struct root_class { unsigned long *place; const char *name; } root_classes[] = { #{kept.map { |name| "{&#{name}, \"#{name.sub(/\Arb_[a-z]/, "")}\"}" }.join(", ")}, {0, 0} };
     C
     system("gcc", "-w", "-fno-builtin", "-fPIC", "-c", "-o", place("ends.o"), "#{place("ends.o")}.c", exception: true)

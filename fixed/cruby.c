@@ -1007,6 +1007,16 @@ VALUE root_own(void *body, VALUE self, int argc, const VALUE *argv) { return own
 int root_truth(void *body, VALUE self, int argc, const VALUE *argv) { return RTEST(own_with(body, self, argc, argv, side_constant(KIND_NIL))); }
 long root_count(void *body, VALUE self) { return NUM2LONG(own_with(body, self, 0, NULL, side_constant(KIND_NIL))); }
 
+extern void *const *const root_lacks[];
+
+static int
+lacks(void *body)
+{
+    int i;
+    for (i = 0; root_lacks[i]; i++) if (*root_lacks[i] == body) return 1;
+    return 0;
+}
+
 static void
 define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access)
 {
@@ -1014,7 +1024,7 @@ define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access
     uint32_t name = far_name(mid);
     struct own *entry;
     static word kept;
-    if (starting && side_defined_here(home, name)) {
+    if (starting && side_defined_here(home, name) && (lacks((void *)body) || !(ready || side_class_opened(home)))) {
         entry = malloc(sizeof(struct own));
         entry->body = (void *)body;
         entry->home = home;
@@ -1025,8 +1035,11 @@ define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access
         return;
     }
     if (body == (VALUE (*)(ANYARGS))rb_f_notimplement) return;
-    side_define(home, name, (void *)body, argc, access);
+    side_define(home, name, (void *)body, argc, access, 0);
 }
+
+unsigned int root_index(void) { return now->call ? (unsigned int)now->call->index : 0; }
+void root_indexed(VALUE klass, ID mid, void *body, int argc, unsigned int index) { side_define(outward(klass), far_name(mid), body, argc, ACCESS_PUBLIC, index); }
 
 void (rb_define_method_id)(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc) { define(klass, mid, body, argc, ACCESS_PUBLIC); }
 void (rb_define_method)(VALUE klass, const char *name, VALUE (*body)(ANYARGS), int argc) { define(klass, rb_intern(name), body, argc, ACCESS_PUBLIC); }

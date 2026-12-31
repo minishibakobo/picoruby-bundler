@@ -25,6 +25,15 @@ VALUE part_caught(void)
     return any_kept;
 }
 
+void part_indexed(void)
+{
+    any_sort any_opt = {
+        .any_type = any_given,
+        .any_index = any_number,
+    };
+    any_enter(any_klass, any_id, any_constant, &any_opt, any_open);
+}
+
 int part_native(void)
 {
     any_held = any_look(any_klass, any_id);

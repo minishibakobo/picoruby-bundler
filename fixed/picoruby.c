@@ -218,6 +218,15 @@ side_class_filled(word klass)
     return type == MRB_TT_CDATA || type == MRB_TT_OBJECT || type <= MRB_TT_CPTR;
 }
 
+int
+side_class_opened(word klass)
+{
+    const struct RClass *opened[] = {mrb->string_class, mrb->array_class, mrb->integer_class, mrb->float_class, mrb->symbol_class};
+    size_t i;
+    for (i = 0; i < sizeof(opened) / sizeof(*opened); i++) if (KLASS(klass) == opened[i]) return 1;
+    return 0;
+}
+
 void side_keep(word v) { mrb_gc_register(mrb, value(v)); }
 
 void
@@ -576,6 +585,7 @@ method_entry(mrb_state *state, mrb_value self)
     call.body = (void *)(uintptr_t)mrb_integer(mrb_proc_cfunc_env_get(mrb, 0));
     call.arity = (int)mrb_integer(mrb_proc_cfunc_env_get(mrb, 1));
     call.name = mrb_symbol(mrb_proc_cfunc_env_get(mrb, 2));
+    call.index = mrb_integer(mrb_proc_cfunc_env_get(mrb, 3));
     return enter(&call, self);
 }
 
@@ -593,14 +603,15 @@ block_entry(mrb_state *state, mrb_value self)
 }
 
 void
-side_define(word klass, uint32_t name, void *body, int arity, enum access access)
+side_define(word klass, uint32_t name, void *body, int arity, enum access access, long index)
 {
-    mrb_value env[3];
+    mrb_value env[4];
     mrb_method_t method;
     env[0] = mrb_int_value(mrb, (mrb_int)(uintptr_t)body);
     env[1] = mrb_fixnum_value(arity);
     env[2] = mrb_symbol_value(name);
-    MRB_METHOD_FROM_PROC(method, mrb_proc_new_cfunc_with_env(mrb, method_entry, 3, env));
+    env[3] = mrb_fixnum_value(index);
+    MRB_METHOD_FROM_PROC(method, mrb_proc_new_cfunc_with_env(mrb, method_entry, 4, env));
     MRB_METHOD_SET_VISIBILITY(method, access == ACCESS_PRIVATE ? MRB_METHOD_PRIVATE_FL : access == ACCESS_PROTECTED ? MRB_METHOD_PROTECTED_FL : MRB_METHOD_PUBLIC_FL);
     mrb_define_method_raw(mrb, KLASS(klass), name, method);
 }

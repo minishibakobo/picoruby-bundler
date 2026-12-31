@@ -29,6 +29,8 @@ extern unsigned long root_half_end(unsigned long, unsigned long);
 extern void root_unguard(void *, const char *);
 extern void *root_region_begin(void *);
 extern unsigned long root_started(unsigned long, int, const unsigned long *);
+extern unsigned int root_index(void);
+extern void root_indexed(unsigned long, unsigned long, void *, int, unsigned int);
 extern int root_region(void *, int);
 extern void root_region_end(void *);
 extern int root_mark(void *) __asm__("_setjmp") __attribute__((returns_twice));

@@ -1,14 +1,14 @@
 require "prism"
 
 class Recipe
-  Part = Data.define(:name, :features, :brings)
+  Part = Data.define(:name, :features, :brings, :runs)
 
   DEFINED = /\bmrb_define_(class|module)(?:_id)?\s*\(\s*\w+\s*,\s*(?:MRB_SYM\(\s*(\w+)\s*\)|"(\w+)")/
   NAMES = %w[MRB_USE_ALL_SYMBOLS].freeze
   LOADER = File.expand_path("../../fixed/loader", __dir__)
 
-  def initialize(tree, library, names, flags)
-    @tree, @library, @names, @flags = tree, library, names, flags
+  def initialize(tree, cruby, library, names, flags, program = nil)
+    @tree, @cruby, @library, @names, @flags, @program = tree, cruby, library, names, flags, program
   end
 
   def text
@@ -21,7 +21,11 @@ class Recipe
         build.compilers.each { |compiler| compiler.defines.push(*#{NAMES.inspect}) }
         build.gems.each(&:setup)
         build.gems.setup_dependencies(build)
-        late = #{late.sort.inspect}
+        needed = #{programs.sort.inspect}
+        while (more = build.gems.select { |part| needed.include?(part.name) }.flat_map { |part| part.dependencies.map { |need| need[:gem] } }.uniq - needed).any?
+          needed += more
+        end
+        late = #{late.sort.inspect} | (#{kinds.sort.inspect} - needed)
         while (more = build.gems.reject { |part| late.include?(part.name) || part.dependencies.none? { |need| late.include?(need[:gem]) } }).any?
           late += more.map(&:name)
         end
@@ -38,7 +42,17 @@ class Recipe
     parts.select { |part| @library.clashes?(part.brings) || part.features.any? { |feature| @library.brings?(feature, part.brings.map(&:last)) } }.map(&:name)
   end
 
+  def kinds
+    table = Dir.glob(File.join(@cruby, "*.c")).sort.filter_map { |file| File.binread(file)[/\bchar \w+\[\]\[\d+\] = \{(.*?)\};/m, 1] }.map { |text| text.scan(/"(\w+)"/).flatten }.find { |words| (words & %w[nil true false]).size == 3 } || []
+    names = table - brings(vm).map(&:last) - File.read(File.join(vm, "include", "mruby.h")).scan(/\bstruct RClass \*(\w+)_class;/).flatten.map(&:capitalize)
+    parts.select { |part| (part.brings.map(&:last) & names).any? }.map(&:name)
+  end
+
   private
+
+  def programs = parts.select { |part| part.runs && (@program.nil? || part.name.end_with?("-#{@program}")) }.map(&:name).uniq
+
+  def vm = Dir.glob(File.join(@tree, "**", "include", "mruby.h")).sort.first.then { |file| File.dirname(file, 2) }
 
   def original = File.join(@tree, "build_config", "default.rb")
 
@@ -48,7 +62,7 @@ class Recipe
       names = words.keys.map { |file| File.basename(File.dirname(file)) }
       words.map do |file, list|
         name = File.basename(File.dirname(file))
-        Part.new(name, [name[/-(.*)/, 1], *(list - names)].compact, brings(File.dirname(file)))
+        Part.new(name, [name[/-(.*)/, 1], *(list - names)].compact, brings(File.dirname(file)), File.read(file).match?(/\bbins\s*<</))
       end
     end
   end

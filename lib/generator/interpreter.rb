@@ -29,8 +29,9 @@ class Interpreter
   end
 
   def write(names, texts)
-    build(names)
-    program = choose(programs(@tree), @work)
+    chosen = File.basename(choose(programs(@tree), @work))
+    build(names, chosen)
+    program = programs(@tree).find { |file| File.basename(file) == chosen }
     place(program)
     File.write(File.join(@output, "engine", "values.rb"), leading + texts.map { |name, text| own(name, text) }.join + Values.new(program, Values.uses(@source)).text)
   end
@@ -46,8 +47,8 @@ class Interpreter
     "eval(File.read(File.join(__dir__, \"core\", \"#{name}.rb\")), TOPLEVEL_BINDING, \"<internal:#{name}>\")\n"
   end
 
-  def build(names)
-    File.write(@recipe, Recipe.new(@tree, @library, names, @flags).text)
+  def build(names, program = nil)
+    File.write(@recipe, Recipe.new(@tree, @cruby, @library, names, @flags, program).text)
     log = "#{@output}.log"
     environment = { "MRUBY_CONFIG" => @recipe, "CFLAGS" => "-O2 -ffile-prefix-map=#{@tree}=." }
     done = system(environment, "rake", "--jobs", Etc.nprocessors.to_s, chdir: @tree, out: [log, "a"], err: [:child, :out])

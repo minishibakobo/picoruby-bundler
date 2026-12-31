@@ -26,14 +26,38 @@ class Answer
     split(head[/\((.*)\)\s*\z/m, 1]).reject { |item| item == "void" }.map { |item| [item[/(\w+)\s*(?:\[\s*\])?\s*\z/, 1], item] }
   end
 
+  def self.calls(text) = text.to_enum(:scan, CALL).map { [$~[:name], split($~[:round][1..-2])] }
+
+  def self.shapes(unit)
+    unit.functions.reject { |piece| piece.origin.to_s.end_with?(".h") || piece.name.start_with?("empty_") }.to_h { |piece| [piece.name, shape(piece)] }
+  end
+
+  def self.shape(piece)
+    seen = {}
+    text = Answer.plain(piece.text)
+    text = text[2..-3] if piece.name.start_with?("part_")
+    parts = text.scan(/[A-Za-z_]\w*|\s+|[^A-Za-z_\s]+/).map do |word|
+      name = word[/\A(?:any|list|rest)_(\w+)\z/, 1]
+      if word.match?(/\A\s+\z/) then "\\s*"
+      elsif name.nil? then Regexp.escape(word)
+      elsif seen[name] then "\\k<#{name}>"
+      else
+        seen[name] = true
+        "(?<#{name}>#{{ "any" => "\\b[A-Za-z_]\\w*\\b", "list" => LIST.source.gsub("round", "round_#{name}"), "rest" => "[^{}]*" }.fetch(word[/\A[a-z]+/])})"
+      end
+    end
+    piece.name.start_with?("whole_") ? /\A#{parts.join}\z/ : /#{parts.join}/
+  end
+
+  def self.seen(shapes, kind, text) = shapes.filter_map { |name, pattern| pattern.match(text) if name.start_with?(kind) }.first
+
   def self.plain(text) = text[/\{.*\z/m].scan(Unit::TOKEN).reject { |word| word.match?(/\A\s/) }.join(" ")
 
   def initialize(units, owners, makers, opened, contents, shapes, given)
     @content = /\bstruct\s+(?:#{contents.join("|")})\b/
     @opened = /\bstruct\s+(?:#{opened.join("|")})\s*\*/
-    empty, shapes = shapes.functions.reject { |piece| piece.origin.to_s.end_with?(".h") }.partition { |piece| piece.name.start_with?("empty_") }
-    @empty = empty.map { |piece| Answer.plain(piece.text)[2..-3] }.uniq
-    @shapes = shapes.to_h { |piece| [piece.name, shape(piece)] }
+    @shapes = Answer.shapes(shapes)
+    @empty = shapes.functions.select { |piece| piece.name.start_with?("empty_") && !piece.origin.to_s.end_with?(".h") }.map { |piece| Answer.plain(piece.text)[2..-3] }.uniq
     @functions = {}
     units.each { |unit| unit.functions.each { |piece| @functions[[piece.origin.to_s, piece.name]] ||= piece if piece.source } }
     @units = units
@@ -58,26 +82,9 @@ class Answer
     starts
   end
 
-  def seen(kind, text) = @shapes.filter_map { |name, pattern| pattern.match(text) if name.start_with?(kind) }.first
+  def seen(kind, text) = Answer.seen(@shapes, kind, text)
 
   private
-
-  def shape(piece)
-    seen = {}
-    text = Answer.plain(piece.text)
-    text = text[2..-3] if piece.name.start_with?("part_")
-    parts = text.scan(/[A-Za-z_]\w*|\s+|[^A-Za-z_\s]+/).map do |word|
-      name = word[/\A(?:any|list|rest)_(\w+)\z/, 1]
-      if word.match?(/\A\s+\z/) then "\\s*"
-      elsif name.nil? then Regexp.escape(word)
-      elsif seen[name] then "\\k<#{name}>"
-      else
-        seen[name] = true
-        "(?<#{name}>#{{ "any" => "\\b[A-Za-z_]\\w*\\b", "list" => LIST.source.gsub("round", "round_#{name}"), "rest" => "[^{}]*" }.fetch(word[/\A[a-z]+/])})"
-      end
-    end
-    piece.name.start_with?("whole_") ? /\A#{parts.join}\z/ : /#{parts.join}/
-  end
 
   def add(piece, text, *methods)
     return if @owners[piece.name] || @facts[piece.name] || piece.source.match?(@opened) || !opens?(piece)
@@ -105,7 +112,7 @@ class Answer
     @owners[piece.name] == -1 ? [names[2], names[0, 2]] : [names[0], names.drop(1)]
   end
 
-  def calls(text) = text.to_enum(:scan, CALL).map { [$~[:name], Answer.split($~[:round][1..-2])] }
+  def calls(text) = Answer.calls(text)
 
   def callee(piece, name) = @functions[[piece.origin.to_s, name]] || @near.fetch(name, []).find { |item| item.origin.to_s.end_with?(".h") } || @near.fetch(name, []).find { |item| !item.source.match?(/\A[^{]*\bstatic\b/) }
 
