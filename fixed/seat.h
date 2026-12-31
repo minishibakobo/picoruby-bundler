@@ -135,6 +135,88 @@ seat_of(mrb_task *task)
     return seat;
 }
 
+static mrb_task *chief, *opener;
+static int chosen;
+static void (*due)(word *);
+
+static int
+task_lives(mrb_task *task)
+{
+    int i;
+    mrb_task *item;
+    for (i = 0; i < (int)(sizeof(mrb->task.queues) / sizeof(*mrb->task.queues)); i++) for (item = mrb->task.queues[i]; item; item = item->next) if (item == task) return task->status != MRB_TASK_STATUS_DORMANT;
+    return 0;
+}
+
+static mrb_value
+due_body(mrb_state *state, void *data)
+{
+    word error = 0;
+    ((void (*)(word *))data)(&error);
+    return error ? value(error) : mrb_nil_value();
+}
+
+static void
+task_wait_again(mrb_task *task, const mrb_task *held)
+{
+    uint8_t status = held->status;
+    task->reason = held->reason;
+    task->wait = held->wait;
+    if (status == MRB_TASK_STATUS_WAITING && task->reason == MRB_TASK_REASON_SLEEP) {
+        if ((int32_t)(task->wait.wakeup_tick - mrb->task.tick) <= 0) status = MRB_TASK_STATUS_READY;
+        else mrb->task.wakeup_tick = mrb->task.tick;
+    }
+    else if (status == MRB_TASK_STATUS_WAITING && (task->reason != MRB_TASK_REASON_JOIN || !task_lives((mrb_task *)task->wait.join))) status = MRB_TASK_STATUS_READY;
+    if (status == MRB_TASK_STATUS_RUNNING) status = MRB_TASK_STATUS_READY;
+    if (status == MRB_TASK_STATUS_READY) task->reason = MRB_TASK_REASON_NONE;
+    task_turn(task, status);
+}
+
+static void
+lead(void)
+{
+    static int leading;
+    mrb_task *task = child ? child : chief, held;
+    void (*body)(word *) = due;
+    struct seat own, *seat;
+    struct mrb_context *parked;
+    mrb_bool failed = FALSE;
+    mrb_value told;
+    due = NULL;
+    if (leading || !body || !task_lives(task)) return;
+    seat = seat_of(task);
+    if (seat && seat->away) {
+        if (seat->back) return;
+        if (seat->wake) seat->wake(seat->extra);
+        pthread_kill(seat->thread, SIGVTALRM);
+        return;
+    }
+    memset(&own, 0, sizeof(own));
+    seat_keep(&own);
+    mrb->gc.arena_capa = 256;
+    mrb->gc.arena = mrb_calloc(mrb, 256, sizeof(*mrb->gc.arena));
+    root_fresh(own.room[2]);
+    held = *task;
+    parked = task->parked;
+    mrb->c = seat ? seat->context : parked ? parked : &task->c;
+    mrb->jmp = NULL;
+    strand = seat ? seat->strand : NULL;
+    mrb->task.exception_as_result = FALSE;
+    task_turn(task, MRB_TASK_STATUS_RUNNING);
+    task->reason = MRB_TASK_REASON_NONE;
+    mrb->task.switching = FALSE;
+    leading = 1;
+    told = mrb_protect_error(mrb, due_body, (void *)body, &failed);
+    leading = 0;
+    mrb_gc_register(mrb, told);
+    mrb_free(mrb, mrb->gc.arena);
+    seat_back(&own);
+    task->parked = parked;
+    task_wait_again(task, &held);
+    if (!mrb_nil_p(told)) mrb_funcall(mrb, task->self, "raise", 1, told);
+    mrb_gc_unregister(mrb, told);
+}
+
 static void
 turn_hook(mrb_state *state, void *data)
 {
@@ -143,7 +225,9 @@ turn_hook(mrb_state *state, void *data)
     struct timeval moment;
     mrb_task *task;
     if (hook_before) hook_before(state, data);
-    while (seats) {
+    for (;;) {
+        if (due) lead();
+        if (!seats) return;
         pthread_mutex_lock(&gate);
         for (seat = seats; seat; seat = seat->next) if (seat->away && seat->back) {
             seat->away = 0;
@@ -285,16 +369,21 @@ seats_forked(void)
 }
 
 static void
-seat_leave(mrb_task *task, int away, void (*wake)(void *), void *extra)
+hooks_ready(void)
 {
     static int ready;
+    if (ready) return;
+    ready = 1;
+    hook_before = mrb->task.scheduler_hook;
+    mrb_task_set_scheduler_hook(mrb, turn_hook, mrb->task.scheduler_hook_ud);
+    pthread_atfork(NULL, NULL, seats_forked);
+}
+
+static void
+seat_leave(mrb_task *task, int away, void (*wake)(void *), void *extra)
+{
     struct seat *seat, *next;
-    if (!ready) {
-        ready = 1;
-        hook_before = mrb->task.scheduler_hook;
-        mrb_task_set_scheduler_hook(mrb, turn_hook, mrb->task.scheduler_hook_ud);
-        pthread_atfork(NULL, NULL, seats_forked);
-    }
+    hooks_ready();
     if (!(seat = calloc(1, sizeof(*seat)))) mrb_exc_raise(mrb, mrb_obj_value(mrb->nomem_err));
     if (!(next = seat_spare())) {
         free(seat);
@@ -350,10 +439,6 @@ seat_return(void)
     return error;
 }
 
-static mrb_task *chief, *opener;
-static __thread int leading;
-static int chosen;
-
 void
 side_open(void)
 {
@@ -370,59 +455,37 @@ choose(void)
     chief = mrb_task_running(mrb);
 }
 
-static int
-task_lives(mrb_task *task)
-{
-    int i;
-    mrb_task *item;
-    for (i = 0; i < (int)(sizeof(mrb->task.queues) / sizeof(*mrb->task.queues)); i++) for (item = mrb->task.queues[i]; item; item = item->next) if (item == task) return task->status != MRB_TASK_STATUS_DORMANT;
-    return 0;
-}
+static int passed_over;
 
-struct led { void (*body)(void *); void *data; word *error; };
-
-static mrb_value
-led_body(mrb_state *state, void *data)
+static void
+over(void)
 {
-    struct led *led = data;
-    led->body(led->data);
-    return *led->error ? value(*led->error) : mrb_nil_value();
+    choose();
+    if (mrb_task_running(mrb) == (child ? child : chief)) passed_over = 1;
 }
 
 int
-side_lead(void (*body)(void *), void *data, word *error)
+side_ended(word *error)
 {
-    mrb_task *task = child ? child : chief, *here = mrb_task_running(mrb);
-    struct seat own = {0}, *seat;
-    struct led led = {body, data, error};
-    mrb_bool failed = FALSE;
-    mrb_value told;
-    if (leading || !chosen || !task || !here || here == task || !task_lives(task) || mrb->task.scheduler_lock == UINT8_MAX) return 0;
-    seat = seat_of(task);
-    seat_keep(&own);
-    here->parked = own.context == &here->c ? NULL : own.context;
-    if (here->parked) mrb_write_barrier(mrb, (struct RBasic *)here->parked->fib);
-    mrb->gc.arena_capa = 256;
-    mrb->gc.arena = mrb_calloc(mrb, 256, sizeof(*mrb->gc.arena));
-    root_fresh(own.room[2]);
-    mrb->c = seat ? seat->context : &task->c;
-    mrb->jmp = NULL;
-    strand = seat ? seat->strand : NULL;
-    mrb->task.scheduler_lock++;
-    leading = 1;
-    told = mrb_protect_error(mrb, led_body, &led, &failed);
-    leading = 0;
-    mrb->task.scheduler_lock--;
-    mrb_gc_register(mrb, told);
-    mrb_free(mrb, mrb->gc.arena);
-    seat_back(&own);
-    here->parked = NULL;
-    if (failed || *error) *error = kept(told);
-    mrb_gc_unregister(mrb, told);
+    mrb_task *task = child ? child : chief;
+    if (passed_over || !task || !mrb_exception_p(task->result)) return 0;
+    *error = kept(task->result);
     return 1;
 }
 
-void side_lead_raise(word error) { mrb_funcall(mrb, (child ? child : chief)->self, "raise", 1, value(error)); }
+int
+side_lead(void (*body)(word *), word *error)
+{
+    mrb_task *task = child ? child : chief, *here = mrb_task_running(mrb);
+    struct RObject *held;
+    if (!chosen || !task || !here || here == task || !seated || !task_lives(task) || mrb->task.scheduler_lock) return 0;
+    hooks_ready();
+    due = body;
+    task_turn(here, MRB_TASK_STATUS_READY);
+    seat_leave(here, 0, NULL, NULL);
+    if ((held = seat_return())) *error = kept(mrb_obj_value(held));
+    return 1;
+}
 
 void
 side_forked(void)
@@ -433,7 +496,7 @@ side_forked(void)
     do {
         ended = 0;
         for (i = MRB_TASK_QUEUE_READY; i <= MRB_TASK_QUEUE_SUSPENDED && !ended; i++) {
-            for (task = mrb->task.queues[i]; task == mine && task; task = task->next) ;
+            for (task = mrb->task.queues[i]; task && (task == mine || (task->reason == MRB_TASK_REASON_JOIN && task->wait.join == mine)); task = task->next) ;
             if (!task) continue;
             mrb_terminate_task(mrb, task->self);
             ended = task->status == MRB_TASK_STATUS_DORMANT;

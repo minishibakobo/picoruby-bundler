@@ -1959,38 +1959,40 @@ root_fresh(uintptr_t end)
     epoch++;
 }
 
-struct lead { int (*body)(void *, int); void *thread; int given, told, failed; word error; };
+static struct lead { int (*body)(void *, int); void *thread; int given; } lead;
 
 static word
 lead_step(void *data)
 {
-    struct lead *lead = data;
-    lead->told = lead->body(lead->thread, lead->given);
+    lead.body(lead.thread, lead.given);
     settle();
     return side_constant(KIND_NIL);
 }
 
 static void
-lead_body(void *data)
+lead_body(word *error)
 {
-    struct lead *lead = data;
     struct frame frame;
+    int failed;
     word result;
+    VALUE held = rb_errinfo();
     frame_enter(&frame, NULL);
-    result = side_protect(lead_step, lead, &lead->failed);
+    result = side_protect(lead_step, NULL, &failed);
     frame_leave(&frame, result);
-    if (lead->failed) lead->error = result;
+    rb_set_errinfo(held);
+    if (failed) *error = result;
 }
 
 int
 root_lead(void *body, void *thread, int given, int *told)
 {
-    struct lead lead = {(int (*)(void *, int))body, thread, given};
-    VALUE held = rb_errinfo();
-    if (!side_lead(lead_body, &lead, &lead.error)) return 0;
-    rb_set_errinfo(held);
-    if (lead.failed) side_lead_raise(lead.error);
-    *told = lead.told;
+    word error = 0;
+    struct lead next = {(int (*)(void *, int))body, thread, given};
+    settle();
+    lead = next;
+    if (!side_lead(lead_body, &error)) return 0;
+    if (error) side_raise(error);
+    *told = 0;
     return 1;
 }
 
@@ -2733,6 +2735,17 @@ classes_set(int first)
 
 void root_native(const char *name, void *body, int argc) { side_native_add(name, body, argc); }
 VALUE root_local(int index) { return in(now->call->argv[index]); }
+
+static VALUE ended_step(VALUE error) { rb_exc_raise(error); }
+
+__attribute__((visibility("default"))) void
+root_ended(void)
+{
+    word error;
+    int state = 0;
+    if (side_ended(&error)) rb_protect(ended_step, in(error), &state);
+    ruby_stop(state);
+}
 
 static int final_status = -1;
 

@@ -688,6 +688,12 @@ class Core
     functions.reject { |function| first.include?(function.name) || known.include?(function.name) }.flat_map { |function| function.source.scan(/(?<=[;{}])\s*(\w+)\(\);/).flatten & known }.uniq
   end
 
+  def outermost(units)
+    texts = units.flat_map { |_, unit| unit.functions.map(&:text) }.uniq
+    held = texts.flat_map { |text| text.scan(/\b(rb_[a-z][A-Z]\w*)\s*=\s*\w+\s*\(([^";]*)"(\w+)"/) }
+    held.filter_map { |variable, before, name| [variable, name] if name.match?(/\A[A-Z]/) && (before.scan(/\brb_[a-z][A-Z]\w*/) - ["rb_cObject"]).empty? }.to_h
+  end
+
   def classes(units)
     units.flat_map { |_, unit| unit.pieces }.select { |piece| piece.kind == :variable && piece.origin.to_s.include?("/include/") }.filter_map { |piece| piece.text[/\bextern\b.*\bVALUE\s+(rb_[a-z]([A-Z]\w*))\s*;/, 1] }.uniq.sort
   end
@@ -704,7 +710,8 @@ class Core
     more = later(units, starts(units)) & symbols(units.map(&:first), "T")
     lacks, makes, turns, parts = [LACK, MAKE, TURN, PART].map { |mark| units.flat_map { |_, unit| unit.pieces.filter_map { |piece| piece.name if piece.kind == :variable && piece.name.to_s.start_with?(mark) } }.uniq.sort }
     ceded = Ceded.new(units.flat_map { |_, unit| unit.functions.filter_map(&:source) }, @picoruby.scripts)
-    kept = (classes(units) | @leans.map(&:last)) & symbols(units.map(&:first), "DBRC")
+    named = outermost(units)
+    kept = (classes(units) | @leans.map(&:last)) & symbols(units.map(&:first), "DBRC") & named.keys
     File.write("#{place("ends.o")}.c", <<~C)
       extern void absent(const char *) __attribute__((noreturn));
       extern const char *#{naming}(int);
@@ -736,7 +743,7 @@ class Core
       const char *const root_frames[] = { #{@picoruby.frames(File.join(FIXED, "seat.h")).flatten.map { |word| "#{word.dump}, " }.join}0 };
       const char *const root_titles[] = { #{@titles.map(&:dump).join(", ")} };
       const char *const root_yielded[] = { #{ceded.names.map { |name| "#{name.dump}, ".gsub("\\$", "$") }.join}0 };
-      const struct root_class { unsigned long *place; const char *name; } root_classes[] = { #{kept.map { |name| "{&#{name}, \"#{name.sub(/\Arb_[a-z]/, "")}\"}" }.join(", ")}, {0, 0} };
+      const struct root_class { unsigned long *place; const char *name; } root_classes[] = { #{kept.map { |name| "{&#{name}, #{named[name].dump}}" }.join(", ")}, {0, 0} };
     C
     system("gcc", "-w", "-fno-builtin", "-fPIC", "-c", "-o", place("ends.o"), "#{place("ends.o")}.c", exception: true)
   end

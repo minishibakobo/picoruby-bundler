@@ -791,6 +791,9 @@ unpass(mrb_callinfo *ci, int keyed)
     return 1;
 }
 
+static void choose(void);
+static void over(void);
+
 static void
 pass_step(mrb_state *state, const mrb_irep *irep, const mrb_code *pc, mrb_value *regs)
 {
@@ -804,6 +807,7 @@ pass_step(mrb_state *state, const mrb_irep *irep, const mrb_code *pc, mrb_value 
             MRB_CI_SET_GIVEN_CLASS(ci);
         }
     }
+    if (__builtin_expect(mrb->c->ci == mrb->c->cibase, 0) && (*pc == OP_STOP || *pc == OP_RETURN || *pc == OP_RETNIL || *pc == OP_RETSELF || *pc == OP_RETTRUE || *pc == OP_RETFALSE)) over();
     if (__builtin_expect(*pc != OP_ENTER, 1)) return;
     ci = mrb->c->ci;
     if (__builtin_expect(!ci->kw && ci->n != 15, 1)) return;
@@ -823,8 +827,6 @@ pass_step(mrb_state *state, const mrb_irep *irep, const mrb_code *pc, mrb_value 
 }
 
 void side_passes(void) { mrb->code_fetch_hook = pass_step; }
-
-static void choose(void);
 
 static mrb_value
 enter(struct call *call, mrb_value self)
