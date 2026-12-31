@@ -94,6 +94,10 @@ class Answer
     standings
     forwards
     reveals
+    agreed
+    asked_variables
+    shared
+    letters
     lifts
     entries
     asks
@@ -132,6 +136,15 @@ class Answer
 
   attr_reader :standers, :types, :hands, :twice
   attr_writer :homes
+
+  def inner
+    makers = @facts.each_value.select { |fact| fact.text.start_with?("{ VALUE made = ") }.map(&:name)
+    hidden = @shapes.fetch("part_hidden").source.sub(/\(\?<kept>.*\\b\)/) { "PLACE" }
+    @functions.values.filter_map do |piece|
+      name = body(piece)[/(?<kept>\w+(?: (?:->|\.) \w+)*) = (?<name>#{makers.join("|")}) \( [^()]*\) ; #{hidden.sub("PLACE", "\\\\k<kept>")}/, :name] || body(piece)[/#{hidden.sub("PLACE", "(?<name>#{makers.join("|")}) \\( [^()]*\\)")}/, :name]
+      [piece.name, name] if name
+    end.to_h
+  end
 
   def standing?(piece) = @standing[[piece.origin.to_s, piece.name]]
 
@@ -493,6 +506,53 @@ class Answer
       next if @given[other.name] || result(other) != "void"
 
       @facts[other.name] ||= Fact.new(other.name, other.source, "#{result(piece)} #{piece.name}(#{Answer.parameters(piece.source).map(&:last).join(", ")}); #{piece.name}(#{names(other).join(", ")}); return;", [])
+    end
+  end
+
+  def agreed
+    @functions.keys.map(&:first).uniq.select { |path| path.match?(/\.[ch]\z/) && File.file?(path) }.sort.each do |path|
+      File.read(path, encoding: "UTF-8").scrub.scan(/\b[A-Z_]*ASSERT\((\w+)\((\w+)\) == (\w+)\(\2\)\);/) do |one, _, two|
+        [[one, two], [two, one]].each do |asks, tells|
+          @near.fetch(tells, []).each do |piece|
+            own = names(piece)
+            next unless own.size == 1 && @near.fetch(asks, []).any? { |other| !other.source.match?(/\A[^{]*\bstatic\b/) && result(other) == result(piece) } && calls(body(piece)).any? { |name, list| name == asks && list == own }
+
+            @facts[tells] ||= Fact.new(tells, piece.source, "return #{asks}(#{own.first});", [], true)
+          end
+        end
+      end
+    end
+  end
+
+  def asked_variables
+    @functions.values.each do |piece|
+      body(piece).to_enum(:scan, /\bif \( (?<has>\w+) \( (?<own>\w+) \) \) (?<block>\{(?:[^{}]|\g<block>)*\})/).map { $~ }.each do |found|
+        next unless seen("part_held", found[:block])&.[](:own) == found[:own] && (target = callee(piece, found[:has]))
+
+        @facts[target.name] ||= Fact.new(target.name, target.source, "return rb_ivar_count(#{names(target).first}) != 0;", [], true) if names(target).size == 1 && result(target) == "_Bool"
+      end
+    end
+  end
+
+  def shared
+    @functions.values.each do |piece|
+      found = seen("part_shared", body(piece)) or next
+      next unless names(piece) == [found[:own]] && result(piece) == "void"
+
+      @facts[piece.name] ||= Fact.new(piece.name, piece.source, "((struct RBasic *)root_view(#{found[:own]}, sizeof(struct RBasic)))->flags |= RUBY_FL_SHAREABLE; return;", [], true)
+    end
+  end
+
+  def letters
+    @functions.values.each do |piece|
+      next if piece.source.match?(/\A[^{]*\bstatic\b/)
+
+      found = body(piece).match(/\breturn \( \* (?<option>\w+) = (?<name>\w+) \( (?<letter>\w+) \) \) ;/) or next
+      target = callee(piece, found[:name])
+      next unless target && names(piece).size == 3 && names(piece).first(2) == [found[:letter], found[:option]] && names(target).size == 1
+
+      letter = names(target).first
+      @facts[target.name] ||= Fact.new(target.name, target.source, "static int asked; int option = 0, kind = 0; if (!asked) { asked = 1; #{piece.name}(#{letter}, &option, &kind); asked = 0; if (option && kind >= 0 && kind != rb_ascii8bit_encindex() && kind != rb_utf8_encindex()) rb_raise(rb_eNotImpError, \"option %c of a pattern is not on PicoRuby\", #{letter}); if (option) return option; }", [])
     end
   end
 

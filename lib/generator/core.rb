@@ -77,6 +77,7 @@ class Core
     @types = types(units, answer.types)
     @facts = answer.facts
     @allocating = answer.allocating
+    @inner = answer.inner
     answer.homes = @picoruby.maker.made.first.map { |name| name.delete_suffix("_class") }
     world.entry = Entry.new(units.map(&:last), world.told, given_names, world.tags, world.types) { |kind, text| answer.seen(kind, text) }.text
     world.context = @native.context
@@ -91,7 +92,8 @@ class Core
     keeps |= side.scan(/^VALUE (\w+)\(VALUE (\w+), ID (\w+)\) \{ return (\w+)\(\2, \3\);/).filter_map { |name, _, _, inner| name if keeps.include?(inner) }
     gone = units.flat_map { |object, unit| unit.functions.select { |piece| piece.source && blank?(piece) && !@facts[piece.name]&.whole }.flat_map { |piece| [[object, piece.name], (piece.name unless piece.source.match?(/\A[^{]*\bstatic\b/))].compact } }
     away = [*missing(lost - given - made), *gone, *instants(units), *barren(units, final)].to_h { |name| [name, true] }
-    reach = Reach.new(functions, final, owners, @tags - Core.opened - [base], asked, keeps, given_names, away, @facts.select { |_, fact| fact.whole || fact.methods.empty? })
+    wrapped = units.flat_map { |_, unit| unit.functions.filter_map { |piece| [piece.name, true] if piece.source && piece.text.include?("root_half_begin(") } }.to_h
+    reach = Reach.new(functions, final, owners, @tags - Core.opened - [base], asked, keeps, given_names.merge(wrapped), away, @facts.select { |_, fact| fact.whole || fact.methods.empty? })
     pieces = units.flat_map { |object, unit| unit.functions.select(&:source).map { |piece| [[object, piece.name], piece] } }.to_h
     reach.owned(@picoruby.maker.made.first.map { |name| name.delete_suffix("_class") }) { |key, place| pieces[key] && answer.unwraps?(pieces[key], place) }
     @native.shut = @native.methods.flat_map(&:bodies).uniq.select { |name| pieces.keys.any? { |key| key.last == name && reach.never?(key) } }
@@ -252,6 +254,7 @@ class Core
     unit.pieces.each { |piece| extern(piece) if %i[function prototype].include?(piece.kind) && given[piece.name] && piece.origin != PRELUDE }
     lend(unit, owners)
     answer(unit)
+    inside(unit)
     ruled = unit.functions.select { |piece| (fact = @facts[piece.name]) && piece.text.include?(fact.text) }.to_h { |piece| [piece.name, true] }
     literal(unit, given)
     own(unit, owners)
@@ -397,11 +400,12 @@ class Core
 
   def barren(units, final)
     pieces = units.flat_map { |object, unit| unit.functions.select(&:source).map { |piece| [object, piece] } }
-    never = pieces.select { |_, piece| piece.source.sub(/\A[^{]*/, "").match?(/\A\{\s*(?:#{final.join("|")})\s*\(/) }.map { |_, piece| piece.name }
-    homes = pieces.flat_map { |_, piece| piece.source.scan(/\brb_define_alloc_func\s*\(\s*(\w+)\s*,\s*(\w+)\s*\)/) }.select { |_, name| never.include?(name) }.map(&:first).uniq
-    return [] if homes.empty?
-
-    pieces.select { |_, piece| piece.source.match?(/\brb_data_typed_object_\w+\s*\(\s*\(*(?:#{homes.join("|")})\b/) }.map { |object, piece| [object, piece.name] }
+    stops = final.to_h { |name| [name, true] }
+    never = pieces.filter_map { |_, piece| [piece.name, true] if stops[piece.source[/\A[^{]*\{\s*(\w+)\s*\(/, 1]] }.to_h
+    homes = pieces.flat_map { |_, piece| piece.source.scan(/\brb_define_alloc_func\s*\(\s*(\w+)\s*,\s*(\w+)\s*\)/) }.select { |_, name| never[name] }.map(&:first).uniq
+    makes = /\brb_data_typed_object_\w+\s*\(\s*\(*(?:#{homes.join("|")})\b/ if homes.any?
+    halved = units.flat_map { |_, unit| unit.functions.filter_map { |piece| [piece.name.delete_suffix(Half::SUFFIX), true] if piece.name.end_with?(Half::SUFFIX) } }.to_h
+    pieces.select { |_, piece| (makes && piece.source.match?(makes)) || (halved[piece.name] && piece.source.gsub(/\s+/, " ").match?(Reach::NEW)) }.map { |object, piece| [object, piece.name] }
   end
 
   def instants(units)
@@ -453,6 +457,18 @@ class Core
       called[method.home].each { |home| works[home] << list.all? { |key| reach.works?(key) && !(tag && reach.runs?(key, tag, members)) } }
     end
     makes.select { |name, homes| places[name] && homes.all? { |home| works[home].any? && works[home].all? } }.keys.sort
+  end
+
+  def inside(unit)
+    unit.functions.each do |piece|
+      name = @inner[piece.name] or next
+      next unless piece.state.is_a?(Array) && piece.source && piece.state[1].text.strip == "{"
+
+      part = piece.state.drop(2).find { |item| item.text.match?(/\b#{name}\s*\(/) } or next
+      part.text = part.text.sub(/\b#{name}\s*(?<round>\((?:[^()]|\g<round>)*\))/) { "(root_inner(), root_inner_end(#{$&}))" }
+      piece.state[1].text = "{ extern void root_inner(void); extern unsigned long root_inner_end(unsigned long);"
+      unit.assemble(piece)
+    end
   end
 
   def answer(unit)

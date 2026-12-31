@@ -25,6 +25,7 @@ struct view {
     struct view *line;
     struct frame *holder;
     struct bytes seen;
+    int freed;
     word *copy;
     long count;
     size_t size;
@@ -72,7 +73,7 @@ static struct view *table[1 << 14];
 static struct view *spare[1025];
 static char *edge;
 static unsigned long epoch = 1;
-static int bare;
+static int bare, inner;
 static int starting, ready;
 static int grown;
 static word adopting;
@@ -398,6 +399,7 @@ text_open(struct view *view)
     }
     RB_ENCODING_SET_INLINED(raw, now_held.reading == READING_TEXT ? rb_utf8_encindex() : now_held.reading);
     view->seen = now_held;
+    view->freed = 0;
     if (!view->copy) view->copy = malloc(64);
     if (now_held.inside) memcpy(view->copy, now_held.place, now_held.length + 1);
 }
@@ -438,8 +440,8 @@ text_close(struct view *view)
         bytes.room = str->as.heap.aux.capa;
         side_text_adopt(view->object, &bytes);
     }
-    else if (given || view->born || held.reading != bytes.reading || held.length != bytes.length || (bytes.length && memcmp(held.place, bytes.place, bytes.length))) {
-        if (!heap && !held.inside && held.place) side_release(held.place);
+    else if (given || view->born || (!heap && view->freed) || held.reading != bytes.reading || held.length != bytes.length || (bytes.length && memcmp(held.place, bytes.place, bytes.length))) {
+        if (!heap && !held.inside && held.place && !view->freed) side_release(held.place);
         side_text_copy(view->object, &bytes);
     }
     marks_close(view);
@@ -452,6 +454,7 @@ text_close(struct view *view)
     }
     else {
         side_text(view->object, &view->seen);
+        view->freed = 0;
         if (!view->copy) view->copy = malloc(64);
         if (view->seen.inside) memcpy(view->copy, view->seen.place, view->seen.length + 1);
     }
@@ -765,6 +768,7 @@ root_view(VALUE v, size_t size)
         touch(view);
         return (void *)BODY(view);
     }
+    if ((view ? size > view->size : size > sizeof(struct RBasic)) && side_heir_p(v)) return root_note(v, size);
     if (!view && (size > sizeof(struct RBasic) || side_kind(v) == KIND_OTHER) && (view = half_find(v))) {
         half_stamp(view);
         touch(view);
@@ -876,6 +880,7 @@ static void
 frame_enter(struct frame *frame, struct call *call)
 {
     memset(frame, 0, sizeof(struct frame));
+    inner = 0;
     frame->below = now;
     frame->call = call;
     frame->arena = side_arena();
@@ -988,7 +993,7 @@ int
 root_owned(void *body, VALUE self)
 {
     struct own *entry;
-    if (bare || loose(self) || !*own_place(body) || side_kind(outward(self)) == KIND_FOREIGN) return 0;
+    if (bare || inner || loose(self) || !*own_place(body) || side_kind(outward(self)) == KIND_FOREIGN) return 0;
     entry = owner(body, outward(self));
     return entry && (!shown(outward(self)) || (entry->parted && !SPECIAL_CONST_P(self)));
 }
@@ -1347,7 +1352,7 @@ class_at(VALUE outer, ID id, VALUE super, int module)
     int held = side_constant_p(space, name, 1);
     made = BACK(AWAY(side_class_at(space, name, super ? outward(super) : nil, module)));
     if (!held) far_made(made);
-    else if (starting && !taken(made) && taken(side_up(made))) take(made);
+    else if (starting && !side_variable_p(made, taken_mark()) && taken(made)) take(made);
     else if (starting && !taken(made)) side_variable_set(made, side_intern("__own__", 7), side_constant(KIND_TRUE));
     return in(made);
 }
@@ -1708,19 +1713,33 @@ VALUE rb_exc_new_str(VALUE klass, VALUE text) { return rb_class_new_instance(1, 
 void *rb_nogvl(void *(*body)(void *), void *data, rb_unblock_function_t *wake, void *wake_data, int flags) { return body(data); }
 void *rb_thread_call_with_gvl(void *(*body)(void *), void *data) { return body(data); }
 
+static VALUE passing;
+static int passing_known;
+
 VALUE
 rb_protect(VALUE (*body)(VALUE), VALUE data, int *state)
 {
     int error;
     VALUE result = attempt(body, data, &error);
     if (state) *state = error ? RAISED : 0;
-    if (error) rb_set_errinfo(result);
+    if (error) {
+        if (!passing_known) rb_gc_register_address(&passing), passing_known = 1;
+        passing = rb_obj_is_kind_of(result, rb_eException) ? 0 : result;
+        if (!passing) rb_set_errinfo(result);
+    }
     return error ? Qnil : result;
 }
 
 const VALUE root_none = Qundef;
 
-void rb_jump_tag(int state) { rb_exc_raise(rb_errinfo()); }
+void
+rb_jump_tag(int state)
+{
+    VALUE held = passing;
+    passing = 0;
+    if (held) rb_exc_raise(held);
+    rb_exc_raise(rb_errinfo());
+}
 
 struct telling {
     void *body;
@@ -1787,6 +1806,12 @@ VALUE rb_f_notimplement(int argc, const VALUE *argv, VALUE obj, VALUE marker) { 
 
 VALUE rb_attr_get(VALUE obj, ID name) { return in(side_variable(outward(obj), far_name(name))); }
 VALUE rb_ivar_get(VALUE obj, ID name) { return rb_attr_get(obj, name); }
+void
+rb_freeze_singleton_class(VALUE obj)
+{
+    if (!SPECIAL_CONST_P(obj) && side_frozen(outward(obj))) side_freeze(outward(obj));
+}
+
 VALUE rb_ivar_defined(VALUE obj, ID name) { return TRUTH(side_variable_p(outward(obj), far_name(name))); }
 VALUE rb_ivar_set(VALUE obj, ID name, VALUE val) { word v = outward(obj), held = outward(val); uint32_t far = far_name(name); settle(); side_variable_set(v, far, held); return val; }
 void rb_copy_generic_ivar(VALUE clone, VALUE obj) { side_variable_copy(outward(clone), outward(obj)); }
@@ -1885,9 +1910,11 @@ kind_for(VALUE type)
 }
 
 
-int root_makes(VALUE klass) { return !bare && !SPECIAL_CONST_P(klass) && (!side_class_filled(outward(klass)) || told(outward(klass))); }
+void root_inner(void) { inner = 1; }
+VALUE root_inner_end(VALUE made) { inner = 0; return made; }
+int root_makes(VALUE klass) { return !bare && !inner && !SPECIAL_CONST_P(klass) && (!side_class_filled(outward(klass)) || told(outward(klass))); }
 VALUE root_new(VALUE klass) { return rb_class_new_instance(0, NULL, klass); }
-static int asked_near(VALUE self) { return !bare && !(now->call && now->call->native && now->call->self == outward(self)) && !loose(self) && (SPECIAL_CONST_P(self) || !side_foreign_p(outward(self))); }
+static int asked_near(VALUE self) { return !bare && !inner && !(now->call && now->call->native && now->call->self == outward(self)) && !loose(self) && (SPECIAL_CONST_P(self) || !side_foreign_p(outward(self))); }
 int root_asks(VALUE self) { return asked_near(self) && told(side_real_class(side_class_of(outward(self)))); }
 int root_beside(VALUE self) { return asked_near(self) && !taken(side_real_class(side_class_of(outward(self)))); }
 VALUE
@@ -1964,6 +1991,7 @@ rb_gc_impl_new_obj(void *space, void *cache, VALUE klass, VALUE flags, bool barr
         return BODY(view);
     }
     probed = kind;
+    if (inner && kind == KIND_FOREIGN) klass = 0, home = side_constant(KIND_NIL);
     if (kind == KIND_FOREIGN && !adopting && klass && told(home) && (object = stander(home)) && !half_find(object)) {
         half_bind(view, object);
         side_keep(object);
@@ -2011,17 +2039,43 @@ allocated(void *place)
 void *rb_gc_impl_malloc(void *space, size_t size, bool allowed) { return allocated(side_allocate(size ? size : 1)); }
 void *rb_gc_impl_calloc(void *space, size_t size, bool allowed) { return memset(allocated(side_allocate(size ? size : 1)), 0, size); }
 void *rb_gc_impl_realloc(void *space, void *place, size_t size, size_t held, bool allowed) { return allocated(side_reallocate(place, size ? size : 1)); }
-void rb_gc_impl_free(void *space, void *place, size_t size) { side_release(place); }
+
+static void
+freed_look(void *place)
+{
+    struct frame *frame;
+    struct view *view;
+    for (frame = now; frame; frame = frame->below)
+        for (view = frame->views; view; view = view->line)
+            if (view->kind == KIND_TEXT && !view->seen.inside && view->seen.place == place) view->freed = 1;
+}
+
+void
+rb_gc_impl_free(void *space, void *place, size_t size)
+{
+    if (place) freed_look(place);
+    side_release(place);
+}
+
 void rb_gc_impl_adjust_memory_usage(void *space, ssize_t change) { side_weight(change); }
 void rb_gc_impl_mark(void *space, VALUE obj) { if (gathering) gather_push(obj); }
 void rb_gc_impl_mark_and_pin(void *space, VALUE obj) { if (gathering) gather_push(obj); }
 void rb_gc_impl_mark_and_move(void *space, VALUE *place) { if (gathering) gather_push(*place); }
-void rb_gc_impl_mark_maybe(void *space, VALUE obj) { if (gathering && (inside(obj) || find(obj))) gather_push(obj); }
+void rb_gc_impl_mark_maybe(void *space, VALUE obj) { if (gathering && (inside(obj) || find(obj) || (!(obj % sizeof(VALUE)) && !loose(obj) && !side_dead(obj)))) gather_push(obj); }
 VALUE rb_gc_impl_location(void *space, VALUE obj) { return obj; }
 bool rb_gc_impl_object_moved_p(void *space, VALUE obj) { return false; }
 void rb_gc_impl_writebarrier(void *space, VALUE a, VALUE b) { if (!loose(a)) side_barrier(a); }
 void rb_gc_impl_writebarrier_unprotect(void *space, VALUE obj) { if (!loose(obj)) side_barrier(obj); }
 void rb_gc_impl_writebarrier_remember(void *space, VALUE obj) { if (!loose(obj)) side_barrier(obj); }
+
+struct rb_gc_vm_context *
+rb_gc_impl_get_vm_context(void *space)
+{
+    static struct rb_gc_vm_context context;
+    rb_gc_initialize_vm_context(&context);
+    return &context;
+}
+
 bool rb_gc_impl_during_gc_p(void *space) { return side_collecting(); }
 void rb_gc_impl_start(void *space, bool full, bool now_mark, bool now_sweep, bool compact, bool global) { AWAY(side_collect()); epoch++; }
 void rb_gc_impl_gc_enable(void *space) { side_collect_stop(0); }
@@ -2031,6 +2085,8 @@ bool rb_gc_impl_garbage_object_p(void *space, VALUE obj) { return !loose(obj) &&
 bool rb_gc_impl_multi_objspace_p(void) { return false; }
 bool rb_gc_impl_during_global_gc_p(void *space) { return side_collecting(); }
 void rb_gc_impl_make_zombie(void *space, VALUE obj, void (*release)(void *), void *data) { if (release) release(data); }
+
+void *root_context(void);
 
 static word
 call_body(void *data)

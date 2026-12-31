@@ -151,6 +151,21 @@ VALUE whole_parted(void)
     return Qnil;
 }
 
+void part_held(void)
+{
+    rb_ivar_foreach(any_own, list_given);
+}
+
+void part_shared(void)
+{
+    any_store(&RBASIC(any_own)->flags, RBASIC(any_own)->flags | FL_SHAREABLE, list_way);
+}
+
+void part_hidden(void)
+{
+    rb_obj_hide(any_kept);
+}
+
 void part_put(void)
 {
     FL_SET_RAW(any_self, rest_flag);

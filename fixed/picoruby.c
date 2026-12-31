@@ -296,7 +296,14 @@ side_arena_back(int arena, word v)
 }
 
 int side_frozen(word v) { return mrb_basic_ptr(value(v))->frozen; }
-void side_freeze(word v) { mrb_basic_ptr(value(v))->frozen = 1; }
+void
+side_freeze(word v)
+{
+    struct RBasic *basic = mrb_basic_ptr(value(v));
+    basic->frozen = 1;
+    if (basic->c && basic->c->tt == MRB_TT_SCLASS) basic->c->frozen = 1;
+}
+
 word side_class_of(word v) { return klass_word(mrb_class(mrb, value(v))); }
 void side_class_set(word v, word klass) { mrb_basic_ptr(value(v))->c = KLASS(klass); }
 
