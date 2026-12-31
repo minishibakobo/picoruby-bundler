@@ -1,0 +1,1665 @@
+#include "window.h"
+#include "ruby/ruby.h"
+#include "ruby/encoding.h"
+#include "ruby/st.h"
+#include "ruby/thread.h"
+#include "gc/gc.h"
+#include "gc/gc_impl.h"
+#include <dlfcn.h>
+#include <stdio.h>
+#include <sys/mman.h>
+#include "seam.h"
+
+#define REGION 0x200000000000UL
+#define SPAN 0x1000000000UL
+#define UNIT 64
+#define BODY(view) ((VALUE)((view) + 1))
+#define VIEW(body) ((struct view *)(body) - 1)
+#define COUNT(list) (sizeof(list) / sizeof(*(list)))
+#define TRUTH(v) ((v) ? Qtrue : Qfalse)
+
+struct view {
+    struct view *next;
+    struct view *line;
+    struct frame *holder;
+    struct bytes seen;
+    word *copy;
+    long count;
+    size_t size;
+    unsigned long epoch;
+    enum kind kind;
+    int fresh;
+    int born;
+    int busy;
+    word object;
+} __attribute__((aligned(UNIT)));
+
+struct frame {
+    struct frame *below;
+    struct call *call;
+    struct view *views;
+    struct scrap *scraps;
+    word *touched;
+    long touched_count, touched_room;
+    int arena;
+};
+
+struct scrap {
+    struct scrap *next;
+    void *place;
+};
+
+struct leap {
+    struct leap *outer;
+    struct frame *frame;
+    word token;
+    VALUE value;
+    VALUE tag;
+};
+
+
+static struct frame ground;
+static struct frame *now = &ground;
+static struct leap *leaps;
+static struct view *table[1 << 14];
+static struct view *spare[1025];
+static char *edge;
+static unsigned long epoch = 1;
+static int bare;
+static int starting;
+static int grown;
+static word adopting;
+static int gathering;
+static word *gathered;
+static long gathered_count, gathered_room;
+static VALUE **addresses;
+static long address_count, address_room;
+static word *address_seen;
+static VALUE pending = Qnil;
+static ID *near_names;
+static size_t near_room;
+static struct { ID id; uint32_t name; } *far_names;
+static size_t far_count, far_room;
+
+static word stack_end;
+
+static int inside(word v) { return v - REGION < SPAN; }
+static int loose(word v) { return inside(v) || v - (word)__builtin_frame_address(0) < stack_end - (word)__builtin_frame_address(0); }
+
+void
+absent(const char *name)
+{
+    char text[256];
+    snprintf(text, sizeof(text), "%s is not on PicoRuby", name);
+    side_raise_named("NotImplementedError", text);
+}
+
+static uint32_t
+far_name(ID id)
+{
+    size_t at;
+    const char *text;
+    if (far_count * 2 >= far_room) {
+        size_t held = far_room, i;
+        __typeof__(far_names) old = far_names;
+        far_room = held ? held * 2 : 1 << 14;
+        far_names = calloc(far_room, sizeof(*far_names));
+        for (i = 0; i < held; i++) {
+            if (!old[i].id) continue;
+            for (at = (old[i].id * 11400714819323198485UL >> 20) % far_room; far_names[at].id; at = (at + 1) % far_room) ;
+            far_names[at] = old[i];
+        }
+        free(old);
+    }
+    for (at = (id * 11400714819323198485UL >> 20) % far_room; far_names[at].id; at = (at + 1) % far_room) if (far_names[at].id == id) return far_names[at].name;
+    text = rb_id2name(id);
+    if (!text) absent("name");
+    far_names[at].name = side_intern(text, (long)strlen(text));
+    far_names[at].id = id;
+    far_count++;
+    return far_names[at].name;
+}
+
+static ID
+near_name(uint32_t name)
+{
+    long length;
+    const char *text;
+    if (name >= near_room) {
+        size_t room = (size_t)name * 2 + 4096;
+        near_names = realloc(near_names, room * sizeof(ID));
+        memset(near_names + near_room, 0, (room - near_room) * sizeof(ID));
+        near_room = room;
+    }
+    if (near_names[name]) return near_names[name];
+    text = side_spelling(name, &length);
+    return near_names[name] = rb_intern3(text, length, rb_utf8_encoding());
+}
+
+static word
+loose_out(VALUE raw)
+{
+    struct RString *str = (struct RString *)raw;
+    struct bytes bytes = {0};
+    word made;
+    if (RB_BUILTIN_TYPE(raw) != T_STRING) absent("object on the stack");
+    bytes.place = str->basic.flags & RSTRING_NOEMBED ? str->as.heap.ptr : str->as.embed.ary;
+    bytes.length = str->len;
+    bytes.binary = RB_ENCODING_GET_INLINED(raw) == rb_ascii8bit_encindex();
+    made = side_make(KIND_TEXT, side_constant(KIND_NIL));
+    side_text_copy(made, &bytes);
+    return made;
+}
+
+static word
+out(VALUE v)
+{
+    if (inside(v)) return VIEW(v)->object;
+    if (!SPECIAL_CONST_P(v) && loose(v)) return loose_out(v);
+    if (!SPECIAL_CONST_P(v)) return v;
+    if (FIXNUM_P(v)) return v;
+    if (v == Qnil) return side_constant(KIND_NIL);
+    if (v == Qfalse) return side_constant(KIND_FALSE);
+    if (v == Qtrue) return side_constant(KIND_TRUE);
+    if (v == Qundef) return side_constant(KIND_UNDEF);
+    if (FLONUM_P(v)) return side_real_new(rb_float_value(v));
+    if (STATIC_SYM_P(v)) return side_name(far_name(RB_SYM2ID(v)));
+    absent("value");
+}
+
+static VALUE
+in(word v)
+{
+    VALUE made;
+    switch (side_kind(v)) {
+      case KIND_NIL: return Qnil;
+      case KIND_FALSE: return Qfalse;
+      case KIND_TRUE: return Qtrue;
+      case KIND_UNDEF: return Qundef;
+      case KIND_NAME: return RB_ID2SYM(near_name(side_name_of(v)));
+      case KIND_REAL: return rb_float_new(side_real(v));
+      case KIND_FLOAT:
+        bare = 1;
+        made = rb_float_new(side_real(v));
+        bare = 0;
+        return FLONUM_P(made) ? made : v;
+      default: return v;
+    }
+}
+
+static struct view *adopt(word v);
+static struct view *foreign(word v) { return side_foreign(v) ? side_foreign(v) : adopt(v); }
+
+static word
+outward(VALUE v)
+{
+    if (!SPECIAL_CONST_P(v) && !loose(v) && side_kind(v) == KIND_FOREIGN) {
+        VALUE body = BODY(foreign(v));
+        if (RB_BUILTIN_TYPE(body) == T_SYMBOL) return side_name(far_name(rb_sym2id(v)));
+    }
+    return out(v);
+}
+
+static struct view *
+view_new(size_t size)
+{
+    size_t room = ((size + sizeof(struct view) + UNIT - 1) / UNIT);
+    struct view *view;
+    if (!edge) {
+        edge = mmap((void *)REGION, SPAN, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
+        if (edge != (char *)REGION) rb_bug("no region");
+    }
+    if (room < COUNT(spare) && spare[room]) {
+        view = spare[room];
+        spare[room] = view->next;
+        memset(view, 0, room * UNIT);
+    }
+    else {
+        view = (struct view *)edge;
+        edge += room * UNIT;
+        if ((word)edge >= REGION + SPAN) side_no_memory();
+    }
+    view->size = room * UNIT - sizeof(struct view);
+    return view;
+}
+
+static void
+view_free(struct view *view)
+{
+    size_t room = ((view->size + sizeof(struct view) + UNIT - 1) / UNIT);
+    free(view->copy);
+    if (room >= COUNT(spare)) {
+        madvise(view, room * UNIT, MADV_DONTNEED);
+        return;
+    }
+    memset(view, 0, sizeof(struct view));
+    view->next = spare[room];
+    spare[room] = view;
+}
+
+static struct view **
+slot(word object)
+{
+    return &table[(object >> 4) * 2654435761UL % COUNT(table)];
+}
+
+static struct view *
+find(word object)
+{
+    struct view *view;
+    for (view = *slot(object); view; view = view->next) if (view->object == object) return view;
+    return NULL;
+}
+
+static void
+bind(struct view *view, word object, enum kind kind)
+{
+    view->object = object;
+    view->kind = kind;
+    view->epoch = epoch;
+    if (kind == KIND_FOREIGN) return;
+    view->next = *slot(object);
+    *slot(object) = view;
+    view->holder = now;
+    view->line = now->views;
+    now->views = view;
+}
+
+static struct view **waiting;
+static long waiting_count, waiting_room;
+
+static void
+await(struct view *view)
+{
+    if (view->fresh) return;
+    view->fresh = 1;
+    if (waiting_count == waiting_room) {
+        waiting_room = waiting_room * 2 + 256;
+        waiting = realloc(waiting, waiting_room * sizeof(struct view *));
+    }
+    waiting[waiting_count++] = view;
+}
+
+static void
+discard(void *place)
+{
+    struct scrap *scrap = malloc(sizeof(struct scrap));
+    scrap->next = now->scraps;
+    scrap->place = place;
+    now->scraps = scrap;
+}
+
+static void
+touch(struct view *view)
+{
+    long i;
+    for (i = now->touched_count; i > 0 && i > now->touched_count - 8; i--) if (now->touched[i - 1] == view->object) return;
+    if (view->holder == now) return;
+    view->holder = now;
+    if (now->touched_count == now->touched_room) {
+        now->touched_room = now->touched_room * 2 + 16;
+        now->touched = realloc(now->touched, now->touched_room * sizeof(word));
+    }
+    now->touched[now->touched_count++] = view->object;
+}
+
+static VALUE
+klass_of(word object)
+{
+    return side_class_of(object);
+}
+
+static void
+stamp(struct view *view, VALUE flags)
+{
+    struct RBasic *basic = (struct RBasic *)BODY(view);
+    basic->flags = flags | (side_frozen(view->object) ? RUBY_FL_FREEZE : 0);
+    *(VALUE *)&basic->klass = klass_of(view->object);
+}
+
+static int
+text_index(VALUE raw)
+{
+    int index = RB_ENCODING_GET_INLINED(raw);
+    if (index == rb_ascii8bit_encindex()) return 1;
+    if (index == rb_utf8_encindex() || index == rb_usascii_encindex()) return 0;
+    absent(rb_enc_name(rb_enc_from_index(index)));
+}
+
+static void
+text_open(struct view *view)
+{
+    VALUE raw = BODY(view);
+    struct RString *str = (struct RString *)raw;
+    struct bytes now_held;
+    side_text(view->object, &now_held);
+    if (view->copy && !memcmp(&now_held, &view->seen, sizeof(now_held)) && (!now_held.inside || !memcmp(view->copy, now_held.place, now_held.length + 1))) {
+        if (side_frozen(view->object)) str->basic.flags |= RUBY_FL_FREEZE;
+        return;
+    }
+    stamp(view, T_STRING | (now_held.inside ? 0 : RSTRING_NOEMBED));
+    str->len = now_held.length;
+    if (now_held.inside) {
+        memcpy(str->as.embed.ary, now_held.place, now_held.length);
+        str->as.embed.ary[now_held.length] = 0;
+    }
+    else {
+        str->as.heap.ptr = now_held.place;
+        str->as.heap.aux.capa = now_held.room;
+    }
+    RB_ENCODING_SET_INLINED(raw, now_held.binary ? rb_ascii8bit_encindex() : rb_utf8_encindex());
+    view->seen = now_held;
+    if (!view->copy) view->copy = malloc(64);
+    if (now_held.inside) memcpy(view->copy, now_held.place, now_held.length + 1);
+}
+
+static void
+marks_close(struct view *view)
+{
+    struct RBasic *basic = (struct RBasic *)BODY(view);
+    if ((basic->flags & RUBY_FL_FREEZE) && !side_frozen(view->object)) side_freeze(view->object);
+    if (basic->klass && basic->klass != klass_of(view->object)) side_class_set(view->object, basic->klass);
+}
+
+static int
+borrowed(const void *place)
+{
+    Dl_info info;
+    return dladdr(place, &info) != 0;
+}
+
+static void
+text_close(struct view *view)
+{
+    VALUE raw = BODY(view);
+    struct RString *str = (struct RString *)raw;
+    struct bytes held, bytes;
+    int heap = !!(str->basic.flags & RSTRING_NOEMBED), shared = !!(str->basic.flags & RUBY_ELTS_SHARED);
+    memset(&bytes, 0, sizeof(bytes));
+    bytes.place = heap ? str->as.heap.ptr : str->as.embed.ary;
+    bytes.length = str->len;
+    bytes.binary = text_index(raw);
+    side_text(view->object, &held);
+    if (heap && !shared && bytes.place && bytes.place == held.place) {
+        bytes.room = str->as.heap.aux.capa;
+        side_text_adopt(view->object, &bytes);
+    }
+    else if (heap && !shared && bytes.place && !borrowed(bytes.place)) {
+        bytes.room = str->as.heap.aux.capa;
+        side_text_adopt(view->object, &bytes);
+    }
+    else if (view->born || held.binary != bytes.binary || held.length != bytes.length || (bytes.length && memcmp(held.place, bytes.place, bytes.length))) {
+        if (!heap && !held.inside && held.place) side_release(held.place);
+        side_text_copy(view->object, &bytes);
+    }
+    marks_close(view);
+    if (heap || side_frozen(view->object)) {
+        VALUE flags = str->basic.flags & (RUBY_ENC_CODERANGE_MASK | RSTRING_FSTR);
+        free(view->copy);
+        view->copy = NULL;
+        text_open(view);
+        str->basic.flags |= flags;
+    }
+    else {
+        side_text(view->object, &view->seen);
+        if (!view->copy) view->copy = malloc(64);
+        if (view->seen.inside) memcpy(view->copy, view->seen.place, view->seen.length + 1);
+    }
+    if (view->born && (str->basic.flags & RSTRING_FSTR)) side_keep(view->object);
+}
+
+static void
+list_seen(struct view *view)
+{
+    const word *words;
+    long count;
+    side_list(view->object, &words, &count);
+    view->copy = realloc(view->copy, (count + 1) * sizeof(word));
+    memcpy(view->copy, words, count * sizeof(word));
+    view->count = count;
+}
+
+static void
+list_open(struct view *view)
+{
+    struct RArray *ary = (struct RArray *)BODY(view);
+    const word *words;
+    VALUE *place;
+    long count, i;
+    side_list(view->object, &words, &count);
+    if (view->copy && view->count == count && !memcmp(view->copy, words, count * sizeof(word))) {
+        if (side_frozen(view->object)) ary->basic.flags |= RUBY_FL_FREEZE;
+        return;
+    }
+    list_seen(view);
+    if (ary->basic.flags && !(ary->basic.flags & (RARRAY_EMBED_FLAG | RUBY_ELTS_SHARED)) && ary->as.heap.aux.capa >= count) {
+        place = (VALUE *)ary->as.heap.ptr;
+    }
+    else {
+        if (ary->basic.flags && !(ary->basic.flags & (RARRAY_EMBED_FLAG | RUBY_ELTS_SHARED)) && ary->as.heap.ptr) discard((void *)ary->as.heap.ptr);
+        place = side_allocate((count + 1) * sizeof(VALUE));
+        if (!place) side_no_memory();
+        ary->as.heap.aux.capa = count;
+    }
+    for (i = 0; i < count; i++) place[i] = in(view->copy[i]);
+    ary->as.heap.ptr = place;
+    ary->as.heap.len = count;
+    stamp(view, T_ARRAY);
+}
+
+static word *
+words_of(const VALUE *values, long count)
+{
+    word *words = malloc((count + 1) * sizeof(word));
+    long i;
+    for (i = 0; i < count; i++) words[i] = outward(values[i]);
+    return words;
+}
+
+static void
+list_close(struct view *view)
+{
+    VALUE raw = BODY(view);
+    struct RArray *ary = (struct RArray *)raw;
+    long count = RARRAY_LEN(raw);
+    const VALUE *values = rb_array_const_ptr(raw);
+    word *words = words_of(values, count);
+    if (view->born || count != view->count || memcmp(words, view->copy, count * sizeof(word))) side_list_set(view->object, words, count);
+    if (ary->basic.flags & RUBY_ELTS_SHARED) {
+        VALUE *place = side_allocate((count + 1) * sizeof(VALUE));
+        if (!place) side_no_memory();
+        memcpy(place, values, count * sizeof(VALUE));
+        ary->basic.flags &= ~RUBY_ELTS_SHARED;
+        ary->as.heap.ptr = place;
+        ary->as.heap.aux.capa = count;
+    }
+    free(words);
+    list_seen(view);
+    marks_close(view);
+}
+
+static VALUE
+made_bare(VALUE made)
+{
+    bare = 0;
+    if (!inside(made)) rb_bug("not a view");
+    return made;
+}
+
+static struct view *
+table_new(void)
+{
+    bare = 1;
+    return VIEW(made_bare(rb_hash_new()));
+}
+
+static void
+table_open(struct view *view)
+{
+    word pairs = side_table_pairs(view->object);
+    const word *words;
+    long count, i;
+    side_list(pairs, &words, &count);
+    if (view->copy && view->count == count && !memcmp(view->copy, words, count * sizeof(word))) return;
+    view->busy = 1;
+    if (view->copy) {
+        ((struct RBasic *)BODY(view))->flags &= ~(VALUE)RUBY_FL_FREEZE;
+        rb_hash_clear(BODY(view));
+    }
+    view->copy = realloc(view->copy, (count + 1) * sizeof(word));
+    memcpy(view->copy, words, count * sizeof(word));
+    view->count = count;
+    for (i = 0; i < count; i += 2) rb_hash_aset(BODY(view), in(view->copy[i]), in(view->copy[i + 1]));
+    if (side_frozen(view->object)) ((struct RBasic *)BODY(view))->flags |= RUBY_FL_FREEZE;
+    *(VALUE *)&((struct RBasic *)BODY(view))->klass = klass_of(view->object);
+    view->busy = 0;
+}
+
+struct pairs {
+    word *words;
+    long count, room;
+};
+
+static int
+pair_step(VALUE key, VALUE value, VALUE data)
+{
+    struct pairs *pairs = (struct pairs *)data;
+    if (pairs->count == pairs->room) {
+        pairs->room = pairs->room * 2 + 16;
+        pairs->words = realloc(pairs->words, pairs->room * sizeof(word));
+    }
+    pairs->words[pairs->count++] = outward(key);
+    pairs->words[pairs->count++] = outward(value);
+    return ST_CONTINUE;
+}
+
+static void
+table_close(struct view *view)
+{
+    struct pairs pairs = {NULL, 0, 0};
+    long i, same;
+    view->busy = 1;
+    rb_hash_foreach(BODY(view), pair_step, (VALUE)&pairs);
+    view->busy = 0;
+    if (view->born && !starting) {
+        VALUE plain = made_bare((bare = 1, rb_hash_new()));
+        if (rb_hash_size_num(BODY(view)) && RHASH_TBL(BODY(view))->type->compare != RHASH_TBL(plain)->type->compare) side_table_strictly(view->object);
+        rb_gc_obj_free(NULL, plain);
+        view_free(VIEW(plain));
+    }
+    same = view->copy ? view->count : 0;
+    if (pairs.count < same) same = 0;
+    for (i = 0; i < same; i += 2) if (pairs.words[i] != view->copy[i]) break;
+    if (i < same || (view->copy && pairs.count < view->count)) {
+        side_table_clear(view->object);
+        same = 0;
+    }
+    for (i = 0; i < pairs.count; i += 2) {
+        if (i < same && pairs.words[i + 1] == view->copy[i + 1]) continue;
+        side_table_set(view->object, pairs.words[i], pairs.words[i + 1]);
+    }
+    free(view->copy);
+    view->copy = pairs.words ? pairs.words : calloc(1, sizeof(word));
+    view->count = pairs.count;
+    marks_close(view);
+}
+
+static struct view *
+number_view(word object, enum kind kind)
+{
+    VALUE made;
+    if (kind == KIND_INTEGER) {
+        uint8_t small[64], *bytes = small;
+        int sign;
+        size_t length = side_integer_bytes(object, small, sizeof(small), &sign);
+        if (length > sizeof(small)) {
+            bytes = malloc(length);
+            side_integer_bytes(object, bytes, length, &sign);
+        }
+        bare = 1;
+        made = rb_integer_unpack(bytes, length, 1, 0, INTEGER_PACK_LITTLE_ENDIAN | INTEGER_PACK_FORCE_BIGNUM | (sign < 0 ? INTEGER_PACK_NEGATIVE : 0));
+        if (bytes != small) free(bytes);
+    }
+    else if (kind == KIND_FLOAT) {
+        bare = 1;
+        made = rb_float_new(side_real(object));
+    }
+    else {
+        VALUE first = in(side_pair_part(object, 0)), second = in(side_pair_part(object, 1));
+        bare = 1;
+        made = kind == KIND_RATIO ? rb_rational_raw(first, second) : rb_complex_raw(first, second);
+    }
+    return VIEW(made_bare(made));
+}
+
+static struct view *
+record_view(word object, enum kind kind)
+{
+    VALUE made;
+    if (kind == KIND_SPAN) {
+        word first, last;
+        int open;
+        VALUE near_first, near_last;
+        side_span(object, &first, &last, &open);
+        near_first = in(first);
+        near_last = in(last);
+        bare = 1;
+        made = made_bare(rb_range_new(near_first, near_last, open));
+    }
+    else {
+        const word *words;
+        long count, i;
+        bare = 1;
+        made = made_bare(rb_struct_alloc_noinit(klass_of(object)));
+        side_list(object, &words, &count);
+        for (i = 0; i < count; i++) {
+            side_list(object, &words, &count);
+            rb_struct_aset(made, LONG2FIX(i), in(words[i]));
+        }
+    }
+    return VIEW(made);
+}
+
+static void
+record_close(struct view *view)
+{
+    VALUE raw = BODY(view);
+    if (view->kind == KIND_SPAN) {
+        VALUE first, last;
+        int open;
+        if (view->born && rb_range_values(raw, &first, &last, &open)) side_span_set(view->object, outward(first), outward(last), open);
+    }
+    else {
+        long count = RSTRUCT_LEN(raw), i;
+        word *words = malloc((count + 1) * sizeof(word));
+        for (i = 0; i < count; i++) words[i] = outward(RSTRUCT_GET(raw, i));
+        side_list_set(view->object, words, count);
+        free(words);
+    }
+    marks_close(view);
+}
+
+static void
+number_close(struct view *view)
+{
+    VALUE raw = BODY(view);
+    word made;
+    if (!view->born) return;
+    if (view->kind == KIND_INTEGER) {
+        size_t length = rb_absint_size(raw, NULL);
+        uint8_t *bytes = malloc(length + 1);
+        int sign = rb_integer_pack(raw, bytes, length, 1, 0, INTEGER_PACK_LITTLE_ENDIAN);
+        made = side_integer_new(bytes, length, sign < 0 ? -1 : 1);
+        free(bytes);
+    }
+    else if (view->kind == KIND_FLOAT) made = side_real_new(RFLOAT_VALUE(raw));
+    else if (view->kind == KIND_RATIO) made = side_pair_new(KIND_RATIO, outward(rb_rational_num(raw)), outward(rb_rational_den(raw)));
+    else made = side_pair_new(KIND_PLANE, outward(rb_complex_real(raw)), outward(rb_complex_imag(raw)));
+    if (side_kind(made) == view->kind) side_become(view->object, made);
+}
+
+static struct view *
+view_open(word object)
+{
+    enum kind kind = side_kind(object);
+    struct view *view;
+    switch (kind) {
+      case KIND_TEXT:
+        bind(view = view_new(sizeof(struct RString) + 64), object, kind);
+        text_open(view);
+        break;
+      case KIND_LIST:
+        bind(view = view_new(sizeof(struct RArray)), object, kind);
+        list_open(view);
+        break;
+      case KIND_TABLE:
+        bind(view = table_new(), object, kind);
+        table_open(view);
+        break;
+      case KIND_FLOAT: case KIND_INTEGER: case KIND_RATIO: case KIND_PLANE:
+        bind(view = number_view(object, kind), object, kind);
+        break;
+      case KIND_SPAN: case KIND_RECORD:
+        bind(view = record_view(object, kind), object, kind);
+        break;
+      default:
+        view = view_new(sizeof(struct RBasic));
+        view->size = sizeof(struct RBasic);
+        bind(view, object, kind);
+        stamp(view, kind == KIND_CLASS ? T_CLASS : kind == KIND_SINGLE ? T_CLASS | RUBY_FL_SINGLETON : kind == KIND_MODULE ? T_MODULE : kind == KIND_INCLUDED ? T_ICLASS : kind == KIND_PLAIN ? T_OBJECT : T_DATA);
+        break;
+    }
+    return view;
+}
+
+static void
+view_renew(struct view *view)
+{
+    if (view->busy) return;
+    view->epoch = epoch;
+    switch (view->kind) {
+      case KIND_TEXT: text_open(view); break;
+      case KIND_LIST: list_open(view); break;
+      case KIND_TABLE: table_open(view); break;
+      case KIND_RECORD: {
+        const word *words;
+        long count, i;
+        side_list(view->object, &words, &count);
+        for (i = 0; i < count && i < RSTRUCT_LEN(BODY(view)); i++) {
+            VALUE value = in(words[i]);
+            if (RSTRUCT_GET(BODY(view), i) != value) rb_struct_aset(BODY(view), LONG2FIX(i), value);
+            side_list(view->object, &words, &count);
+        }
+        break;
+      }
+      case KIND_SPAN: case KIND_FLOAT: case KIND_INTEGER: case KIND_RATIO: case KIND_PLANE: break;
+      default: stamp(view, ((struct RBasic *)BODY(view))->flags & (T_MASK | RUBY_FL_SINGLETON)); break;
+    }
+}
+
+static void
+view_close(struct view *view)
+{
+    switch (view->kind) {
+      case KIND_TEXT: text_close(view); break;
+      case KIND_LIST: list_close(view); break;
+      case KIND_TABLE: table_close(view); break;
+      case KIND_SPAN: case KIND_RECORD: record_close(view); break;
+      case KIND_FLOAT: case KIND_INTEGER: case KIND_RATIO: case KIND_PLANE: number_close(view); break;
+      default: if (((struct RBasic *)BODY(view))->flags & RUBY_FL_FREEZE) side_freeze(view->object); break;
+    }
+    view->born = 0;
+}
+
+void *
+root_view(VALUE v, size_t size)
+{
+    struct view *view;
+    if (SPECIAL_CONST_P(v)) absent("content of a value without content");
+    if (loose(v)) return (void *)v;
+    view = find(v);
+    if (!view && side_kind(v) == KIND_FOREIGN) {
+        view = foreign(v);
+        touch(view);
+        return (void *)BODY(view);
+    }
+    if (!view) view = view_open(v);
+    else if (view->epoch != epoch) view_renew(view);
+    if (size > view->size) absent("content");
+    await(view);
+    return (void *)BODY(view);
+}
+
+static void
+settle(void)
+{
+    while (waiting_count > 0) {
+        struct view *view = waiting[--waiting_count];
+        view->fresh = 0;
+        view_close(view);
+    }
+}
+
+static void
+gather_push(VALUE obj)
+{
+    if (SPECIAL_CONST_P(obj)) return;
+    if (gathered_count == gathered_room) {
+        gathered_room = gathered_room * 2 + 256;
+        gathered = realloc(gathered, gathered_room * sizeof(word));
+    }
+    gathered[gathered_count++] = out(obj);
+}
+
+static void
+hold(word object)
+{
+    struct view *view = side_foreign(object);
+    long base = gathered_count;
+    int held = gathering;
+    if (!view) return;
+    gathering = 1;
+    rb_gc_mark_children(NULL, BODY(view));
+    gathering = held;
+    side_hold(object, gathered + base, gathered_count - base);
+    gathered_count = base;
+}
+
+static void
+addresses_hold(void)
+{
+    static word keeper;
+    long i;
+    int changed = 0;
+    if (!keeper) side_keep(keeper = side_make(KIND_PLAIN, side_constant(KIND_NIL)));
+    for (i = 0; i < address_count; i++) {
+        word v = addresses[i] && !SPECIAL_CONST_P(*addresses[i]) ? out(*addresses[i]) : side_constant(KIND_NIL);
+        if (address_seen[i] == v) continue;
+        address_seen[i] = v;
+        changed = 1;
+    }
+    if (changed) side_hold(keeper, address_seen, address_count);
+}
+
+static void
+roots_hold(void)
+{
+    static word keeper;
+    static word *held;
+    static long held_count;
+    long base = gathered_count, count;
+    if (!grown || starting) return;
+    grown = 0;
+    if (!keeper) side_keep(keeper = side_make(KIND_PLAIN, side_constant(KIND_NIL)));
+    gathering++;
+    rb_gc_mark_roots(NULL, NULL);
+    gathering--;
+    count = gathered_count - base;
+    if (count != held_count || memcmp(held, gathered + base, count * sizeof(word))) {
+        held = realloc(held, (count + 1) * sizeof(word));
+        memcpy(held, gathered + base, count * sizeof(word));
+        held_count = count;
+        side_hold(keeper, held, count);
+    }
+    gathered_count = base;
+}
+
+static void
+frame_enter(struct frame *frame, struct call *call)
+{
+    memset(frame, 0, sizeof(struct frame));
+    frame->below = now;
+    frame->call = call;
+    frame->arena = side_arena();
+    now = frame;
+    epoch++;
+}
+
+static void
+frame_leave(struct frame *frame, word kept)
+{
+    struct view *view, **place;
+    struct scrap *scrap;
+    long i;
+    now = frame;
+    settle();
+    for (i = 0; i < frame->touched_count; i++) hold(frame->touched[i]);
+    addresses_hold();
+    roots_hold();
+    settle();
+    for (i = 0; i < frame->touched_count; i++) ((struct view *)side_foreign(frame->touched[i]))->holder = NULL;
+    free(frame->touched);
+    while ((view = frame->views)) {
+        VALUE raw = BODY(view);
+        frame->views = view->line;
+        for (place = slot(view->object); *place != view; place = &(*place)->next) ;
+        *place = view->next;
+        if (view->kind == KIND_LIST && !(((struct RBasic *)raw)->flags & (RARRAY_EMBED_FLAG | RUBY_ELTS_SHARED))) side_release((void *)((struct RArray *)raw)->as.heap.ptr);
+        else if (view->kind == KIND_TABLE || view->kind == KIND_RECORD || view->kind == KIND_SPAN || view->kind == KIND_INTEGER) rb_gc_obj_free(NULL, raw);
+        view_free(view);
+    }
+    while ((scrap = frame->scraps)) {
+        frame->scraps = scrap->next;
+        side_release(scrap->place);
+        free(scrap);
+    }
+    now = frame->below;
+    side_arena_back(frame->arena, kept);
+    epoch++;
+}
+
+void
+far_release(void *place)
+{
+    struct view *view = place;
+    rb_gc_obj_free(NULL, BODY(view));
+    view_free(view);
+}
+
+#define AWAY(expression) (settle(), (expression))
+#define BACK(result) back(result)
+
+static word
+back(word v)
+{
+    epoch++;
+    return v;
+}
+
+#define OUTWARD(argc, argv) outward_all((argc), (argv), ALLOCA_N(word, (argc) + 1))
+
+static word *
+outward_all(long argc, const VALUE *argv, word *place)
+{
+    long i;
+    for (i = 0; i < argc; i++) place[i] = outward(argv[i]);
+    return place;
+}
+
+struct own {
+    void *body;
+    word home;
+    uint32_t name;
+    struct own *next;
+};
+
+static struct own *owned[4096];
+
+static struct own **
+own_place(void *body)
+{
+    return &owned[((uintptr_t)body >> 4) % COUNT(owned)];
+}
+
+static int
+shown(word v)
+{
+    enum kind kind = side_kind(v);
+    return kind >= KIND_TEXT && kind <= KIND_PLANE && !(kind == KIND_TABLE && side_table_ruled(v));
+}
+
+static struct own *
+owner(void *body, word self)
+{
+    struct own *entry;
+    for (entry = *own_place(body); entry; entry = entry->next) if (entry->body == body && side_is_a(self, entry->home)) return entry;
+    return NULL;
+}
+
+int
+root_owned(void *body, VALUE self)
+{
+    return !bare && !loose(self) && *own_place(body) && !shown(outward(self)) && owner(body, outward(self));
+}
+
+VALUE
+root_own(void *body, VALUE self, int argc, const VALUE *argv)
+{
+    word me = outward(self), *words = OUTWARD(argc, argv);
+    struct own *entry = owner(body, me);
+    char text[256];
+    long length;
+    uint32_t name;
+    snprintf(text, sizeof(text), "__own_%p_%s", (void *)entry->home, side_spelling(entry->name, &length));
+    name = side_intern(text, (long)strlen(text));
+    if (!side_class_responds(entry->home, name)) side_alias(entry->home, name, entry->name);
+    return in(BACK(AWAY(side_send(me, name, argc, words, now->call ? now->call->given : side_constant(KIND_NIL), 0))));
+}
+
+static void
+define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access)
+{
+    word home = outward(klass);
+    uint32_t name = far_name(mid);
+    struct own *entry;
+    if (starting && side_defined_here(home, name)) {
+        entry = malloc(sizeof(struct own));
+        entry->body = (void *)body;
+        entry->home = home;
+        entry->name = name;
+        entry->next = *own_place((void *)body);
+        *own_place((void *)body) = entry;
+        return;
+    }
+    if (body == (VALUE (*)(ANYARGS))rb_f_notimplement) return;
+    side_define(home, name, (void *)body, argc, access);
+}
+
+void (rb_define_method_id)(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc) { define(klass, mid, body, argc, ACCESS_PUBLIC); }
+void (rb_define_method)(VALUE klass, const char *name, VALUE (*body)(ANYARGS), int argc) { define(klass, rb_intern(name), body, argc, ACCESS_PUBLIC); }
+void (rb_define_singleton_method)(VALUE obj, const char *name, VALUE (*body)(ANYARGS), int argc) { define(rb_singleton_class(obj), rb_intern(name), body, argc, ACCESS_PUBLIC); }
+void (rb_define_protected_method)(VALUE klass, const char *name, VALUE (*body)(ANYARGS), int argc) { define(klass, rb_intern(name), body, argc, ACCESS_PROTECTED); }
+void (rb_define_private_method)(VALUE klass, const char *name, VALUE (*body)(ANYARGS), int argc) { define(klass, rb_intern(name), body, argc, ACCESS_PRIVATE); }
+
+void
+rb_undef(VALUE klass, ID mid)
+{
+    if (!starting) side_forget(outward(klass), far_name(mid), 0);
+}
+
+void rb_undef_method(VALUE klass, const char *name) { rb_undef(klass, rb_intern(name)); }
+
+void
+rb_alias(VALUE klass, ID mid, ID old)
+{
+    if (starting && side_defined_here(outward(klass), far_name(mid))) return;
+    side_alias(outward(klass), far_name(mid), far_name(old));
+}
+
+void rb_remove_method_id(VALUE klass, ID mid) { side_forget(outward(klass), far_name(mid), 1); }
+
+static VALUE
+attribute_get(VALUE self)
+{
+    return rb_attr_get(self, rb_intern_str(rb_sprintf("@%s", rb_id2name(rb_frame_this_func()))));
+}
+
+static VALUE
+attribute_set(VALUE self, VALUE value)
+{
+    const char *name = rb_id2name(rb_frame_this_func());
+    return rb_ivar_set(self, rb_intern_str(rb_sprintf("@%.*s", (int)strlen(name) - 1, name)), value);
+}
+
+void
+rb_attr(VALUE klass, ID name, int need_reader, int need_writer, int honour_visibility)
+{
+    if (need_reader) define(klass, name, attribute_get, 0, ACCESS_PUBLIC);
+    if (need_writer) define(klass, rb_intern_str(rb_sprintf("%s=", rb_id2name(name))), attribute_set, 1, ACCESS_PUBLIC);
+}
+
+static VALUE
+allocate_far(VALUE klass)
+{
+    return in(BACK(AWAY(side_make(KIND_PLAIN, outward(klass)))));
+}
+
+static uint32_t maker(void) { return side_intern("__make__", 8); }
+
+rb_alloc_func_t
+rb_get_alloc_func(VALUE klass)
+{
+    word home, none = side_constant(KIND_NIL);
+    for (home = outward(klass); home != none; home = side_up(home)) {
+        word made;
+        if (!side_variable_p(home, maker())) continue;
+        made = side_variable(home, maker());
+        return side_kind(made) == KIND_FALSE ? NULL : (rb_alloc_func_t)NUM2ULONG(in(made));
+    }
+    return allocate_far;
+}
+
+static int near_own(VALUE klass) { return starting && side_kind(side_variable(outward(klass), side_intern("__own__", 7))) == KIND_TRUE; }
+
+void
+rb_define_alloc_func(VALUE klass, rb_alloc_func_t func)
+{
+    side_variable_set(outward(klass), maker(), outward(ULONG2NUM((unsigned long)func)));
+    if (!near_own(klass)) side_class_bearing(outward(klass), 1);
+}
+
+void
+rb_undef_alloc_func(VALUE klass)
+{
+    side_variable_set(outward(klass), maker(), side_constant(KIND_FALSE));
+    if (!near_own(klass)) side_class_bearing(outward(klass), 0);
+}
+
+static struct view *
+adopt(word v)
+{
+    rb_alloc_func_t make = rb_get_alloc_func(in(side_real_class(side_class_of(v))));
+    word held = adopting;
+    if (!make) absent("allocator");
+    adopting = v;
+    make(in(side_real_class(side_class_of(v))));
+    if (adopting) absent("allocator of another kind");
+    adopting = held;
+    return side_foreign(v);
+}
+
+static VALUE
+class_at(VALUE outer, ID id, VALUE super, int module)
+{
+    word space = outer ? outward(outer) : side_outermost(), nil = side_constant(KIND_NIL), made;
+    uint32_t name = far_name(id);
+    int held = side_constant_p(space, name, 1);
+    made = BACK(AWAY(side_class_at(space, name, super ? outward(super) : nil, module)));
+    if (starting && held) side_variable_set(made, side_intern("__own__", 7), side_constant(KIND_TRUE));
+    return in(made);
+}
+
+VALUE (rb_define_class)(const char *name, VALUE super) { return class_at(0, rb_intern(name), super, 0); }
+VALUE (rb_define_class_under)(VALUE outer, const char *name, VALUE super) { return class_at(outer, rb_intern(name), super, 0); }
+VALUE rb_define_class_id_under(VALUE outer, ID id, VALUE super) { return class_at(outer, id, super, 0); }
+VALUE (rb_define_module)(const char *name) { return class_at(0, rb_intern(name), 0, 1); }
+VALUE (rb_define_module_under)(VALUE outer, const char *name) { return class_at(outer, rb_intern(name), 0, 1); }
+VALUE rb_define_module_id_under(VALUE outer, ID id) { return class_at(outer, id, 0, 1); }
+VALUE rb_define_class_id(ID id, VALUE super) { return rb_class_new(super ? super : rb_cObject); }
+VALUE rb_class_new(VALUE super) { return in(BACK(AWAY(side_class_new(outward(super), 0)))); }
+VALUE rb_module_new(void) { return in(side_class_new(side_constant(KIND_NIL), 1)); }
+VALUE rb_singleton_class(VALUE obj) { return in(BACK(AWAY(side_single(outward(obj))))); }
+VALUE rb_class_get_superclass(VALUE klass) { word up = side_up(outward(klass)); return side_kind(up) == KIND_NIL ? Qfalse : in(up); }
+VALUE rb_class_superclass(VALUE klass) { return in(side_up(outward(klass))); }
+VALUE rb_obj_class(VALUE obj) { return in(side_real_class(side_class_of(outward(obj)))); }
+VALUE rb_obj_is_kind_of(VALUE obj, VALUE klass) { return TRUTH(side_is_a(outward(obj), outward(klass))); }
+void rb_include_module(VALUE klass, VALUE module) { if (!starting || !side_is_a(outward(klass), outward(module))) AWAY(side_include(outward(klass), outward(module), 0)); epoch++; }
+void rb_prepend_module(VALUE klass, VALUE module) { AWAY(side_include(outward(klass), outward(module), 1)); epoch++; }
+VALUE rb_class_path(VALUE klass) { return in(side_path(outward(klass))); }
+
+static word given(void) { return now->call ? now->call->given : side_constant(KIND_NIL); }
+
+static VALUE
+called(VALUE recv, ID mid, int argc, const VALUE *argv, word block, int keywords)
+{
+    word self = outward(recv), *words = OUTWARD(argc, argv);
+    uint32_t name = far_name(mid);
+    return in(BACK(AWAY(side_send(self, name, argc, words, block, keywords))));
+}
+
+VALUE rb_funcallv(VALUE recv, ID mid, int argc, const VALUE *argv) { return called(recv, mid, argc, argv, side_constant(KIND_NIL), 0); }
+VALUE rb_funcallv_kw(VALUE recv, ID mid, int argc, const VALUE *argv, int kw) { return called(recv, mid, argc, argv, side_constant(KIND_NIL), kw); }
+VALUE rb_funcallv_public(VALUE recv, ID mid, int argc, const VALUE *argv) { return called(recv, mid, argc, argv, side_constant(KIND_NIL), 0); }
+VALUE rb_funcallv_public_kw(VALUE recv, ID mid, int argc, const VALUE *argv, int kw) { return called(recv, mid, argc, argv, side_constant(KIND_NIL), kw); }
+VALUE rb_funcall_with_block(VALUE recv, ID mid, int argc, const VALUE *argv, VALUE block) { return called(recv, mid, argc, argv, outward(block), 0); }
+VALUE rb_funcall_with_block_kw(VALUE recv, ID mid, int argc, const VALUE *argv, VALUE block, int kw) { return called(recv, mid, argc, argv, outward(block), kw); }
+VALUE rb_funcall_passing_block(VALUE recv, ID mid, int argc, const VALUE *argv) { return called(recv, mid, argc, argv, given(), 0); }
+VALUE rb_funcall_passing_block_kw(VALUE recv, ID mid, int argc, const VALUE *argv, int kw) { return called(recv, mid, argc, argv, given(), kw); }
+
+#define COLLECT(argc, last) \
+    VALUE *argv = ALLOCA_N(VALUE, (argc) + 1); \
+    do { \
+        va_list ap; \
+        int i; \
+        va_start(ap, last); \
+        for (i = 0; i < (argc); i++) argv[i] = va_arg(ap, VALUE); \
+        va_end(ap); \
+    } while (0)
+
+VALUE
+(rb_funcall)(VALUE recv, ID mid, int n, ...)
+{
+    COLLECT(n, n);
+    return rb_funcallv(recv, mid, n, argv);
+}
+
+int rb_obj_respond_to(VALUE obj, ID mid, int whole) { return BACK(AWAY(side_responds(outward(obj), far_name(mid)))); }
+int rb_respond_to(VALUE obj, ID mid) { return rb_obj_respond_to(obj, mid, 0); }
+
+VALUE
+rb_check_funcall_kw(VALUE recv, ID mid, int argc, const VALUE *argv, int kw)
+{
+    return rb_respond_to(recv, mid) ? rb_funcallv_kw(recv, mid, argc, argv, kw) : Qundef;
+}
+
+VALUE rb_check_funcall(VALUE recv, ID mid, int argc, const VALUE *argv) { return rb_check_funcall_kw(recv, mid, argc, argv, 0); }
+int rb_method_boundp(VALUE klass, ID id, int ex) { return side_class_responds(outward(klass), far_name(id)); }
+int rb_method_basic_definition_p(VALUE klass, ID mid) { return side_native(outward(klass), far_name(mid)); }
+
+VALUE
+rb_call_super_kw(int argc, const VALUE *argv, int kw)
+{
+    word *words = OUTWARD(argc, argv);
+    if (!now->call) absent("super");
+    return in(BACK(AWAY(side_super(now->call->home, now->call->self, now->call->name, argc, words, given(), kw))));
+}
+
+VALUE rb_call_super(int argc, const VALUE *argv) { return rb_call_super_kw(argc, argv, rb_keyword_given_p()); }
+VALUE rb_current_receiver(void) { return now->call ? in(now->call->self) : Qnil; }
+ID rb_frame_this_func(void) { return now->call ? near_name(now->call->name) : 0; }
+ID rb_frame_callee(void) { return rb_frame_this_func(); }
+int rb_keyword_given_p(void) { return now->call ? now->call->keywords : 0; }
+int rb_block_given_p(void) { return side_kind(given()) != KIND_NIL; }
+void rb_need_block(void) { if (!rb_block_given_p()) rb_raise(rb_eLocalJumpError, "no block given (yield)"); }
+
+static VALUE
+yield(int argc, const VALUE *argv)
+{
+    word *words = OUTWARD(argc, argv);
+    rb_need_block();
+    return in(BACK(AWAY(side_yield(given(), argc, words))));
+}
+
+VALUE rb_yield(VALUE val) { return RB_UNDEF_P(val) ? yield(0, NULL) : yield(1, &val); }
+VALUE rb_yield_values2(int n, const VALUE *argv) { return yield(n, argv); }
+VALUE rb_yield_values_kw(int n, const VALUE *argv, int kw) { return yield(n, argv); }
+
+VALUE
+(rb_yield_values)(int n, ...)
+{
+    COLLECT(n, n);
+    return yield(n, argv);
+}
+
+VALUE rb_yield_splat_kw(VALUE ary, int kw) { return yield((int)rb_array_len((VALUE)root_view(ary, 0)), rb_array_const_ptr((VALUE)root_view(ary, 0))); }
+VALUE rb_yield_splat(VALUE ary) { return rb_yield_splat_kw(ary, 0); }
+VALUE rb_yield_block(VALUE yielded, VALUE extra, int argc, const VALUE *argv, VALUE block) { return yield(argc, argv); }
+
+static word
+block_new(rb_block_call_func_t body, VALUE extra)
+{
+    return side_block((void *)body, outward(extra), now->call ? now->call->name : side_intern("", 0));
+}
+
+VALUE rb_block_proc(void) { rb_need_block(); return in(given()); }
+VALUE rb_obj_is_proc(VALUE v) { return TRUTH(side_block_p(outward(v))); }
+VALUE rb_proc_new(rb_block_call_func_t body, VALUE extra) { return in(block_new(body, extra)); }
+
+struct trial {
+    VALUE (*body)(VALUE);
+    VALUE data;
+};
+
+static word
+trial_body(void *data)
+{
+    struct trial *trial = data;
+    word result;
+    epoch++;
+    result = outward(trial->body(trial->data));
+    settle();
+    return result;
+}
+
+static VALUE
+attempt(VALUE (*body)(VALUE), VALUE data, int *error)
+{
+    struct trial trial = {body, data};
+    struct frame *frame = now;
+    struct leap *leap = leaps;
+    word result = BACK(AWAY(side_protect(trial_body, &trial, error)));
+    now = frame;
+    leaps = leap;
+    return in(result);
+}
+
+NORETURN(static void leap_to(struct leap *leap, VALUE value));
+static void
+leap_to(struct leap *leap, VALUE value)
+{
+    leap->value = value;
+    settle();
+    side_raise(leap->token);
+}
+
+static VALUE
+leap_over(VALUE (*body)(VALUE), VALUE data, VALUE tag)
+{
+    struct leap leap = {leaps, now, side_error_new(), Qnil, tag};
+    int error;
+    VALUE result;
+    leaps = &leap;
+    result = attempt(body, data, &error);
+    leaps = leap.outer;
+    if (!error) return result;
+    if (out(result) != leap.token) side_raise(out(result));
+    return leap.value;
+}
+
+struct sending {
+    VALUE recv;
+    ID mid;
+    int argc;
+    const VALUE *argv;
+    word block;
+    int keywords;
+};
+
+static VALUE
+sending_body(VALUE data)
+{
+    struct sending *sending = (struct sending *)data;
+    return called(sending->recv, sending->mid, sending->argc, sending->argv, sending->block, sending->keywords);
+}
+
+VALUE
+rb_block_call_kw(VALUE obj, ID mid, int argc, const VALUE *argv, rb_block_call_func_t body, VALUE data, int kw)
+{
+    struct sending sending = {obj, mid, argc, argv, body ? block_new(body, data) : given(), kw};
+    return leap_over(sending_body, (VALUE)&sending, Qundef);
+}
+
+VALUE (rb_block_call)(VALUE obj, ID mid, int argc, const VALUE *argv, rb_block_call_func_t body, VALUE data) { return rb_block_call_kw(obj, mid, argc, argv, body, data, 0); }
+
+void
+rb_iter_break_value(VALUE val)
+{
+    struct leap *leap = leaps;
+    while (leap && !RB_UNDEF_P(leap->tag)) leap = leap->outer;
+    if (!leap) rb_raise(rb_eLocalJumpError, "break from proc-closure");
+    leap_to(leap, val);
+}
+
+void rb_iter_break(void) { rb_iter_break_value(Qnil); }
+
+struct catching {
+    rb_block_call_func_t body;
+    VALUE tag;
+    VALUE data;
+};
+
+static VALUE
+catching_body(VALUE data)
+{
+    struct catching *catching = (struct catching *)data;
+    return catching->body(catching->tag, catching->data, 1, &catching->tag, Qnil);
+}
+
+VALUE
+rb_catch_obj(VALUE tag, rb_block_call_func_t body, VALUE data)
+{
+    struct catching catching = {body, tag, data};
+    return leap_over(catching_body, (VALUE)&catching, tag);
+}
+
+void throw_far(VALUE tag, VALUE value) __attribute__((noreturn));
+
+void
+rb_throw_obj(VALUE tag, VALUE value)
+{
+    struct leap *leap = leaps;
+    while (leap && leap->tag != tag) leap = leap->outer;
+    if (leap) leap_to(leap, value);
+    throw_far(tag, value);
+}
+
+void rb_exc_raise(VALUE exc) { word v = outward(exc); settle(); side_raise(v); }
+void rb_exc_fatal(VALUE exc) { rb_exc_raise(exc); }
+VALUE rb_exc_new_str(VALUE klass, VALUE text) { return rb_class_new_instance(1, &text, klass); }
+
+VALUE
+rb_protect(VALUE (*body)(VALUE), VALUE data, int *state)
+{
+    int error;
+    VALUE result = attempt(body, data, &error);
+    if (state) *state = error;
+    if (error) rb_set_errinfo(result);
+    return error ? Qnil : result;
+}
+
+void rb_jump_tag(int state) { rb_exc_raise(pending); }
+VALUE rb_errinfo(void) { return NIL_P(pending) ? in(side_global(side_intern("$!", 2))) : pending; }
+
+void
+rb_set_errinfo(VALUE exc)
+{
+    static int known;
+    if (!known++) rb_gc_register_address(&pending);
+    pending = exc;
+}
+
+VALUE
+rb_ensure(VALUE (*body)(VALUE), VALUE data, VALUE (*last)(VALUE), VALUE last_data)
+{
+    int error;
+    VALUE result = attempt(body, data, &error);
+    last(last_data);
+    if (error) rb_exc_raise(result);
+    return result;
+}
+
+VALUE
+rb_vrescue2(VALUE (*body)(VALUE), VALUE data, VALUE (*other)(VALUE, VALUE), VALUE other_data, va_list args)
+{
+    int error;
+    VALUE result = attempt(body, data, &error), klass, held = pending;
+    if (!error) return result;
+    while ((klass = va_arg(args, VALUE)) != 0) {
+        if (!side_is_a(out(result), outward(klass))) continue;
+        if (!other) return Qnil;
+        rb_set_errinfo(result);
+        result = other(other_data, result);
+        rb_set_errinfo(held);
+        return result;
+    }
+    rb_exc_raise(result);
+}
+
+VALUE
+(rb_rescue2)(VALUE (*body)(VALUE), VALUE data, VALUE (*other)(VALUE, VALUE), VALUE other_data, ...)
+{
+    va_list args;
+    VALUE result;
+    va_start(args, other_data);
+    result = rb_vrescue2(body, data, other, other_data, args);
+    va_end(args);
+    return result;
+}
+
+void rb_error_arity(int argc, int least, int most) { settle(); side_argument_count(argc, least, most); }
+VALUE rb_f_notimplement(int argc, const VALUE *argv, VALUE obj, VALUE marker) { absent(rb_id2name(rb_frame_this_func())); }
+
+VALUE rb_attr_get(VALUE obj, ID name) { return in(side_variable(outward(obj), far_name(name))); }
+VALUE rb_ivar_get(VALUE obj, ID name) { return rb_attr_get(obj, name); }
+VALUE rb_ivar_defined(VALUE obj, ID name) { return TRUTH(side_variable_p(outward(obj), far_name(name))); }
+VALUE rb_ivar_set(VALUE obj, ID name, VALUE val) { word v = outward(obj), held = outward(val); uint32_t far = far_name(name); settle(); side_variable_set(v, far, held); return val; }
+void rb_copy_generic_ivar(VALUE clone, VALUE obj) { side_variable_copy(outward(clone), outward(obj)); }
+
+struct walking {
+    int (*body)(ID, VALUE, st_data_t);
+    st_data_t data;
+    int stopped;
+};
+
+static int
+walking_step(uint32_t name, word held, void *data)
+{
+    struct walking *walking = data;
+    if (!walking->stopped) walking->stopped = walking->body(near_name(name), in(held), walking->data) == ST_STOP;
+    return 0;
+}
+
+void
+(rb_ivar_foreach)(VALUE obj, int (*body)(ID, VALUE, st_data_t), st_data_t data)
+{
+    struct walking walking = {body, data, 0};
+    if (!SPECIAL_CONST_P(obj)) side_variable_each(outward(obj), walking_step, &walking);
+}
+
+VALUE rb_const_get(VALUE space, ID name) { word v = outward(space); uint32_t far = far_name(name); return in(BACK(AWAY(side_constant_get(v, far)))); }
+VALUE rb_const_get_at(VALUE space, ID name) { return rb_const_get(space, name); }
+VALUE rb_const_get_from(VALUE space, ID name) { return rb_const_get(space, name); }
+int rb_const_defined(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 0); }
+int rb_const_defined_at(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 1); }
+int rb_const_defined_from(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 0); }
+
+void
+rb_const_set(VALUE space, ID name, VALUE val)
+{
+    word v = outward(space), held = outward(val);
+    if (starting && side_constant_p(v, far_name(name), 1)) return;
+    settle();
+    side_constant_set(v, far_name(name), held);
+}
+
+VALUE
+rb_const_remove(VALUE space, ID name)
+{
+    VALUE held = rb_const_get(space, name);
+    side_constant_remove(outward(space), far_name(name));
+    return held;
+}
+
+VALUE rb_cvar_defined(VALUE klass, ID name) { return TRUTH(side_shared_p(outward(klass), far_name(name))); }
+VALUE rb_cvar_get(VALUE klass, ID name) { return in(side_shared(outward(klass), far_name(name))); }
+void rb_cvar_set(VALUE klass, ID name, VALUE val) { side_shared_set(outward(klass), far_name(name), outward(val)); }
+
+void
+rb_gc_register_address(VALUE *address)
+{
+    if (address_count == address_room) {
+        address_room = address_room * 2 + 256;
+        addresses = realloc(addresses, address_room * sizeof(VALUE *));
+        address_seen = realloc(address_seen, address_room * sizeof(word));
+    }
+    address_seen[address_count] = side_constant(KIND_NIL);
+    addresses[address_count++] = address;
+}
+
+void
+rb_gc_unregister_address(VALUE *address)
+{
+    long i;
+    for (i = 0; i < address_count; i++) if (addresses[i] == address) addresses[i] = NULL;
+}
+
+void rb_gc_register_mark_object(VALUE obj) { if (!SPECIAL_CONST_P(obj)) side_keep(out(obj)); }
+
+static enum kind
+kind_for(VALUE type)
+{
+    switch (type) {
+      case T_STRING: return KIND_TEXT;
+      case T_ARRAY: return KIND_LIST;
+      case T_HASH: return KIND_TABLE;
+      case T_STRUCT: return KIND_RECORD;
+      case T_FLOAT: return KIND_FLOAT;
+      case T_BIGNUM: return KIND_INTEGER;
+      case T_RATIONAL: return KIND_RATIO;
+      case T_COMPLEX: return KIND_PLANE;
+      case T_OBJECT: return KIND_PLAIN;
+      default: return KIND_FOREIGN;
+    }
+}
+
+VALUE
+rb_gc_impl_new_obj(void *space, void *cache, VALUE klass, VALUE flags, bool barrier, size_t size, size_t *actual)
+{
+    struct view *view = view_new(size);
+    struct RBasic *basic = (struct RBasic *)BODY(view);
+    enum kind kind = kind_for(flags & T_MASK);
+    word home = klass ? out(klass) : side_constant(KIND_NIL), object;
+    *actual = view->size;
+    basic->flags = flags;
+    *(VALUE *)&basic->klass = klass;
+    if (bare) {
+        bare = 0;
+        return BODY(view);
+    }
+    if (kind == KIND_FOREIGN) {
+        if (adopting) side_foreign_set(object = adopting, view);
+        else object = side_make_foreign(view, home);
+        adopting = 0;
+        bind(view, object, KIND_FOREIGN);
+        touch(view);
+        if ((flags & T_MASK) == T_SYMBOL) side_keep(object);
+    }
+    else {
+        object = side_make(kind, home);
+        bind(view, object, side_kind(object));
+        view->born = 1;
+        await(view);
+    }
+    grown = 1;
+    if (starting) side_keep(object);
+    return object;
+}
+
+size_t rb_gc_impl_obj_slot_size(VALUE obj) { return VIEW(root_view(obj, 0))->size; }
+size_t rb_gc_impl_size_slot_size(void *space, size_t size) { return ((size + sizeof(struct view) + UNIT - 1) / UNIT) * UNIT - sizeof(struct view); }
+bool rb_gc_impl_size_allocatable_p(size_t size) { return size <= 640; }
+size_t rb_gc_impl_max_allocation_size(void) { return 640; }
+
+static void *
+allocated(void *place)
+{
+    if (!place) side_no_memory();
+    return place;
+}
+
+void *rb_gc_impl_malloc(void *space, size_t size, bool allowed) { return allocated(side_allocate(size ? size : 1)); }
+void *rb_gc_impl_calloc(void *space, size_t size, bool allowed) { return memset(allocated(side_allocate(size ? size : 1)), 0, size); }
+void *rb_gc_impl_realloc(void *space, void *place, size_t size, size_t held, bool allowed) { return allocated(side_reallocate(place, size ? size : 1)); }
+void rb_gc_impl_free(void *space, void *place, size_t size) { side_release(place); }
+void rb_gc_impl_adjust_memory_usage(void *space, ssize_t change) { side_weight(change); }
+void rb_gc_impl_mark(void *space, VALUE obj) { if (gathering) gather_push(obj); }
+void rb_gc_impl_mark_and_pin(void *space, VALUE obj) { if (gathering) gather_push(obj); }
+void rb_gc_impl_mark_and_move(void *space, VALUE *place) { if (gathering) gather_push(*place); }
+void rb_gc_impl_mark_maybe(void *space, VALUE obj) { if (gathering && (inside(obj) || find(obj))) gather_push(obj); }
+VALUE rb_gc_impl_location(void *space, VALUE obj) { return obj; }
+bool rb_gc_impl_object_moved_p(void *space, VALUE obj) { return false; }
+void rb_gc_impl_writebarrier(void *space, VALUE a, VALUE b) { if (!loose(a)) side_barrier(a); }
+void rb_gc_impl_writebarrier_unprotect(void *space, VALUE obj) { if (!loose(obj)) side_barrier(obj); }
+void rb_gc_impl_writebarrier_remember(void *space, VALUE obj) { if (!loose(obj)) side_barrier(obj); }
+bool rb_gc_impl_during_gc_p(void *space) { return side_collecting(); }
+void rb_gc_impl_start(void *space, bool full, bool now_mark, bool now_sweep, bool compact, bool global) { AWAY(side_collect()); epoch++; }
+void rb_gc_impl_gc_enable(void *space) { side_collect_stop(0); }
+void rb_gc_impl_gc_disable(void *space, bool finish) { side_collect_stop(1); }
+bool rb_gc_impl_gc_enabled_p(void *space) { return !side_collect_stop(-1); }
+bool rb_gc_impl_garbage_object_p(void *space, VALUE obj) { return !loose(obj) && side_dead(obj); }
+bool rb_gc_impl_multi_objspace_p(void) { return false; }
+bool rb_gc_impl_during_global_gc_p(void *space) { return side_collecting(); }
+void rb_gc_impl_make_zombie(void *space, VALUE obj, void (*release)(void *), void *data) { if (release) release(data); }
+
+static word
+call_body(void *data)
+{
+    struct call *call = data;
+    int argc = (int)call->argc, i;
+    VALUE *argv = ALLOCA_N(VALUE, 16 > argc ? 16 : argc + 1), self = in(call->self), result;
+    VALUE (*body)(ANYARGS) = (VALUE (*)(ANYARGS))call->body;
+    memset(argv, 0, 16 * sizeof(VALUE));
+    for (i = 0; i < argc; i++) argv[i] = in(call->argv[i]);
+    if (call->block) result = ((rb_block_call_func_t)call->body)(argc ? argv[0] : Qnil, in(call->extra), argc, argv, in(call->given));
+    else if (call->arity == -1) result = ((VALUE (*)(int, const VALUE *, VALUE))call->body)(argc, argv, self);
+    else if (call->arity == -2) result = ((VALUE (*)(VALUE, VALUE))call->body)(self, rb_ary_new_from_values(argc, argv));
+    else result = ((VALUE (*)(VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE))body)(self, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], argv[8], argv[9], argv[10], argv[11], argv[12], argv[13], argv[14]);
+    return outward(result);
+}
+
+word
+far_call(struct call *call)
+{
+    struct frame frame;
+    struct leap *leap = leaps;
+    int error;
+    word result;
+    settle();
+    frame_enter(&frame, call);
+    result = side_protect(call_body, call, &error);
+    leaps = leap;
+    frame_leave(&frame, result);
+    if (error) side_raise(result);
+    return result;
+}
+
+static word
+begin_body(void *data)
+{
+    ((void (*)(void))data)();
+    return side_constant(KIND_NIL);
+}
+
+struct guard {
+    struct frame *frame;
+    struct leap *leap;
+    long side[60];
+};
+
+void *
+root_guard(void *room)
+{
+    struct guard *guard = room;
+    settle();
+    guard->frame = now;
+    guard->leap = leaps;
+    return side_guard(guard->side);
+}
+
+void
+root_unguard(void *room, const char *unit)
+{
+    struct guard *guard = room;
+    word error = side_unguard(guard->side);
+    now = guard->frame;
+    leaps = guard->leap;
+    epoch++;
+    if (side_kind(error) != KIND_NIL && !starting) side_raise(error);
+    if (side_kind(error) != KIND_NIL && getenv("ROOT_NOTES")) {
+        VALUE text = in(side_send(error, side_intern("inspect", 7), 0, NULL, side_constant(KIND_NIL), 0));
+        fprintf(stderr, "%s: %s\n", unit, StringValueCStr(text));
+    }
+}
+
+int
+root_try(void (*body)(void), const char *unit)
+{
+    int error;
+    word result;
+    settle();
+    result = side_protect(begin_body, (void *)body, &error);
+    epoch++;
+    if (error && getenv("ROOT_NOTES")) {
+        VALUE text = in(side_send(result, side_intern("inspect", 7), 0, NULL, side_constant(KIND_NIL), 0));
+        fprintf(stderr, "%s: %s\n", unit, StringValueCStr(text));
+    }
+    return error;
+}
+
+void
+root_enter(void (*body)(void))
+{
+    struct call call = {0};
+    struct frame frame;
+    int error;
+    word result;
+    call.self = side_top();
+    call.home = call.given = side_constant(KIND_NIL);
+    settle();
+    frame_enter(&frame, &call);
+    starting++;
+    result = side_protect(begin_body, (void *)body, &error);
+    starting--;
+    frame_leave(&frame, result);
+    if (error) side_raise(result);
+}
+
+extern void *__libc_stack_end;
+extern void (*const root_inits[])(void);
+
+struct root_class {
+    VALUE *place;
+    const char *name;
+};
+
+extern const struct root_class root_classes[];
+
+void
+root_start(void *state)
+{
+    struct frame frame;
+    int i;
+    stack_end = (word)__libc_stack_end;
+    side_begin(state);
+    side_collect_stop(1);
+    starting = 1;
+    frame_enter(&frame, NULL);
+    for (i = 0; root_classes[i].place; i++) {
+        uint32_t name = side_intern(root_classes[i].name, (long)strlen(root_classes[i].name));
+        if (side_constant_p(side_outermost(), name, 1)) *root_classes[i].place = side_constant_get(side_outermost(), name);
+    }
+    for (i = 0; root_inits[i]; i++) root_try(root_inits[i], "Init");
+    frame_leave(&frame, side_constant(KIND_NIL));
+    starting = 0;
+    side_collect_stop(0);
+}

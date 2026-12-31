@@ -1,0 +1,144 @@
+#ifndef SEAM_H
+#define SEAM_H
+#include <stddef.h>
+#include <stdint.h>
+
+typedef unsigned long word;
+
+enum kind {
+    KIND_NIL, KIND_FALSE, KIND_TRUE, KIND_UNDEF, KIND_SMALL, KIND_NAME, KIND_REAL,
+    KIND_TEXT, KIND_LIST, KIND_TABLE, KIND_SPAN, KIND_RECORD, KIND_FLOAT, KIND_INTEGER, KIND_RATIO, KIND_PLANE,
+    KIND_CLASS, KIND_SINGLE, KIND_MODULE, KIND_INCLUDED, KIND_BLOCK, KIND_PLAIN, KIND_OTHER, KIND_FOREIGN
+};
+
+enum access { ACCESS_PUBLIC, ACCESS_PRIVATE, ACCESS_PROTECTED };
+
+struct bytes {
+    char *place;
+    long length;
+    long room;
+    int inside;
+    int binary;
+};
+
+struct call {
+    void *body;
+    int arity;
+    int block;
+    word extra;
+    uint32_t name;
+    word self;
+    word home;
+    word given;
+    int keywords;
+    long argc;
+    const word *argv;
+};
+
+void side_begin(void *state);
+enum kind side_kind(word v);
+word side_constant(enum kind kind);
+word side_name(uint32_t name);
+uint32_t side_name_of(word v);
+uint32_t side_intern(const char *text, long length);
+const char *side_spelling(uint32_t name, long *length);
+double side_real(word v);
+word side_real_new(double value);
+
+word side_make(enum kind kind, word klass);
+word side_make_foreign(void *place, word klass);
+void *side_foreign(word v);
+void side_foreign_set(word v, void *place);
+void side_class_bearing(word klass, int able);
+void side_become(word target, word source);
+void side_keep(word v);
+void side_hold(word v, const word *list, long count);
+int side_arena(void);
+void side_arena_back(int arena, word kept);
+int side_frozen(word v);
+void side_freeze(word v);
+word side_class_of(word v);
+void side_class_set(word v, word klass);
+
+void side_text(word v, struct bytes *bytes);
+void side_text_adopt(word v, const struct bytes *bytes);
+void side_text_copy(word v, const struct bytes *bytes);
+void side_list(word v, const word **values, long *length);
+void side_list_set(word v, const word *values, long length);
+long side_table_size(word v);
+word side_table_pairs(word v);
+void side_table_set(word v, word key, word value);
+void side_table_delete(word v, word key);
+void side_table_clear(word v);
+int side_table_ruled(word v);
+void side_table_strictly(word v);
+void side_span(word v, word *first, word *last, int *open);
+void side_span_set(word v, word first, word last, int open);
+size_t side_integer_bytes(word v, uint8_t *bytes, size_t length, int *sign);
+word side_integer_new(const uint8_t *bytes, size_t length, int sign);
+word side_pair_part(word v, int second);
+word side_pair_new(enum kind kind, word first, word second);
+
+word side_send(word self, uint32_t name, long argc, const word *argv, word block, int keywords);
+word side_yield(word block, long argc, const word *argv);
+word side_protect(word (*body)(void *), void *data, int *error);
+void *side_guard(void *room);
+word side_unguard(void *room);
+void side_raise(word v) __attribute__((noreturn));
+void side_raise_named(const char *klass, const char *text) __attribute__((noreturn));
+void side_argument_count(long given, int least, int most) __attribute__((noreturn));
+void side_no_memory(void) __attribute__((noreturn));
+word side_error_new(void);
+word side_top(void);
+
+void *side_allocate(size_t size);
+void *side_reallocate(void *place, size_t size);
+void side_release(void *place);
+void side_barrier(word v);
+void side_collect(void);
+int side_collect_stop(int stop);
+int side_collecting(void);
+int side_dead(word v);
+void side_weight(ptrdiff_t change);
+
+int side_defined_here(word klass, uint32_t name);
+int side_responds(word v, uint32_t name);
+int side_class_responds(word klass, uint32_t name);
+int side_native(word klass, uint32_t name);
+void side_define(word klass, uint32_t name, void *body, int arity, enum access access);
+void side_alias(word klass, uint32_t name, uint32_t old);
+void side_forget(word klass, uint32_t name, int whole);
+word side_block(void *body, word extra, uint32_t name);
+int side_block_p(word v);
+word side_super(word home, word self, uint32_t name, long argc, const word *argv, word block, int keywords);
+
+word side_class_at(word outer, uint32_t name, word super, int module);
+word side_class_new(word super, int module);
+word side_single(word v);
+word side_real_class(word klass);
+word side_up(word klass);
+void side_include(word klass, word module, int before);
+int side_is_a(word v, word klass);
+word side_path(word klass);
+word side_outermost(void);
+
+word side_variable(word v, uint32_t name);
+int side_variable_p(word v, uint32_t name);
+void side_variable_set(word v, uint32_t name, word value);
+word side_variable_remove(word v, uint32_t name);
+void side_variable_each(word v, int (*step)(uint32_t, word, void *), void *data);
+void side_variable_copy(word target, word source);
+word side_constant_get(word space, uint32_t name);
+int side_constant_p(word space, uint32_t name, int here);
+void side_constant_set(word space, uint32_t name, word value);
+void side_constant_remove(word space, uint32_t name);
+word side_shared(word space, uint32_t name);
+int side_shared_p(word space, uint32_t name);
+void side_shared_set(word space, uint32_t name, word value);
+word side_global(uint32_t name);
+void side_global_set(uint32_t name, word value);
+
+word far_call(struct call *call);
+void far_release(void *place);
+
+#endif

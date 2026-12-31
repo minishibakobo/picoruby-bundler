@@ -30,7 +30,10 @@ class PublicHeaders
       parts = Dir.glob("#{place}/*/extconf.rb", base: source).map { |file| Dir.glob(File.join(source, File.dirname(file), "*.c")).map { |code| File.binread(code) }.join }
       next [] if parts.size < 2
 
-      Dir.glob(File.join(source, place, "*.h")).select do |header|
+      headers = Dir.glob(File.join(source, place, "*.h"))
+      headers.select do |header|
+        next true if parts.all? { |code| code.match?(/^\s*#\s*include\s+"(?:[^"]*\/)?#{Regexp.escape(File.basename(header))}"/) }
+
         names = plain(header).lines.grep_v(/\A\s*#/).join.scan(/\b([A-Za-z_]\w*)\s*\([^;{}]*\)\s*;/).flatten.uniq
         names.any? && names.all? { |name| parts.count { |code| code.match?(/^(?:\w[\w \t*]*[ \t*])?#{name}\s*\(/) } > 1 }
       end

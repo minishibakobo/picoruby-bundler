@@ -1,0 +1,2 @@
+struct RClass;
+struct RObject;
