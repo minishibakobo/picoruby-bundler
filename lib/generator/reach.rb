@@ -4,6 +4,10 @@ class Reach
   WORD = /[A-Za-z_]\w*/
   NEW = /\bstruct (R\w+) ?\*\)? ?(?:\w+ = )?[^;]{0,80}\w*new\w*obj\w*/i
 
+  attr_writer :begins
+
+  def place(homes, ups) = (@homes, @ups = homes, ups)
+
   def initialize(functions, final, methods, contents, asked, keeps, given, lost, facts)
     @keeps = keeps
     @near, @far = {}, {}
@@ -15,6 +19,7 @@ class Reach
     @shown = functions.flat_map { |_, _, source| source.scan(/\b(#{WORD})\s*=[^;"]{0,300}?"@\w+"/).flatten }.to_h { |name| [name, true] }
     @final = final.to_h { |name| [name, true] }
     @methods, @given, @lost, @facts = methods, given, lost, facts
+    @begins, @homes, @ups, @up = [], {}, {}, {}
     @bodies, @opens, @fails, @strands, @stuck, @names = {}, {}, {}, {}, {}, {}
     widen(functions)
     contents -= asked.filter_map { |name| made(name) }
@@ -102,8 +107,8 @@ class Reach
 
   def near?(key, name) = @near.key?([key.first, name])
 
-  def opens?(key, place)
-    mark = [key, place]
+  def opens?(key, place, homes = @homes[key.last])
+    mark = [key, place, homes]
     return @opens[mark] if @opens.key?(mark)
 
     @opens[mark] = false
@@ -112,12 +117,27 @@ class Reach
     return false if calls(body(key)).none? { |name, _| ends?(key, name) } && calls(body(key)).any? { |name, list| @tests.include?(name) && list.any? { |item| bare(item, held) } }
 
     @opens[mark] = body(key).to_enum(:scan, @cast).any? { ($~[:held] || $~[:behind]).scan(WORD).intersect?(held) } || hides?(key, held) || calls(body(key)).any? do |name, list|
-      list.each_index.any? { |index| bare(list[index], held) && !ends?(key, name) && (other = find(key, name)) && other != key && !settled?(name) && opens?(other, index) } ||
-        (list.any? { |item| bare(item, held) } && list.any? { |item| item.to_s.match?(/\A#{WORD}\z/) && !names(key).include?(item) && (other = find(key, item)) && other != key && !settled?(item) && opens?(other, 0) })
+      list.each_index.any? { |index| bare(list[index], held) && !ends?(key, name) && (other = find(key, name)) && other != key && (!settled?(name) || strange?(name, homes)) && opens?(other, index, homes) } ||
+        (list.any? { |item| bare(item, held) } && list.any? { |item| item.to_s.match?(/\A#{WORD}\z/) && !names(key).include?(item) && (other = find(key, item)) && other != key && !settled?(item) && opens?(other, 0, homes) })
     end
   end
 
-  def hides?(key, held) = hidden(key, held).any? { |name, _| set[name] }
+  def strange?(name, homes) = homes && !@facts[name] && @homes[name]&.all? { |home| @ups[home] && homes.all? { |own| @ups[own] && !up(own).include?(home) } }
+
+  def up(home) = @up[home] ||= [home].tap { |list| list << @ups[list.last] while @ups[list.last] && !list.include?(@ups[list.last]) }
+
+  def hides?(key, held) = hidden(key, held).any? { |name, sets| !sets && set[name] && !born[name] }
+
+  def born
+    @born ||= @near.keys.select { |key| @begins.include?(key.last) }.flat_map do |key|
+        flat = body(key)[1..-2]
+        nil while flat.gsub!(/\{[^{}]+\}/, "{}")
+      held = aliases(body(key), self_of(key).then { |place| names(key)[place] })
+      flat.split(";").reject { |step| step.match?(/\{\}|\b(?:if|else|while|for|return)\b/) }.flat_map { |step| calls(step) }.filter_map do |name, list|
+        list[1] if @keeps.include?(name) && list.size > 2 && bare(list.first.to_s, held) && list[1].to_s.match?(/\A#{WORD}\z/)
+      end
+    end.to_h { |name| [name, true] }
+  end
 
   def hidden(key, held)
     calls(body(key)).filter_map do |name, list|

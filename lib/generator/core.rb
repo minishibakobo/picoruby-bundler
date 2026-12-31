@@ -24,6 +24,8 @@ class Core
   OBJECTS = %w[cruby.o ordinary.o picoruby.o].freeze
   PRELUDE = File.join(FIXED, "window.h")
   ENTRY = /,\s*\(*\s*([A-Za-z_]\w*)\s*\)*\s*,\s*\(*\s*(-?\d+)\s*\)*\s*\)/
+  HOME = /\(\s*(\w+)[\s)]*,\s*\(*\s*(?:\w+\s*\(+\s*)?(?:"[^"]*"|\w+)[\s)]*,\s*\(*\s*([A-Za-z_]\w*)[\s)]*,\s*\(*\s*-?\d+\s*\)/
+  CLASS = /\b(\w+)\s*=\s*\(*\w+\s*\([^;"]*"\w+"[\s)]*,\s*\(*\s*([A-Za-z_]\w*)[\s)]*[,;]/
   MAKER = /\brb_define_alloc_func\s*\(\s*\w+\s*,\s*(\w+)\s*\)/
   ALIAS = /__attribute__\s*\(\(\s*(?:__)?alias(?:__)?\s*\(\s*"(\w+)"\s*\)\s*\)\)/
   START = /\A\s*(?:static\s+)?void\s+\w+\s*\(\s*void\s*\)\s*\{/
@@ -94,6 +96,9 @@ class Core
     away = [*missing(lost - given - made), *gone, *instants(units), *barren(units, final)].to_h { |name| [name, true] }
     wrapped = units.flat_map { |_, unit| unit.functions.filter_map { |piece| [piece.name, true] if piece.source && piece.text.include?("root_half_begin(") } }.to_h
     reach = Reach.new(functions, final, owners, @tags - Core.opened - [base], asked, keeps, given_names.merge(wrapped), away, @facts.select { |_, fact| fact.whole || fact.methods.empty? })
+    sources = units.flat_map { |_, unit| unit.functions.filter_map(&:source) }
+    reach.place(sources.flat_map { |source| source.scan(HOME) }.group_by(&:last).transform_values { |list| list.map(&:first).uniq }, sources.flat_map { |source| source.scan(CLASS) }.to_h)
+    reach.begins = units.flat_map { |_, unit| unit.functions.flat_map { |piece| piece.source.to_s.scan(/"initialize"[\s)]*,\s*\(?(\w+)/).flatten } }.uniq
     pieces = units.flat_map { |object, unit| unit.functions.select(&:source).map { |piece| [[object, piece.name], piece] } }.to_h
     reach.owned(@picoruby.maker.made.first.map { |name| name.delete_suffix("_class") }) { |key, place| pieces[key] && answer.unwraps?(pieces[key], place) }
     @native.shut = @native.methods.flat_map(&:bodies).uniq.select { |name| pieces.keys.any? { |key| key.last == name && reach.never?(key) } }
@@ -799,9 +804,11 @@ class World
     kinds = @wanted.map(&:tag).uniq
     kinds |= kinds.flat_map { |tag| members(tag).filter_map(&:last) }.select { |tag| @tags[tag] && !shut.include?(tag) && between?(tag, kinds) }
     links = kinds.flat_map { |tag| members(tag).select { |_, kind| kinds.include?(kind) }.map { |name, kind| "the_#{tag}.#{name} = &the_#{kind};" } }
+    landings = kinds.flat_map { |tag| members(tag).filter_map { |name, kind| [tag, name, kind] if kind && !kinds.include?(kind) && landing?(kind) } }
+    links += landings.map { |tag, name, kind| "the_#{tag}.#{name} = &the_#{kind};" }
     body = <<~C
       extern void *root_carried(unsigned long, unsigned long, unsigned long);
-      #{kinds.map { |tag| "static struct #{tag} the_#{tag};" }.join("\n")}
+      #{[*kinds, *landings.map(&:last)].uniq.map { |tag| "static struct #{tag} the_#{tag};" }.join("\n")}
       #{@wanted.map { |item| item.function ? "struct #{item.tag} *#{item.name}(void) { return #{carried(item.tag) || "&the_#{item.tag}"}; }" : "#{"__thread " if item.text.match?(/\b(?:_Thread_local|__thread)\b/)}struct #{item.tag} *#{item.name} = &the_#{item.tag};" }.join("\n")}
       #{@plain.map { |piece| plain(piece.text) }.join("\n")}
       static void __attribute__((constructor)) join(void) { #{links.join(" ")} }
@@ -863,6 +870,15 @@ class World
     return unless text&.match?(/\*/)
 
     text[/\bstruct\s+(\w+)\s*\*/, 1] || @types[text[/\b(\w+)\s*(?:const\s*)?\*/, 1]]
+  end
+
+  def landing?(tag)
+    @arrays ||= begin
+      types = @units.flat_map(&:pieces).filter_map { |piece| piece.text if piece.kind == :type }.uniq
+      plain = types.filter_map { |text| text[/\Atypedef\b[^;{]*?\b(\w+)\s*\[\s*\d+\s*\]\s*;?\s*\z/, 1] }
+      plain | types.filter_map { |text| text[/\Atypedef\s+(?:#{plain.join("|")})\s+(\w+)\s*;?\s*\z/, 1] }
+    end
+    members(tag).any? { |_, kind| kind == tag } && @arrays.any? && @tags[tag].to_s.match?(/[{;]\s*(?:#{@arrays.join("|")})\s+\w+\s*;/)
   end
 
   def members(tag)

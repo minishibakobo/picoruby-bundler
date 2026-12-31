@@ -1706,7 +1706,14 @@ rb_throw_obj(VALUE tag, VALUE value)
     throw_far(tag, value);
 }
 
-void rb_exc_raise(VALUE exc) { word v = outward(exc); settle(); side_raise(v); }
+void
+rb_exc_raise(VALUE error)
+{
+    word v = outward(error);
+    if (rb_eSystemExit && rb_obj_is_kind_of(error, rb_eSystemExit) == Qtrue) side_ending(v, NUM2INT(rb_funcall(error, rb_intern("status"), 0)));
+    settle();
+    side_raise(v);
+}
 void rb_exc_fatal(VALUE exc) { rb_exc_raise(exc); }
 VALUE rb_exc_new_str(VALUE klass, VALUE text) { return rb_class_new_instance(1, &text, klass); }
 
@@ -2081,6 +2088,7 @@ void rb_gc_impl_start(void *space, bool full, bool now_mark, bool now_sweep, boo
 void rb_gc_impl_gc_enable(void *space) { side_collect_stop(0); }
 void rb_gc_impl_gc_disable(void *space, bool finish) { side_collect_stop(1); }
 bool rb_gc_impl_gc_enabled_p(void *space) { return !side_collect_stop(-1); }
+void rb_gc_impl_shutdown_call_finalizer(void *space) { AWAY(side_collect()); }
 bool rb_gc_impl_garbage_object_p(void *space, VALUE obj) { return !loose(obj) && side_dead(obj); }
 bool rb_gc_impl_multi_objspace_p(void) { return false; }
 bool rb_gc_impl_during_global_gc_p(void *space) { return side_collecting(); }
@@ -2306,11 +2314,45 @@ classes_set(void)
 void root_native(const char *name, void *body, int argc) { side_native_add(name, body, argc); }
 VALUE root_local(int index) { return in(now->call->argv[index]); }
 
+static int final_status = -1;
+
+static void
+finish_look(VALUE data)
+{
+    VALUE ended = rb_errinfo();
+    if (NIL_P(ended)) return;
+    final_status = rb_obj_is_kind_of(ended, rb_eSystemExit) == Qtrue ? NUM2INT(rb_funcall(ended, rb_intern("status"), 0)) : EXIT_FAILURE;
+}
+
+static VALUE
+finish_step(VALUE data)
+{
+    ruby_finalize();
+    return data;
+}
+
+void
+root_finish(void)
+{
+    struct call call = {0};
+    struct frame frame;
+    int state;
+    call.self = side_top();
+    call.home = call.given = side_constant(KIND_NIL);
+    frame_enter(&frame, &call);
+    rb_protect(finish_step, Qnil, &state);
+    frame_leave(&frame, side_constant(KIND_NIL));
+    if (final_status >= 0) side_status(final_status);
+}
+
+
 void
 root_ready(void)
 {
     int i;
     for (i = 0; root_later[i]; i++) root_try(root_later[i], "Init");
+    rb_set_end_proc(finish_look, Qnil);
+    side_finish(root_finish);
 }
 
 static int given_count;

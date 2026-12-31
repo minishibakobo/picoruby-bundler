@@ -19,6 +19,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "seam.h"
+#include <stdio.h>
+#include <unistd.h>
 
 #define LIST(words) ((const mrb_value *)(words))
 #define KLASS(v) mrb_class_ptr(value(v))
@@ -486,6 +488,40 @@ side_unguard(void *room)
     kept(error);
     unwind(guard->level, error);
     return error.w;
+}
+
+
+static void (*finishing)(void);
+static int final_status;
+
+static void finish_body(mrb_state *state) { finishing(); }
+
+void
+side_finish(void (*body)(void))
+{
+    finishing = body;
+    mrb_state_atexit(mrb, finish_body);
+}
+
+static void
+status_leave(void)
+{
+    fflush(NULL);
+    _exit(final_status);
+}
+
+void
+side_status(int status)
+{
+    final_status = status;
+    atexit(status_leave);
+}
+
+void
+side_ending(word v, int status)
+{
+    mrb_exc_ptr(value(v))->flags |= MRB_EXC_EXIT;
+    mrb_iv_set(mrb, value(v), mrb_intern_lit(mrb, "@status"), mrb_int_value(mrb, status));
 }
 
 void side_raise(word v) { mrb_exc_raise(mrb, value(v)); }
