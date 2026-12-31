@@ -596,6 +596,7 @@ side_variable_each(word v, int (*step)(uint32_t, word, void *), void *data)
 }
 
 void side_variable_copy(word target, word source) { mrb_iv_copy(mrb, value(target), value(source)); }
+word side_constant_missing(word space, uint32_t name) { return kept(mrb_const_missing(mrb, value(space), name)); }
 word side_constant_get(word space, uint32_t name) { return kept(mrb_const_get(mrb, value(space), name)); }
 int side_constant_p(word space, uint32_t name, int here) { return here ? mrb_const_defined_at(mrb, value(space), name) : mrb_const_defined(mrb, value(space), name); }
 void side_constant_set(word space, uint32_t name, word held) { mrb_const_set(mrb, value(space), name, value(held)); }

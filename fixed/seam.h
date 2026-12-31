@@ -125,6 +125,7 @@ void side_variable_set(word v, uint32_t name, word value);
 word side_variable_remove(word v, uint32_t name);
 void side_variable_each(word v, int (*step)(uint32_t, word, void *), void *data);
 void side_variable_copy(word target, word source);
+word side_constant_missing(word space, uint32_t name);
 word side_constant_get(word space, uint32_t name);
 int side_constant_p(word space, uint32_t name, int here);
 void side_constant_set(word space, uint32_t name, word value);

@@ -9,6 +9,7 @@ require_relative "generator/library"
 require_relative "generator/packages"
 require_relative "generator/recipe"
 require_relative "generator/values"
+require_relative "generator/zone"
 
 class Generator
   def initialize(rubygems, cruby, picoruby, _revision, output)
@@ -17,23 +18,28 @@ class Generator
 
   def run
     FileUtils.mkdir_p(File.join(@output, "engine"))
-    Dir.mktmpdir { |work| make(ENV["GENERATOR_WORK"] || work) }
+    kept = ENV["GENERATOR_WORK"]
+    Dir.mktmpdir do |work|
+      zone = Zone.new(kept || work, @output)
+      zone.enter
+      make(zone)
+    end
   end
 
   private
 
-  def make(work)
+  def make(zone)
     library = Library.new(@output)
     library.write
-    cruby = Cruby.new(@cruby, work, "#{@output}.log")
-    interpreter = Interpreter.new(@picoruby, @cruby, library, @output, work)
+    cruby = Cruby.new(@cruby, zone, "#{@output}.log")
+    interpreter = Interpreter.new(@picoruby, @cruby, library, zone)
     cruby.prepare
     interpreter.prepare
-    core = Core.new(cruby, interpreter, File.join(work, "core"))
+    core = Core.new(cruby, interpreter, zone.core)
     core.write(File.join(@output, "engine", "core.so"))
-    compiler = compiler(core, cruby, work)
+    compiler = compiler(core, cruby, zone.work)
     library.extend(cruby.extend(compiler))
-    Packages.new(@rubygems, @output, compiler, work).write
+    Packages.new(@rubygems, zone, compiler).write
     interpreter.write(core.asked)
   end
 

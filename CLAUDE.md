@@ -58,9 +58,53 @@ Before writing, ask: does it work with nothing changed when CRuby gains a class 
 
 Calling a method in the ordinary way is no violation.
 
-## RubyGem and mrbgem
+## Map
 
-They are different things. A RubyGem is a package of CRuby. An mrbgem is a part of mruby or PicoRuby that is compiled into the binary. Always write which one is meant, and never "gem" alone.
+The work is a space of zones with borders. Before writing or running anything, say which zone it is in and which border it crosses. A mistake here is nearly always a thing from one zone seen in another.
+
+```
+outside: read, never changed
++-- RubyGems     packages as published, in the directory of RubyGem files
++-- CRuby        its source and headers, and the library installed with it
++-- PicoRuby     its source: VM, compiler, its own values
+|   +-- mrbgems  inside PicoRuby, each directory with an mrbgem.rake
++-- tools        the CRuby at hand that runs things, gcc, make, rake
+
+picoruby-bundler: the only place where a hand writes
++-- bin/ lib/         the rules
++-- fixed/            the fixed definition
+    +-- side of CRuby      cruby.c ordinary.c shapes.c window.h
+    +-- border             seam.h
+    +-- side of PicoRuby   picoruby.c
+    +-- loader/            written here, lives in mrbgems
+
+work directory: made, then thrown away
++-- cruby/ picoruby/  the build of each
++-- core/             the converted core
++-- published/        RubyGems unpacked, nothing built
++-- built/<name>/     the build of one RubyGem
+
+output: made, then only run
++-- engine/           the program of PicoRuby and core.so
++-- lib/ruby/         the library, and the RubyGems under gems/
++-- bin/              ruby and the commands
+```
+
+- **RubyGems** are written for the C API of CRuby. A C extension is built with its own `extconf.rb` and becomes a `.so` that `require` loads at run time. The RubyGem named bundler is here. It is not this project.
+- **mrbgems** are written for the C API of mruby. They are compiled into the program when PicoRuby is built and are never loaded by `require`.
+- **CRuby** is what the rules read. Its core and its extensions are converted, and its library in Ruby is copied. The CRuby that runs the generator and `extconf.rb` is a **tool** and never enters the output.
+- In **`fixed/`** no file touches both C APIs. The side of CRuby includes only headers of CRuby, `picoruby.c` only those of PicoRuby, and `seam.h`, which both include, has the types of neither.
+- **`fixed/loader/`** crosses a border: it is written in picoruby-bundler and compiled into PicoRuby as an mrbgem. It speaks the C API of mruby only and opens `core.so` at start.
+- **`built/<name>/`** sees itself, `published/` and the tools. It does not see the build of another RubyGem or the output.
+
+The borders:
+
+- A thing crosses in one direction: outside, then the work directory, then the output. Nothing made is read again by a tool, except the headers of its own build.
+- The output is written and never read while it is made. A `.so` in it is for PicoRuby, and a CRuby that finds it takes it for its own.
+- A tool gets an environment made from nothing (`Zone#enter`). What the caller has in `RUBYLIB`, `RUBYOPT`, `GEM_HOME`, `CPATH` or its home directory is another zone.
+- A leak is closed by what a zone may see, never by the name of what leaked.
+
+A RubyGem and an mrbgem differ in where they are, in the C API they are written for and in when they enter. Always write which one is meant, and never "gem" alone.
 
 ## Checks
 
@@ -87,5 +131,7 @@ They are different things. A RubyGem is a package of CRuby. An mrbgem is a part 
 
 - Write tools in Ruby or Shell. Write no comments in code. Reasons go in the commit message.
 - Read code structure with Prism.
+- A long run whose steps are fixed (`bin/generate`, a build of CRuby, PicoRuby or a RubyGem, a whole conversion, the checks) goes to a haiku subagent in the background. It gets the command, the file for all output and the file for the exit status, and it decides and fixes nothing. The main session does not wait for it with `sleep` or a loop, also not for a run it put in the background itself. It does other work that touches no file of the run, or ends its turn. A session that waits reads no correction, so work goes on in the wrong direction, and long output in it is wasted.
+- When a run ends, read the exit status first and then only the lines of the log that are needed. Read the messages that have arrived at each stage.
 - Send no pull request, issue or comment to PicoRuby or mruby. Open a pull request here only when asked.
 - Report what was confirmed apart from what is assumed, and failures as they are.

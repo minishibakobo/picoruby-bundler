@@ -28,7 +28,7 @@ class Answer
 
   def self.plain(text) = text[/\{.*\z/m].scan(Unit::TOKEN).reject { |word| word.match?(/\A\s/) }.join(" ")
 
-  def initialize(units, owners, makers, opened, shapes)
+  def initialize(units, owners, makers, opened, shapes, given)
     @opened = /\bstruct\s+(?:#{opened.join("|")})\s*\*/
     empty, shapes = shapes.functions.reject { |piece| piece.origin.to_s.end_with?(".h") }.partition { |piece| piece.name.start_with?("empty_") }
     @empty = empty.map { |piece| Answer.plain(piece.text)[2..-3] }.uniq
@@ -37,7 +37,7 @@ class Answer
     units.each { |unit| unit.functions.each { |piece| @functions[[piece.origin.to_s, piece.name]] ||= piece if piece.source } }
     @near = @functions.values.group_by(&:name)
     @bodies = {}.compare_by_identity
-    @owners, @makers = owners, makers
+    @owners, @makers, @given = owners, makers, given
     @facts = {}
     @methods = owners.keys.sort.flat_map { |name| @near.fetch(name, []) }
     truths
@@ -203,8 +203,27 @@ class Answer
       own = names(target)
       next unless names(piece) == list[0..-2] && list.last.start_with?("&") && own.size == list.size && Answer.parameters(target.source).last.last.include?("*")
 
-      add(target, "if (!#{own.last}) return root_sought(#{Answer.label(piece.name)}, #{listed(own[0..-2])});", piece)
+      pair = twin(piece) or next
+      tells, gives = [pair, piece].map { |item| "((#{result(item)} (*)(#{Answer.parameters(item.source).map(&:last).join(", ")}))#{Answer.label(item.name)})(#{own[0..-2].join(", ")})" }
+      add(target, "if (!#{own.last}) return #{tells} ? #{gives} : root_none;", pair, piece)
     end
+  end
+
+  def result(piece) = Unit.without(Unit.unadorned(piece.source[/\A[^{(]*/]), %w[static inline]).strip.delete_suffix(piece.name).strip
+
+  def twin(piece)
+    found = @functions.values.select { |other| !other.equal?(piece) && other.origin == piece.origin && result(other) != result(piece) && Answer.parameters(other.source) == Answer.parameters(piece.source) && literals(other.name).any? && literals(other.name) == literals(piece.name) }
+    found.first if found.size == 1
+  end
+
+  def literals(name)
+    @literals ||= @functions.values.select { |piece| @given[piece.name] }.filter_map do |piece|
+      call = body(piece)[/\A\{ return (.*) ; \}\z/, 1] or next
+      inner, list = calls(call).first
+      own = names(piece)
+      [inner, list.drop(own.size)] if inner && own.any? && list.first(own.size) == own && list.size > own.size
+    end.group_by(&:first).transform_values { |list| list.map(&:last).uniq.sort }
+    @literals.fetch(name, [])
   end
 
   def last(piece) = body(piece)[/\breturn ([^;]*) ; \}\z/, 1].to_s

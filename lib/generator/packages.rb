@@ -7,18 +7,20 @@ class Packages
 
   WASTE = "**/{gem_make.out,mkmf.log,Makefile,*.o,*.a,*.time}"
 
-  def initialize(directory, output, compiler, work)
+  def initialize(directory, zone, compiler)
     @directory = directory
     @compiler = compiler
-    @work = File.join(work, "rubygems")
-    @home = File.join(output, HOME)
-    @bin = File.join(output, "bin")
+    @zone = zone
+    @home = File.join(zone.output, HOME)
+    @bin = File.join(zone.output, "bin")
   end
 
   def write
-    FileUtils.mkdir_p([@bin, File.join(@home, "specifications")])
+    FileUtils.mkdir_p([@bin, File.join(@zone.published, "specifications"), File.dirname(@home)])
     specs = Dir.glob("*.gem", base: @directory).sort.map { |file| unpack(File.join(@directory, file)) }
     made = Crew.map(specs.select { |spec| spec.extensions.any? }) { |spec| build(spec) }
+    FileUtils.cp_r(@zone.published, @home)
+    specs.each { |spec| spec.executables.sort.each { |name| start(spec, name) } }
     made.each { |place, files| files.each { |file| bring(place, file) } }
   end
 
@@ -27,22 +29,21 @@ class Packages
   def unpack(file)
     package = Gem::Package.new(file)
     spec = package.spec
-    place = File.join(@home, "gems", spec.full_name)
+    place = File.join(@zone.published, "gems", spec.full_name)
     FileUtils.mkdir_p(place)
     package.extract_files(place)
-    File.write(File.join(@home, "specifications", spec.spec_name), spec.to_ruby_for_cache)
-    spec.executables.sort.each { |name| start(spec, name) }
+    File.write(File.join(@zone.published, "specifications", spec.spec_name), spec.to_ruby_for_cache)
     spec
   end
 
   def build(spec)
-    home = File.join(@work, spec.full_name)
+    home = @zone.built(spec.full_name)
     FileUtils.rm_rf(home)
     FileUtils.mkdir_p([File.join(home, "gems"), File.join(home, "specifications")])
-    FileUtils.cp_r(File.join(@home, "gems", spec.full_name), File.join(home, "gems"))
-    FileUtils.cp(File.join(@home, "specifications", spec.spec_name), File.join(home, "specifications"))
+    FileUtils.cp_r(File.join(@zone.published, "gems", spec.full_name), File.join(home, "gems"))
+    FileUtils.cp(File.join(@zone.published, "specifications", spec.spec_name), File.join(home, "specifications"))
     before = list(home)
-    ENV.update("MAKE" => "make CC=#{@compiler}", "GEM_HOME" => home, "GEM_PATH" => @home, "SOURCE_DATE_EPOCH" => "0")
+    @zone.rubygem(spec.full_name, @compiler)
     own = Gem::Specification.load(File.join(home, "specifications", spec.spec_name))
     own.base_dir = home
     Gem::Ext::Builder.new(own).build_extensions

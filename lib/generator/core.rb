@@ -52,7 +52,7 @@ class Core
     agree(lost - given)
     owners = units.flat_map { |_, unit| entries(unit) }.to_h
     makers = units.flat_map { |_, unit| unit.functions.flat_map { |piece| piece.text.scan(MAKER).flatten } }.uniq
-    @facts = Answer.new(units.map(&:last), owners, makers, Core.opened, Unit.preprocess(File.join(FIXED, "shapes.c"), flags)).facts
+    @facts = Answer.new(units.map(&:last), owners, makers, Core.opened, Unit.preprocess(File.join(FIXED, "shapes.c"), flags), given.to_h { |name| [name, true] }).facts
     units = Crew.map(units) { |object, unit| [object, finish(object, unit, given, owners)] }
     link(units, world, path)
   end

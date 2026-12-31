@@ -8,16 +8,15 @@ class Interpreter
     #!/bin/sh
     own=$(readlink -f "$0")
     root=${own%%/*/*}
-    export RUBYLIB="${RUBYLIB:+$RUBYLIB:}%<places>s"
     exec "$root/engine/%<program>s" -r"$root/engine/values.rb" %<first>s "$@"
   SHELL
   MAGIC = "\x7FELF".b
   PATIENCE = 10
 
-  def initialize(source, cruby, library, output, work)
-    @source, @cruby, @library, @output, @work = source, cruby, library, output, work
-    @tree = File.join(work, "source")
-    @recipe, @flags = %w[recipe.rb flags].map { |name| File.join(work, name) }
+  def initialize(source, cruby, library, zone)
+    @source, @cruby, @library, @output, @work = source, cruby, library, zone.output, zone.work
+    @tree = zone.picoruby
+    @recipe, @flags = %w[recipe.rb flags].map { |name| File.join(@work, name) }
   end
 
   def prepare
@@ -33,15 +32,17 @@ class Interpreter
     build(names)
     program = choose(programs(@tree), @work)
     place(program)
-    File.write(File.join(@output, "engine", "values.rb"), Values.new(program, Values.uses(@source)).text)
+    File.write(File.join(@output, "engine", "values.rb"), leading + Values.new(program, Values.uses(@source)).text)
   end
 
   private
 
+  def leading = "#{Library::PLACES.inspect}.each { |place| $LOAD_PATH.push(File.expand_path(\"../\#{place}\", __dir__)) }\n"
+
   def build(names)
     File.write(@recipe, Recipe.new(@tree, @library, names, @flags).text)
     log = "#{@output}.log"
-    environment = { "MRUBY_CONFIG" => @recipe, "SOURCE_DATE_EPOCH" => "0", "CFLAGS" => "-O2 -ffile-prefix-map=#{@tree}=." }
+    environment = { "MRUBY_CONFIG" => @recipe, "CFLAGS" => "-O2 -ffile-prefix-map=#{@tree}=." }
     done = system(environment, "rake", "--jobs", Etc.nprocessors.to_s, chdir: @tree, out: [log, "a"], err: [:child, :out])
     abort("PicoRuby does not build, see #{log}") unless done
   end
@@ -70,8 +71,7 @@ class Interpreter
     FileUtils.mkdir_p([engine, File.join(@output, "bin")])
     FileUtils.cp(program, engine)
     starter = File.join(@output, "bin", "ruby")
-    places = Library::PLACES.map { |place| "$root/#{place}" }.join(":")
-    File.write(starter, format(STARTER, places: places, program: File.basename(program), first: first.map { |feature| "-r#{feature}" }.join(" ")))
+    File.write(starter, format(STARTER, program: File.basename(program), first: first.map { |feature| "-r#{feature}" }.join(" ")))
     FileUtils.chmod(0o755, starter)
   end
 
