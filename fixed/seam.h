@@ -111,6 +111,7 @@ int side_known(void);
 void side_open(void);
 void side_forked(void);
 void side_waits(const char *const *names);
+void side_titles(const char *const *names, const char *const *titles);
 void root_keep(uintptr_t *room);
 void root_back(const uintptr_t *room);
 void root_fresh(uintptr_t end);

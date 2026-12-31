@@ -69,7 +69,9 @@ class Interpreter
 
   def scripts = Dir.glob(File.join(@source, "mrbgems", "**", "mrblib", "**", "*.rb")).sort
 
-  def waits(border) = Waits.new(@source, border).list
+  def waits(border) = Waits.new(@source, Waits.parted(border)).list
+
+  def frames(border) = Waits.new(@source, Waits.frames(border)).list
 
   def compilers = Dir.glob(File.join(@source, "mrbgems", "*compiler*", "src", "*.c")).sort.map { |file| File.binread(file) }.uniq
 

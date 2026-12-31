@@ -96,7 +96,7 @@ static struct { word from, into; } *forwards;
 static long forward_count;
 extern VALUE root_half(VALUE super);
 extern const struct root_lean { void *const *maker; VALUE *home; } root_leans[];
-extern const char *const root_spaces[], *const root_waits[];
+extern const char *const root_spaces[], *const root_waits[], *const root_frames[], *const root_titles[];
 VALUE rb_yield_splat(VALUE ary);
 
 static uint32_t maker(void) { return side_intern("__make__", 8); }
@@ -2813,6 +2813,7 @@ root_start(void *state)
     stack_end = (word)given_words;
     side_begin(state);
     side_waits(root_waits);
+    side_titles(root_frames, root_titles);
     side_zone_open();
     side_keep(opened = names_now());
 }

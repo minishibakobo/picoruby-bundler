@@ -5,6 +5,7 @@ require_relative "casts"
 require_relative "caught"
 require_relative "region"
 require_relative "indexed"
+require_relative "titles"
 require_relative "twin"
 require_relative "specials"
 require_relative "ceded"
@@ -53,6 +54,7 @@ class Core
     tags = @tags = Casts.tags(units.map(&:last), base, made: true)
     Reads.new([*units, *machine].map(&:last), tags - Core.opened)
     world = World.new(units.map(&:last), machine.map(&:last), @cruby.root)
+    world.titles = Titles.new([*units, *machine].map(&:last)) { |kind, text| Answer.seen(Answer.shapes(shapes), kind, text) }.list
     @half = Half.new([*units, *machine].map(&:last), given, world.tags, world.types)
     @noted = Casts.tags(units.map(&:last), @half.narrowed)
     units.each { |_, unit| @half.lend(unit) }
@@ -68,6 +70,7 @@ class Core
   end
 
   def join(units, world, path)
+    @titles = world.titles
     lost = symbols(units.map(&:first), "U") - symbols(units.map(&:first), "TDBRVWCi")
     @offered = offered(units) - symbols(units.map(&:first), "TDBRVWCi") - names_given - lost
     lost += @offered
@@ -730,6 +733,8 @@ class Core
       void *const *const root_lacks[] = { #{[*lacks.map { |name| "&#{name}" }, 0].join(", ")} };
       #{Passing.new(@cruby.root).text}
       const char *const root_waits[] = { #{@picoruby.waits(File.join(FIXED, "seat.h")).flatten.map { |word| "#{word.dump}, " }.join}0 };
+      const char *const root_frames[] = { #{@picoruby.frames(File.join(FIXED, "seat.h")).flatten.map { |word| "#{word.dump}, " }.join}0 };
+      const char *const root_titles[] = { #{@titles.map(&:dump).join(", ")} };
       const char *const root_yielded[] = { #{ceded.names.map { |name| "#{name.dump}, ".gsub("\\$", "$") }.join}0 };
       const struct root_class { unsigned long *place; const char *name; } root_classes[] = { #{kept.map { |name| "{&#{name}, \"#{name.sub(/\Arb_[a-z]/, "")}\"}" }.join(", ")}, {0, 0} };
     C
@@ -747,7 +752,7 @@ class World
   attr_accessor :spread, :relays, :shown
   attr_reader :wanted, :tags, :types, :told, :brief, :entered
   attr_writer :entry, :context, :specials, :locks
-  attr_accessor :caught, :twins
+  attr_accessor :caught, :twins, :titles
 
   def initialize(units, machine, root)
     @root = root

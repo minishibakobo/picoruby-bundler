@@ -389,6 +389,8 @@ int side_seated(void) { return seated; }
 int side_known(void) { return known; }
 int side_away(void) { return mine && mine->away && !seated; }
 
+#define FRAMES mrb_get_backtrace, mrb_get_packed_backtrace
+
 static int parted(void) { return mrb_task_across_c_boundary(mrb); }
 
 struct waiting {
@@ -453,7 +455,7 @@ struct waiter {
 };
 
 static void
-waiter_wrap(struct RClass *klass, const struct waiter *waiter)
+waiter_wrap(struct RClass *klass, const struct waiter *waiter, mrb_func_t door)
 {
     struct RClass *home = klass;
     mrb_method_t method;
@@ -463,7 +465,7 @@ waiter_wrap(struct RClass *klass, const struct waiter *waiter)
     method = mrb_method_search_vm(mrb, &home, waiter->word);
     if (home != klass || MRB_METHOD_UNDEF_P(method) || !MRB_METHOD_FUNC_P(method)) return;
     body = mrb_cptr_value(mrb, (void *)MRB_METHOD_FUNC(method));
-    proc = mrb_proc_new_cfunc_with_env(mrb, waiting_call, 1, &body);
+    proc = mrb_proc_new_cfunc_with_env(mrb, door, 1, &body);
     MRB_METHOD_FROM_PROC(method, proc);
     mrb_define_method_raw(mrb, klass, waiter->word, method);
 }
@@ -476,13 +478,11 @@ waiter_look(mrb_state *state, struct RBasic *object, void *data)
     return MRB_EACH_OBJ_OK;
 }
 
-void
-side_waits(const char *const *names)
+static void
+doors(const char *const *names, mrb_func_t door)
 {
     mrb_value list = mrb_ary_new_capa(mrb, 4096);
     int i;
-    seated = known = 1;
-    first = pthread_self();
     mrb_objspace_each_objects(mrb, waiter_look, &list);
     for (; names[0]; names += 2) {
         struct waiter waiter = {names[0], names[1], mrb_intern_cstr(mrb, names[1])};
@@ -492,9 +492,64 @@ side_waits(const char *const *names)
             const char *name = mrb_class_name(mrb, klass);
             size_t length = name ? strlen(name) : 0;
             if (length < size || strcmp(name + length - size, names[0]) || (length > size && name[length - size - 1] != ':')) continue;
-            waiter_wrap(klass, &waiter);
+            waiter_wrap(klass, &waiter, door);
             mrb_singleton_class_ptr(mrb, mrb_obj_value(klass));
-            waiter_wrap(mrb_singleton_class_ptr(mrb, mrb_obj_value(klass)), &waiter);
+            waiter_wrap(mrb_singleton_class_ptr(mrb, mrb_obj_value(klass)), &waiter, door);
         }
     }
+}
+
+void
+side_waits(const char *const *names)
+{
+    seated = known = 1;
+    first = pthread_self();
+    doors(names, waiting_call);
+}
+
+static mrb_sym title_run, title_loaded;
+
+static const char *
+file_of(const struct RProc *proc)
+{
+    return proc && !MRB_PROC_CFUNC_P(proc) && proc->body.irep ? mrb_debug_get_filename(mrb, proc->body.irep, 0) : NULL;
+}
+
+static mrb_sym
+title_of(mrb_callinfo *place)
+{
+    const char *file = file_of(place->proc), *around;
+    mrb_value given;
+    int run;
+    if (place->mid || !file) return 0;
+    given = mrb_gv_get(mrb, mrb_intern_lit(mrb, "$0"));
+    run = mrb_string_p(given) && !strcmp(file, RSTRING_CSTR(mrb, given));
+    if (!place->proc->upper) return run ? title_run : title_loaded;
+    around = file_of(place->proc->upper);
+    return run && (!around || strcmp(file, around)) ? title_run : 0;
+}
+
+static mrb_value
+titled_call(mrb_state *state, mrb_value self)
+{
+    struct waiting waiting = {(mrb_func_t)mrb_cptr(mrb_proc_cfunc_env_get(state, 0)), self};
+    struct mrb_context *context = state->c;
+    ptrdiff_t count = context->ci - context->cibase, i;
+    mrb_sym *titles = alloca((count + 1) * sizeof(mrb_sym));
+    mrb_bool failed = FALSE;
+    mrb_value told;
+    for (i = 0; i < count; i++) titles[i] = title_of(context->cibase + i);
+    for (i = 0; i < count; i++) if (titles[i]) context->cibase[i].mid = titles[i];
+    told = mrb_protect_error(state, waiting_body, &waiting, &failed);
+    for (i = 0; i < count; i++) if (titles[i]) context->cibase[i].mid = 0;
+    if (failed) mrb_exc_raise(state, told);
+    return told;
+}
+
+void
+side_titles(const char *const *names, const char *const *titles)
+{
+    title_run = mrb_intern_cstr(mrb, titles[0]);
+    title_loaded = mrb_intern_cstr(mrb, titles[1]);
+    doors(names, titled_call);
 }
