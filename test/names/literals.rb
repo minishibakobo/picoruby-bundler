@@ -2,6 +2,7 @@ require "prism"
 
 class Literals
   LIMIT = 10_000
+  UNKNOWN = Object.new.freeze
 
   def initialize(tree)
     @written = {}
@@ -9,7 +10,7 @@ class Literals
     read(tree)
   end
 
-  def known?(node) = value(node) != :unknown
+  def known?(node) = value(node) != UNKNOWN
 
   def value(node)
     case node
@@ -18,11 +19,11 @@ class Literals
     when Prism::IntegerNode then node.value
     when Prism::InterpolatedStringNode, Prism::InterpolatedSymbolNode then joined(node.parts)
     when Prism::EmbeddedStatementsNode then value(node.statements)
-    when Prism::StatementsNode, Prism::ParenthesesNode then node.compact_child_nodes.then { |nodes| nodes.one? ? value(nodes.first) : :unknown }
+    when Prism::StatementsNode, Prism::ParenthesesNode then node.compact_child_nodes.then { |nodes| nodes.one? ? value(nodes.first) : UNKNOWN }
     when Prism::ArrayNode then all(node.elements)
     when Prism::CallNode then called(node)
     when Prism::ConstantReadNode, Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode then held(node.name)
-    else :unknown
+    else UNKNOWN
     end
   end
 
@@ -40,7 +41,7 @@ class Literals
 
   def held(name)
     node = @written[name]
-    return :unknown if node.nil? || @reading.include?(name)
+    return UNKNOWN if node.nil? || @reading.include?(name)
 
     @reading << name
     value(node).tap { @reading.pop }
@@ -48,12 +49,12 @@ class Literals
 
   def all(nodes)
     values = nodes.map { |node| value(node) }
-    values.include?(:unknown) ? :unknown : values
+    values.include?(UNKNOWN) ? UNKNOWN : values
   end
 
   def joined(nodes)
     values = all(nodes)
-    values == :unknown ? values : values.join
+    values.equal?(UNKNOWN) ? values : values.join
   end
 
   def plain(result)
@@ -65,19 +66,20 @@ class Literals
   end
 
   def called(node)
-    return :unknown if node.receiver.nil? || node.block
+    return UNKNOWN if node.receiver.nil? || node.block
 
     receiver = value(node.receiver)
     arguments = all(node.arguments&.arguments.to_a)
-    return :unknown if receiver == :unknown || arguments == :unknown || [receiver, *arguments].flatten.any? { |part| part.is_a?(Integer) && part.abs > LIMIT }
-    return :unknown unless receiver.class.instance_method(node.name).owner.then { |owner| owner != Kernel && owner != BasicObject && owner != Object }
+    return UNKNOWN if receiver.equal?(UNKNOWN) || arguments.equal?(UNKNOWN) || [receiver, *arguments].flatten.any? { |part| part.is_a?(Integer) && part.abs > LIMIT }
+    method = receiver.class.instance_method(node.name)
+    return UNKNOWN if Object.method_defined?(node.name) && Object.instance_method(node.name).owner.equal?(method.owner)
 
     result = receiver.dup.public_send(node.name, *arguments)
     case result
     when String, Symbol, Array then plain(result)
-    else :unknown
+    else UNKNOWN
     end
   rescue StandardError
-    :unknown
+    UNKNOWN
   end
 end

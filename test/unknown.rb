@@ -102,7 +102,7 @@ Inputs.judged("check C") do
     changed = ChangedCRuby.new(work)
     changed.prepare
     invented = Invented.new(function: changed.function)
-    rubygem = invented.build(work, ruby: changed.ruby)
+    rubygem = invented.build(File.join(work, "rubygem"), ruby: changed.ruby)
     program = changed.program + invented.program
     file = File.join(work, "program.rb")
     File.write(file, program)
@@ -115,13 +115,14 @@ Inputs.judged("check C") do
     puts changed, "CRuby:", expected
     marked = MarkedPicoRuby.new(work)
     puts marked
-    bin = Inputs.generate(rubygem, File.join(work, "output"), ruby: changed.ruby, source: changed.source, picoruby: marked.source)
-    environment = { "PATH" => "#{bin}:#{Inputs.without_ruby(ENV.fetch("PATH"))}" }
-    ruby = File.join(bin, "ruby")
-    puts "an empty program:"
-    marked.prove(environment, ruby)
-    puts "the program that uses what was added:"
-    actual = marked.prove(environment, ruby, program)
-    raise Inputs::Failure, "PicoRuby:\n#{actual}" unless actual == expected
+    output = File.join(work, "output")
+    Inputs.generate(File.dirname(rubygem), output, ruby: changed.ruby, source: changed.source, picoruby: marked.source)
+    marked.on(output) do
+      puts "an empty program:"
+      marked.prove
+      puts "the program that uses what was added:"
+      actual = marked.prove(program)
+      raise Inputs::Failure, "PicoRuby:\n#{actual}" unless actual == expected
+    end
   end
 end

@@ -8,7 +8,7 @@ class TextScan
     @text, @file, @cruby, @picoruby = text, file, cruby, picoruby
   end
 
-  def findings = hunks + rows + lines + runs + quoted + embedded
+  def findings = hunks + rubygems + rows + runs + quoted + embedded
 
   private
 
@@ -16,15 +16,28 @@ class TextScan
     @text.each_line.with_index(1).filter_map { |line, number| Finding.new(@file, number, "line of a source replaced", line.strip) if line.match?(HUNK) }
   end
 
-  def rows
+  def rubygems
     found = @text.each_line.with_index(1).filter_map do |line, number|
-      names = row(line)
-      Finding.new(@file, number, "table of names", names.join(" ")) if names.any?
+      name = line[/\A[\s"'\-]*([\w.-]+)(?=$|["'\s:,(=])/, 1]
+      Finding.new(@file, number, "name of RubyGem", name) if name && @cruby.rubygem?(name)
     end
-    found.size > 1 ? found : found.select { |finding| finding.detail.split.any? { |name| @cruby.function?(name) || @cruby.qualified?(name) } }
+    found.map(&:detail).uniq.size > 1 ? found : []
+  end
+
+  def rows
+    lines = @text.each_line.with_index(1).reject { |line, _| line.strip.empty? }
+    found = lines.map { |line, number| [number, row(line)] }.reject { |_, names| names.empty? }
+    names = found.flat_map(&:last).uniq
+    sure = names.any? { |name| @cruby.function?(name) || @cruby.qualified?(name) }
+    return [] unless sure || (found.size > 1 && @cruby.table?(names, found.size == lines.size ? names.size : nil))
+
+    found.select { |_, row| row.any? { |name| @cruby.strong?(name) } || found.size == lines.size }.map { |number, row| Finding.new(@file, number, "table of names", row.join(" ")) }
   end
 
   def row(line)
+    whole = line.split(/[\s,"'`()]+/).select { |word| @cruby.qualified?(word) }
+    return whole if whole.any?
+
     fields = line.strip.delete_prefix("- ").split(/[\s,:=|;"'`\[\]{}()<>]+/).reject(&:empty?)
     names = fields.select { |field| @cruby.name?(field) || @cruby.qualified?(field) }
     return names if fields.any? && names.size == fields.size
@@ -35,9 +48,13 @@ class TextScan
   end
 
   def runs
+    return [] unless shell?
+
     @text.each_line.with_index(1).filter_map do |line, number|
-      names = line.split(/[\s;]+/).chunk_while { |*pair| pair.all? { |word| @cruby.name?(word) } }.find { |words| words.size > 1 && words.all? { |word| @cruby.name?(word) } }
-      Finding.new(@file, number, "table of names", names.join(" ")) if shell? && names && @cruby.table?(names) && (names.size > 2 || line.match?(/\bin\s/))
+      listed = line[/\bin\s+([^;]*)/, 1].to_s.split
+      runs = line.split(/[\s;]+/).chunk_while { |*pair| pair.all? { |word| @cruby.name?(word) } }
+      names = [listed, *runs].find { |words| words.all? { |word| @cruby.name?(word) } && @cruby.table?(words.uniq, words.equal?(listed) ? words.uniq.size : nil) }
+      Finding.new(@file, number, "table of names", names.join(" ")) if names
     end
   end
 
@@ -50,7 +67,7 @@ class TextScan
       match = Regexp.last_match
       line = match.pre_match.count("\n") + 1
       text = match.captures.values_at(0, 1, 3).compact.first
-      pieces = [text, *text.split(%r{(?<!\\)[/|#,]})]
+      pieces = text.scan(%r{\bs([/|#,])(.*?)(?<!\\)\1}).map(&:last)
       pieces.select { |piece| @picoruby.part?(piece) }.map { |piece| Finding.new(@file, line, "line of PicoRuby named", piece) } + ruby(text, line)
     end
   end
@@ -64,9 +81,5 @@ class TextScan
     tree = RubyScan.tree(text) or return []
     facts = RubyFacts.new(@cruby).tap { |list| list.read(tree) }
     RubyScan.new(tree, file: @file, line: line, cruby: @cruby, picoruby: @picoruby, facts: facts).findings
-  end
-
-  def lines
-    @text.each_line.with_index(1).filter_map { |line, number| Finding.new(@file, number, "line of PicoRuby named", line.strip) if @picoruby.line?(line) }
   end
 end

@@ -4,7 +4,7 @@ require_relative "picoruby_source"
 require_relative "repository"
 
 directory = File.expand_path(ARGV.fetch(0, Inputs::ROOT))
-cruby = CRubyNames.new
+cruby = CRubyNames.new(rubygems: Inputs.rubygem_names)
 source = Inputs.picoruby
 picoruby = PicoRubySource.load(source, "#{source}.names-#{RUBY_VERSION}")
 repository = Repository.new(directory, cruby, picoruby)

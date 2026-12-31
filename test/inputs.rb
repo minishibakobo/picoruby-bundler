@@ -1,10 +1,12 @@
 require "fileutils"
 require "open3"
 require "rbconfig"
+require "tmpdir"
+require "bundler"
 
 module Inputs
   ROOT = File.expand_path("..", __dir__)
-  CACHE = File.join(__dir__, "cache")
+  CACHE = File.expand_path(ENV["CHECK_CACHE"] || File.join(Dir.tmpdir, "picoruby-bundler-#{Process.uid}"))
   GENERATOR = File.join(ROOT, "bin", "generate")
   PICORUBY = "https://github.com/picoruby/picoruby"
   Failure = Class.new(StandardError)
@@ -32,8 +34,9 @@ module Inputs
     end
   end
 
-  def picoruby_copy(directory)
-    original = picoruby
+  def picoruby_copy(directory) = copy(picoruby, directory)
+
+  def copy(original, directory)
     FileUtils.mkdir_p(directory)
     Dir.children(original).sort.each { |file| FileUtils.cp_r(File.join(original, file), directory) unless file == ".git" }
     directory
@@ -69,10 +72,58 @@ module Inputs
     end
   end
 
-  def generate(rubygem, output, picoruby:, ruby: RbConfig.ruby, source: cruby_source)
+  def beside(name) = File.join(File.dirname(RbConfig.ruby), name)
+
+  def apps = Dir.glob("*/Gemfile", base: File.join(__dir__, "apps")).sort.map { |file| File.dirname(file) }
+
+  def lock(app)
+    placed(File.join(CACHE, "locks", app)) do |partial|
+      FileUtils.mkdir_p(partial)
+      FileUtils.cp(File.join(__dir__, "apps", app, "Gemfile"), partial)
+      shell({ "BUNDLE_GEMFILE" => File.join(partial, "Gemfile") }, RbConfig.ruby, beside("bundle"), "lock", chdir: partial)
+    end
+    File.join(CACHE, "locks", app, "Gemfile.lock")
+  end
+
+  def rubygem_names
+    locked = apps.flat_map { |app| Bundler::LockfileParser.new(File.read(lock(app))).specs.map(&:name) }
+    used = Dir.glob(File.join(CACHE, "locks", "*", "used")).sort.flat_map { |file| File.readlines(file).map { |line| line.split.first } }
+    (locked + used).uniq
+  end
+
+  def closure(versions)
+    Dir.mktmpdir do |work|
+      gemfile = File.join(work, "Gemfile")
+      File.write(gemfile, "source \"https://rubygems.org\"\n#{versions.map { |name, version| "gem #{name.dump}, #{version.dump}\n" }.join}")
+      shell({ "BUNDLE_GEMFILE" => gemfile, "BUNDLE_FORCE_RUBY_PLATFORM" => "true" }, RbConfig.ruby, beside("bundle"), "lock", chdir: work)
+      Bundler::LockfileParser.new(File.read("#{gemfile}.lock")).specs.map { |spec| [spec.name, spec.version.to_s] }.uniq
+    end
+  end
+
+  def fetch(versions, directory)
+    FileUtils.mkdir_p(directory)
+    kept = File.join(CACHE, "rubygems")
+    FileUtils.mkdir_p(kept)
+    waiting = versions.dup
+    lacking = []
+    Array.new(8) do
+      Thread.new do
+        while (name, version = waiting.shift)
+          file = "#{name}-#{version}.gem"
+          system(RbConfig.ruby, beside("gem"), "fetch", name, "--version", version, "--platform", "ruby", chdir: kept, out: File::NULL, err: File::NULL) unless File.exist?(File.join(kept, file))
+          File.exist?(File.join(kept, file)) ? FileUtils.cp(File.join(kept, file), directory) : lacking << "#{name} #{version}"
+        end
+      end
+    end.each(&:join)
+    raise Failure, "no source of these RubyGem packages\n#{lacking.sort.join("\n")}" if lacking.any?
+
+    directory
+  end
+
+  def generate(rubygems, output, picoruby:, ruby: RbConfig.ruby, source: cruby_source)
     raise Failure, "no generator at #{GENERATOR.delete_prefix("#{ROOT}/")}" unless File.file?(GENERATOR)
 
-    shell(ruby, GENERATOR, rubygem, source, picoruby, picoruby_revision, output)
+    shell(ruby, GENERATOR, rubygems, source, picoruby, picoruby_revision, output)
     raise Failure, "the generator made no bin/ruby" unless File.executable?(File.join(output, "bin", "ruby"))
 
     File.join(output, "bin")

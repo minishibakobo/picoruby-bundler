@@ -137,7 +137,7 @@ class RubyScan
 
   def named(node, name, scope)
     value = @literals.value(name)
-    owned(node, value, scope) unless value == :unknown
+    owned(node, value, scope) unless value == Literals::UNKNOWN
   end
 
   def owned(node, name, scope)
@@ -185,7 +185,7 @@ class RubyScan
 
       return node.slice if node.receiver && constant_of(node.receiver, nesting) && node.arguments&.arguments.to_a.any? { |argument| held?(argument) }
 
-      found = node.arguments&.arguments.to_a.map { |argument| @literals.value(argument) }.find { |value| value != :unknown && value.respond_to?(:to_sym) && @cruby.constant?(value.to_s) }
+      found = node.arguments&.arguments.to_a.map { |argument| @literals.value(argument) }.find { |value| value != Literals::UNKNOWN && value.respond_to?(:to_sym) && @cruby.constant?(value.to_s) }
       return found.to_s if found && node.receiver && constant_of(node.receiver, nesting)
 
       constant_of(node.receiver, nesting) if leads
@@ -251,7 +251,7 @@ class RubyScan
     if @facts.passing.include?(node.name) && (path = arguments.filter_map { |argument| constant_of(argument, scope.nesting) }.first)
       add(node, "class or module changed", "#{node.name} #{path}")
     end
-    compared(node, arguments)
+    compared(node, arguments, scope)
     replaced(node, arguments, values)
     dispatched(node, arguments)
     folded(node)
@@ -284,22 +284,29 @@ class RubyScan
 
   def included(arguments, scope) = arguments.grep(Prism::ConstantReadNode).flat_map { |argument| @facts.modules[resolve(argument.slice, scope.nesting)].to_a }
 
-  def compared(node, arguments)
+  def compared(node, arguments, scope)
     return unless @cruby.comparers.include?(node.name) && node.receiver
 
     pair = [node.receiver, *arguments]
     literals = pair.select { |part| @literals.known?(part) && !part.is_a?(Prism::ArrayNode) }
     return if literals.size == pair.size
 
-    words(literals).select { |word| @cruby.distinctive?(word) || @cruby.core?(word) }.each { |word| add(node, "name compared", word) }
+    if @cruby.equalities.include?(node.name)
+      pair.filter_map { |part| part.slice if (part.is_a?(Prism::ConstantReadNode) || part.is_a?(Prism::ConstantPathNode)) && @cruby.module?(resolve(part.slice, scope.nesting)) && !@facts.own.include?(resolve(part.slice, scope.nesting)) }.each { |name| add(node, "name compared", name) }
+    end
+
+    words(literals).select { |word| @cruby.strong?(word) }.each { |word| add(node, "name compared", word) }
+    words(literals).select { |word| @cruby.rubygem?(word) }.each { |word| add(node, "name of RubyGem", word) }
     gather(node, [:compare, (pair - literals).map(&:slice)], literals)
   end
 
   def replaced(node, arguments, values)
-    lines = values.grep(String).select { |value| @picoruby.part?(value) }
+    lines = locates?(node) ? values.grep(String).select { |value| @picoruby.part?(value) } : []
     patterns = arguments.grep(Prism::RegularExpressionNode).map(&:unescaped).select { |pattern| @cruby.substituters.include?(node.name) && @picoruby.matched?(pattern) }
     (lines + patterns).each { |text| add(node, "line of PicoRuby named", text) }
   end
+
+  def locates?(node) = [@cruby.substituters, @cruby.comparers, @cruby.finders].any? { |names| names.include?(node.name) }
 
   def rewritten(node)
     list = calls(node)
@@ -349,16 +356,16 @@ class RubyScan
   def folded(node)
     value = @literals.value(node)
     case value
-    when :unknown then nil
+    when Literals::UNKNOWN then nil
     when Array then tabular(node, value.flatten.map(&:to_s))
     else single(node, value.to_s)
     end
   end
 
-  def words(nodes) = nodes.map { |node| @literals.value(node) }.flatten.select { |value| value != :unknown && (value.is_a?(Symbol) || value.is_a?(String)) }.map(&:to_s)
+  def words(nodes) = nodes.map { |node| @literals.value(node) }.flatten.select { |value| value != Literals::UNKNOWN && (value.is_a?(Symbol) || value.is_a?(String)) }.map(&:to_s)
 
   def gather(node, key, literals)
-    entry = @gathered[key] ||= { node: node, words: [], least: key.include?(:rest) || key.include?(:keywords) ? 2 : 3 }
+    entry = @gathered[key] ||= { node: node, words: [], least: key.include?(:rest) ? 2 : 3, labels: key.include?(:keywords) }
     found = words(literals)
     entry[:words].concat(found)
   end
@@ -366,8 +373,8 @@ class RubyScan
   def report_gathered
     @gathered.each_value do |entry|
       names = entry[:words].uniq.select { |word| @cruby.name?(word) }
-      strong = names.count { |name| @cruby.distinctive?(name) }
-      add(entry[:node], "table of names", names.join(" ")) if strong > 1 || (@cruby.table?(names) && names.size >= entry[:least] && names.size == entry[:words].uniq.size)
+      strong = names.count { |name| @cruby.strong?(name) }
+      add(entry[:node], "table of names", names.join(" ")) if strong > 1 || (strong == 1 && !entry[:labels] && names.size >= entry[:least] && names.size == entry[:words].uniq.size)
     end
     prefixes(@tree)
   end
@@ -383,10 +390,21 @@ class RubyScan
   end
 
   def collection(node, scope)
-    parts = node.is_a?(Prism::HashNode) ? node.elements.grep(Prism::AssocNode).then { |pairs| [pairs.map(&:key), pairs.map(&:value)] } : [node.elements]
-    found = parts.map { |nodes| nodes.flat_map { |part| entries(part, scope) } }.any? { |names| tabular(node, names) }
+    found = [*lists(node, scope)].any? { |names, labels| tabular(node, names, labels: labels) }
+    keys = node.is_a?(Prism::HashNode) ? words(node.elements.grep(Prism::AssocNode).map(&:key)) : []
+    keys.select { |key| @picoruby.line?(key) }.each { |line| add(node, "line of PicoRuby named", line) }
+    items = node.is_a?(Prism::ArrayNode) ? words(node.elements) : keys
+    items.select { |key| @cruby.rubygem?(key) }.each { |key| add(node, "name of RubyGem", key) }
     node.compact_child_nodes.each { |child| visit(child, scope) } unless found
     true
+  end
+
+  def lists(node, scope)
+    return [[node.elements.flat_map { |part| entries(part, scope) }, false]] unless node.is_a?(Prism::HashNode)
+
+    pairs = node.elements.grep(Prism::AssocNode)
+    labels = pairs.all? { |pair| pair.operator_loc.nil? }
+    [[pairs.flat_map { |pair| entries(pair.key, scope) }, labels], [pairs.flat_map { |pair| entries(pair.value, scope) }, false]]
   end
 
   def entries(node, scope)
@@ -398,22 +416,22 @@ class RubyScan
       path = constant_of(node, scope.nesting) if node.is_a?(Prism::ConstantReadNode)
       return [path] if path
 
-      @literals.value(node).then { |value| value == :unknown || value.is_a?(Integer) ? [] : [value].flatten.map(&:to_s) }
+      @literals.value(node).then { |value| value == Literals::UNKNOWN || value.is_a?(Integer) ? [] : [value].flatten.map(&:to_s) }
     end
   end
 
-  def tabular(node, texts)
+  def tabular(node, texts, labels: false)
     names = texts.uniq.select { |text| @cruby.name?(text) }
-    lines = texts.select { |text| @picoruby.line?(text) }
-    add(node, "table of names", names.join(" ")) if @cruby.table?(names)
-    lines.each { |line| add(node, "line of PicoRuby named", line) }
-    @cruby.table?(names) || lines.any?
+    found = @cruby.table?(names, labels ? nil : texts.uniq.size)
+    add(node, "table of names", names.join(" ")) if found
+    found
   end
 
   def branches(node)
     literals = node.conditions.flat_map { |condition| condition.is_a?(Prism::WhenNode) ? condition.conditions : pattern_literals(condition.pattern) }
     found = words(literals)
-    tabular(node, found) || found.select { |word| @cruby.distinctive?(word) || @cruby.core?(word) }.each { |word| add(node, "name compared", word) }
+    found.select { |word| @cruby.rubygem?(word) }.each { |word| add(node, "name of RubyGem", word) }
+    tabular(node, found) || found.select { |word| @cruby.strong?(word) }.each { |word| add(node, "name compared", word) }
   end
 
   def pattern_literals(node)
@@ -423,8 +441,9 @@ class RubyScan
   def alternation(node)
     source = node.is_a?(Prism::RegularExpressionNode) ? node.unescaped.scrub : node.parts.map { |part| part.is_a?(Prism::StringNode) ? part.unescaped.scrub : HIDDEN }.join
     choices = source.gsub(/\\[AzZbBG]|\(\?[^:)]*:|[()^$]/, "").split("|").map { |choice| choice.gsub(/\\(\W)/, "\\1") }
+    choices.select { |choice| @cruby.rubygem?(choice) }.each { |choice| add(node, "name of RubyGem", choice) }
     names = choices.uniq.select { |choice| @cruby.name?(choice) }
-    add(node, "table of names", names.join(" ")) if @cruby.table?(names) && names.size * 2 > choices.size
+    add(node, "table of names", names.join(" ")) if @cruby.table?(names, choices.uniq.size) && names.size * 2 > choices.size
     source.scan(/\w+/).select { |word| @cruby.function?(word) && word.include?("_") }.each { |word| add(node, "name compared", word) }
   end
 
@@ -443,8 +462,8 @@ class RubyScan
   def listed(node, value)
     words = value.strip.split(/[\s,|;:]+/).uniq
     names = words.select { |word| @cruby.name?(word) }
-    strong = names.count { |name| @cruby.distinctive?(name) }
-    add(node, "table of names", names.join(" ")) if strong > 1 && names.size == words.size
+    least = value.strip.match?(/[\n,|;]/) ? 2 : 3
+    add(node, "table of names", names.join(" ")) if names.size == words.size && names.count { |name| @cruby.strong?(name) } >= least
   end
 
   def code(node, value, _scope)

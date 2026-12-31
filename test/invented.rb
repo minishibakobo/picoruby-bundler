@@ -19,8 +19,9 @@ class Invented
       FileUtils.mkdir_p(File.dirname(path))
       File.write(path, text)
     end
-    Inputs.shell(ruby, File.join(File.dirname(ruby), "gem"), "build", "#{@rubygem}.gemspec", "--output", "#{root}.gem", chdir: root)
-    "#{root}.gem"
+    FileUtils.mkdir_p(File.join(directory, "files"))
+    Inputs.shell(ruby, File.join(File.dirname(ruby), "gem"), "build", "#{@rubygem}.gemspec", "--output", "#{directory}/files/#{@rubygem}.gem", chdir: root)
+    "#{directory}/files/#{@rubygem}.gem"
   end
 
   def program = "require #{@rubygem.dump}\nputs #{@holder}.#{@entry}(20)\nputs #{@holder}.#{@call}(21)\n"

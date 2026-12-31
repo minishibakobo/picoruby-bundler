@@ -17,6 +17,8 @@ class CScan
     @held = held
     @calls = calls
     @own = @calls.select(&:body).map(&:callee)
+    @macros = macros
+    @calls.each { |call| expanded(call) }
     @calls.each { |call| call.body && call.depth.zero? ? definition(call) : use(call) }
     initializers
     declared
@@ -33,6 +35,26 @@ class CScan
     @text.each_line.with_index(@line) do |line, number|
       name = line[/\A\s*#\s*(?:define|undef)\s+(\w+)/, 1]
       add(number, "C function defined", name) if name && known?(name)
+    end
+  end
+
+  def macros
+    @text.gsub(/\\\n/, " ").scan(/^\s*#\s*define\s+(\w+)\(([^)]*)\)(.*)/).to_h { |name, parameters, body| [name, [parameters.split(",").map(&:strip), body]] }
+  end
+
+  def expanded(call)
+    parameters, body = @macros[call.callee]
+    return unless body
+
+    arguments = call.tokens.slice_when { |token, _| token.text == "," }.map { |part| part.reject { |token| token.text == "," }.map(&:text) }
+    parameters.zip(arguments).each do |parameter, argument|
+      next unless argument&.one?
+
+      word = argument.first
+      pasted = body.scan(/(\w*)\s*##\s*#{Regexp.escape(parameter)}\b(?:\s*##\s*(\w*))?|\b#{Regexp.escape(parameter)}\s*##\s*(\w+)/).map { |before, after, behind| "#{before}#{word}#{after}#{behind}" }
+      pasted.select { |name| known?(name) }.each { |name| add(call.line, "C function defined", name) }
+      named = body.match?(/(?<!#)#\s*#{Regexp.escape(parameter)}\b|\w*(?:SYM|intern)\w*\(\s*#{Regexp.escape(parameter)}\s*\)/) && body.scan(/(\w+)\s*\(/).flatten.any? { |callee| definer?(callee) }
+      add(call.line, "name defined from C", "#{call.callee} #{word}") if named && @cruby.name?(word.delete("\""))
     end
   end
 
@@ -92,7 +114,7 @@ class CScan
 
     if defines?(call)
       add(call.line, "name defined from C", "#{call.callee} #{names.join(" ")}")
-    elsif call.callee.match?(/cmp/i) && names.any? { |name| @cruby.distinctive?(name) }
+    elsif call.callee.match?(/cmp/i) && names.any? { |name| @cruby.strong?(name) }
       add(call.line, "name compared", names.join(" "))
     elsif call.depth.zero? && names.any? { |name| known?(name) }
       add(call.line, "table of names", names.join(" "))
@@ -131,10 +153,9 @@ class CScan
     index > 1 && list[index - 1].text == "(" && list[index + 1]&.text == ")" && list[index - 2].text.match?(/SYM|intern/)
   end
 
-  def defines?(call)
-    words = call.tokens.select { |token| token.kind == :word }.map(&:text)
-    call.callee.match?(/(?:\A|_)(?:un)?def(?:ine)?(?:_|\z)/i) || @cruby.effects.any? { |name| name.split("_", 2).last == call.callee.split("_", 2).last } || words.intersect?(@own)
-  end
+  def defines?(call) = definer?(call.callee) || call.tokens.select { |token| token.kind == :word }.map(&:text).intersect?(@own)
+
+  def definer?(callee) = callee.match?(/(?:\A|_)(?:un)?def(?:ine)?(?:_|\z)/i) || @cruby.effects.any? { |name| name.split("_", 2).last == callee.split("_", 2).last }
 
   def initializers
     @tokens.each_with_index do |token, index|
@@ -148,7 +169,7 @@ class CScan
       strings = inside.select { |part| part.kind == :quoted }.map { |part| part.text[1..-2] }.select { |text| @cruby.name?(text) }
       words = inside.select { |part| part.kind == :word }.map(&:text).select { |text| known?(text) }
       names = (strings + words).uniq
-      add(token.line, "table of names", names.join(" ")) if @cruby.table?(names)
+      add(token.line, "table of names", names.join(" ")) if @cruby.table?(names, (strings | words).size)
     end
   end
 end

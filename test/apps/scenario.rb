@@ -6,17 +6,27 @@ require "socket"
 require "tempfile"
 require "timeout"
 require "tmpdir"
+require_relative "../sandbox"
 require_relative "../traces"
 
 LIMIT = Integer(ENV["RUN_TIMEOUT"] || 120)
 ENGINE = ENV.reject { |name, _| name.match?(/\A(?:BUNDLE|BUNDLER|GEM|RUBY)/) }.merge("PATH" => "#{ARGV.fetch(0)}:#{ENV["PATH"]}", "RAILS_LOG_TO_STDOUT" => nil)
 
-def started(pid, command) = File.write(ARGV.fetch(1), "#{command.join(" ")}\t#{pid}\n", mode: "a")
+BOX = Sandbox.new(Integer(ARGV.fetch(1)))
+TRACES, PROCESSES = ARGV.drop(2)
+COUNT = Enumerator.produce(1, &:succ)
+
+def started(name, command)
+  pid = BOX.pid(name)
+  File.write(PROCESSES, "#{command.join(" ")}\t#{pid}\n", mode: "a") if PROCESSES
+  pid
+end
 
 def run(directory, *command)
-  Open3.popen2e(ENGINE, *command, chdir: directory, unsetenv_others: true, pgroup: true) do |input, output, thread|
-    started(thread.pid, command)
+  name = "step-#{COUNT.next}"
+  Open3.popen2e(ENGINE, *BOX.command(name, directory, *command), unsetenv_others: true, pgroup: true) do |input, output, thread|
     input.close
+    started(name, command)
     limiter = Thread.new { sleep(LIMIT) && Process.kill("KILL", -thread.pid) }
     text = output.read
     limiter.kill
@@ -32,13 +42,14 @@ def free_port = TCPServer.open("127.0.0.1", 0) { |server| server.addr[1] }
 
 def serve(directory, *command, port)
   Tempfile.create("server") do |log|
-    pid = Process.spawn(ENGINE, *command, port.to_s, chdir: directory, unsetenv_others: true, in: File::NULL, out: log.path, err: [:child, :out], pgroup: true)
-    started(pid, command)
+    name = "server"
+    pid = Process.spawn(ENGINE, *BOX.command(name, directory, *command, port.to_s), unsetenv_others: true, in: File::NULL, out: log.path, err: [:child, :out], pgroup: true)
+    inner = started(name, command)
     begin
       wait_for(port, pid, log.path)
       yield Net::HTTP.start("127.0.0.1", port, read_timeout: LIMIT)
-      stopped(pid, port) if ARGV[2]
-      Process.kill("TERM", pid)
+      stopped(inner, port) if TRACES
+      BOX.signal("TERM", inner)
       status = Timeout.timeout(LIMIT) { Process.wait2(pid).last }
       puts "== ended by TERM: #{status.termsig.inspect} #{status.exitstatus.inspect}"
     ensure
@@ -48,7 +59,7 @@ def serve(directory, *command, port)
 end
 
 def stopped(pid, port)
-  Traces.new(ARGV[2]).held(pid) do
+  Traces.new(TRACES).held(pid) do
     answer = Net::HTTP.start("127.0.0.1", port, read_timeout: 3) { |http| http.get("/up").code }
     abort("the server is not PicoRuby: it answers #{answer} while PicoRuby in it is stopped")
   rescue Net::ReadTimeout
@@ -101,6 +112,7 @@ def new_rails_app(work)
   end
   output, status = run(work, "rails", "new", app, "--skip-git")
   abort(output) unless status == 0 && !output.match?(/failed to load|aborted|LoadError/)
+  puts "== versions", File.read(File.join(app, "Gemfile.lock")).scan(/^ {4}(\S+) \((\d[\d.]*[^-)]*)/).uniq.map { |pair| pair.join(" ") }
   app
 end
 

@@ -17,13 +17,15 @@ end
 
 Inputs.judged("check B") do
   Dir.mktmpdir do |work|
-    rubygem = Invented.new.build(work)
-    picoruby = Inputs.picoruby_copy(File.join(work, "picoruby"))
+    rubygems = File.dirname(Invented.new.build(work))
     first, second = ["one", "the other"].map do |name|
-      output = File.join(work, name)
-      Inputs.generate(rubygem, output, picoruby: picoruby)
+      place = File.join(work, name)
+      picoruby = Inputs.picoruby_copy(File.join(place, "picoruby"))
+      source = Inputs.copy(Inputs.cruby_source, File.join(place, "cruby"))
+      output = File.join(place, "output")
+      Inputs.generate(rubygems, output, picoruby: picoruby, source: source)
       sleep(1.1)
-      contents(output)
+      contents(output).tap { FileUtils.rm_rf(place) }
     end
     different = (first.keys | second.keys).reject { |file| first[file] == second[file] }
     raise Inputs::Failure, "two outputs differ in #{different.size} files\n#{different.first(20).join("\n")}" if different.any?

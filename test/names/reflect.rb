@@ -55,8 +55,16 @@ substituters = own.select do |name|
   result == "axc" || text == "axc"
 end
 
+finders = own.select do |name|
+  absent = answer.call("abc", name, ["z"])
+  ["a", "b", "c", "abc"].any? { |text| ![nil, false, :none].include?(answer.call("abc", name, [text])) } && !absent
+end
+child = Class.new(String)
+equalities = Module.public_instance_methods.select do |name|
+  answer.call(String, name, [String]) == true && [answer.call(String, name, [child]), answer.call(child, name, [String])].all?(false)
+end
 leading, rising = [Class.new, Object.new].map do |start|
   start.public_methods.select { |name| answer.call(start, name, []).then { |result| Module === result } }
 end
 
-File.binwrite(ARGV.fetch(0), Marshal.dump([*facts, mutators, comparers, substituters, leading, rising]))
+File.binwrite(ARGV.fetch(0), Marshal.dump([*facts, mutators, comparers, substituters, leading, rising, finders, equalities]))

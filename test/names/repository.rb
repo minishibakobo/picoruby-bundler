@@ -13,7 +13,7 @@ class Repository
 
   def files
     @files ||= begin
-      output, status = Open3.capture2("git", "-C", @directory, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+      output, status = Open3.capture2("git", "-C", @directory, "ls-files", "-z", "--cached", "--others")
       status.success? ? output.split("\0").uniq.select { |file| File.symlink?(path(file)) || File.exist?(path(file)) }.sort : raise("no repository in #{@directory}")
     end
   end
@@ -67,7 +67,7 @@ class Repository
 
   def names_of_files
     files.group_by { |file| File.dirname(file) }.flat_map do |directory, list|
-      names = list.map { |file| File.basename(file, ".*") }.uniq.select { |name| @cruby.distinctive?(name) }
+      names = list.map { |file| File.basename(file, ".*") }.uniq.select { |name| @cruby.strong?(name) }
       names.size > 1 ? [Finding.new(directory, 1, "table of names", names.join(" "))] : []
     end
   end

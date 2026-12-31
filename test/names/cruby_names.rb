@@ -8,11 +8,13 @@ class CRubyNames
   WORD = /\A[[:alpha:]_][[:alnum:]_]*[?!=]?\z/
   QUALIFIED = /\A((?:::)?[A-Z]\w*(?:::[A-Z]\w*)*)(?:#|\.|::)([^\s:#.]+)\z/
 
-  attr_reader :mutators, :comparers, :substituters, :leading, :rising, :functions, :effects, :variables, :unloaded
+  attr_reader :mutators, :comparers, :substituters, :leading, :rising, :finders, :equalities, :functions, :effects, :variables, :unloaded
 
-  def initialize
-    @unloaded, core, modules, constants, @instance, @singleton, @ancestors, mutators, comparers, substituters, leading, rising = reflected
-    @mutators, @comparers, @substituters, @leading, @rising, @modules, @constants = [mutators, comparers, substituters, leading, rising, modules, constants].map(&:to_set)
+  def initialize(rubygems: [])
+    @rubygems = rubygems.to_set
+    @unloaded, core, modules, constants, @instance, @singleton, @ancestors, mutators, comparers, substituters, leading, rising, finders, equalities = reflected
+    @mutators, @comparers, @substituters, @leading, @rising, @finders, @equalities, @modules, @constants = [mutators, comparers, substituters, leading, rising, finders, equalities, modules, constants].map(&:to_set)
+    @ordinary = Set.new
     @core = core.to_set(&:to_s)
     read_library
     @methods = [@instance, @singleton].flat_map { |table| table.values.flatten }.to_set(&:to_s)
@@ -32,18 +34,22 @@ class CRubyNames
 
   def module?(path) = @modules.include?(path)
 
+  def rubygem?(text) = @rubygems.include?(text) && !@ordinary.include?(text)
+
   def function?(text) = @functions.include?(text)
 
-  def core?(text) = @core.include?(text) && word?(text)
-
-  def table?(names)
-    names.count { |name| distinctive?(name) || core?(name) } > 1 || names.size > 2
+  def table?(names, all = nil)
+    strong = names.count { |name| strong?(name) }
+    strong > 1 || (strong == 1 && names.size > 1 && names.size == all)
   end
 
-  def name?(text) = distinctive?(text) || (@methods.include?(text) && word?(text))
+  def name?(text) = constant_name?(text) || function?(text) || qualified?(text) || method_name?(text)
 
-  def distinctive?(text)
-    (@short.include?(text) && word?(text)) || @constants.include?(text.delete_prefix("::")) || function?(text) || qualified?(text) || (@methods.include?(text) && word?(text) && text.match?(/[^[:alnum:]]/))
+  def strong?(text)
+    return true if function?(text) || qualified?(text) || (constant_name?(text) && text.match?(/[[:lower:]]/))
+    return true if method_name?(text) && text.match?(/[?!=]\z/)
+
+    (constant_name?(text) || @core.include?(text) || text.include?("_")) && name?(text) && !@ordinary.include?(text)
   end
 
   def qualified?(text)
@@ -58,6 +64,10 @@ class CRubyNames
   def on_class?(path, method) = (@singleton[path].to_a + @instance[path].to_a).include?(method)
 
   private
+
+  def constant_name?(text) = (@short.include?(text) && word?(text)) || @constants.include?(text.delete_prefix("::"))
+
+  def method_name?(text) = @methods.include?(text) && word?(text)
 
   def word?(text) = text.size > 1 && text.match?(WORD)
 
@@ -75,7 +85,29 @@ class CRubyNames
 
   def read_library
     library = RbConfig::CONFIG.fetch("rubylibdir")
-    Dir.glob("**/*.rb", base: library).sort.each { |file| collect(Prism.parse_file(File.join(library, file)).value, []) }
+    Dir.glob("**/*.rb", base: library).sort.each do |file|
+      tree = Prism.parse_file(File.join(library, file)).value
+      collect(tree, [])
+      notice(tree, nil)
+    end
+  end
+
+  def notice(node, parent)
+    case node
+    when Prism::LocalVariableWriteNode, Prism::LocalVariableTargetNode, Prism::InstanceVariableWriteNode, Prism::RequiredParameterNode, Prism::OptionalParameterNode, Prism::RestParameterNode, Prism::KeywordRestParameterNode, Prism::BlockParameterNode, Prism::RequiredKeywordParameterNode, Prism::OptionalKeywordParameterNode
+      @ordinary << node.name.to_s.delete_prefix("@")
+    when Prism::StringNode, Prism::SymbolNode
+      word = node.unescaped.scrub
+      @ordinary << word if !passed?(parent) || word.match?(/\A[A-Z_\d]+\z/)
+    end
+    node.compact_child_nodes.each { |child| notice(child, node) }
+  end
+
+  def passed?(parent)
+    case parent
+    when Prism::CallNode, Prism::ArgumentsNode, Prism::BlockArgumentNode, Prism::AliasMethodNode, Prism::UndefNode then true
+    else false
+    end
   end
 
   def collect(node, nesting)
