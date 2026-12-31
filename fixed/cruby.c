@@ -131,6 +131,22 @@ far_name(ID id)
     return far_names[at].name;
 }
 
+static ID near_name(uint32_t name);
+
+static void
+names_meet(void)
+{
+    static uint32_t met;
+    if (starting) return;
+    while (met < side_names()) {
+        long length;
+        const char *text = side_spelling(++met, &length);
+        int range = 0;
+        rb_str_coderange_scan_restartable(text, text + length, rb_utf8_encoding(), &range);
+        if (range != ENC_CODERANGE_BROKEN) near_name(met);
+    }
+}
+
 static ID
 near_name(uint32_t name)
 {
@@ -858,6 +874,7 @@ frame_enter(struct frame *frame, struct call *call)
     frame->arena = side_arena();
     now = frame;
     epoch++;
+    names_meet();
 }
 
 static void
@@ -911,6 +928,7 @@ static word
 back(word v)
 {
     epoch++;
+    names_meet();
     return v;
 }
 
@@ -1620,7 +1638,8 @@ rb_const_set(VALUE space, ID name, VALUE val)
     if (starting && side_constant_p(v, far_name(name), 1)) {
         word old = side_constant_get(v, far_name(name));
         if (side_heir_p(old) && side_heir_p(held) && old != held) half_merge(held, old);
-        return;
+        if (side_space_p(old) || (side_kind(held) == KIND_FOREIGN && near_own(rb_obj_class(val)))) return;
+        if (v == side_outermost()) side_zone_keep(far_name(name), old);
     }
     settle();
     side_constant_set(v, far_name(name), held);
@@ -1937,6 +1956,7 @@ root_start(void *state)
     for (i = 0; root_inits[i]; i++) root_try(root_inits[i], "Init");
     classes_set();
     frame_leave(&frame, side_constant(KIND_NIL));
+    side_zone_close();
     starting = 0;
     side_collect_stop(0);
 }

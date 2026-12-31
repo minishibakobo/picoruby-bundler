@@ -95,6 +95,7 @@ side_type(word v)
 
 int side_single_p(word v) { return mrb_sclass_p(value(v)); }
 int side_heir_p(word v) { return mrb_class_p(value(v)); }
+int side_space_p(word v) { return mrb_class_p(value(v)) || mrb_module_p(value(v)); }
 
 word
 side_constant(enum kind kind)
@@ -110,6 +111,8 @@ side_constant(enum kind kind)
 word side_name(uint32_t name) { return mrb_symbol_value(name).w; }
 uint32_t side_name_of(word v) { return mrb_symbol(value(v)); }
 uint32_t side_intern(const char *text, long length) { return mrb_intern(mrb, text, length); }
+
+uint32_t side_names(void) { return mrb_presym_max() + mrb->symidx; }
 
 const char *
 side_spelling(uint32_t name, long *length)
@@ -688,6 +691,43 @@ side_path(word klass)
 }
 
 word side_outermost(void) { return klass_word(mrb->object_class); }
+
+static struct RClass *zone;
+static struct RProc *scope;
+
+void
+side_zone_keep(uint32_t name, word v)
+{
+    if (!zone) {
+        zone = mrb_module_new(mrb);
+        mrb_gc_register(mrb, mrb_obj_value(zone));
+    }
+    mrb_const_set(mrb, mrb_obj_value(zone), name, value(v));
+}
+
+static int
+zone_enter(mrb_state *state, struct RBasic *object, void *data)
+{
+    struct RProc *proc = (struct RProc *)object;
+    if (object->tt != MRB_TT_PROC || proc == scope || MRB_PROC_CFUNC_P(proc)) return MRB_EACH_OBJ_OK;
+    if (!proc->upper || proc->upper->upper || MRB_PROC_CFUNC_P(proc->upper)) return MRB_EACH_OBJ_OK;
+    if (!scope->upper) scope->upper = proc->upper;
+    proc->upper = scope;
+    mrb_field_write_barrier(mrb, object, (struct RBasic *)scope);
+    return MRB_EACH_OBJ_OK;
+}
+
+void
+side_zone_close(void)
+{
+    if (!zone) return;
+    scope = mrb_proc_new(mrb, NULL);
+    mrb_gc_register(mrb, mrb_obj_value(scope));
+    scope->upper = NULL;
+    scope->flags = MRB_PROC_SCOPE | MRB_PROC_CREF;
+    scope->e.target_class = zone;
+    mrb_objspace_each_objects(mrb, zone_enter, NULL);
+}
 
 word side_variable(word v, uint32_t name) { return kept(mrb_iv_get(mrb, value(v), name)); }
 int side_variable_p(word v, uint32_t name) { return mrb_iv_defined(mrb, value(v), name); }

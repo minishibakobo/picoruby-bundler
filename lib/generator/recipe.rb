@@ -4,6 +4,7 @@ class Recipe
   Part = Data.define(:name, :features, :brings)
 
   DEFINED = /\bmrb_define_(class|module)(?:_id)?\s*\(\s*\w+\s*,\s*(?:MRB_SYM\(\s*(\w+)\s*\)|"(\w+)")/
+  NAMES = %w[MRB_USE_ALL_SYMBOLS].freeze
   LOADER = File.expand_path("../../fixed/loader", __dir__)
 
   def initialize(tree, library, names, flags)
@@ -17,6 +18,7 @@ class Recipe
       MRuby.each_target do |build|
         next unless build.name == "host"
 
+        build.compilers.each { |compiler| compiler.defines.push(*#{NAMES.inspect}) }
         build.gems.each(&:setup)
         build.gems.setup_dependencies(build)
         late = #{late.sort.inspect}
