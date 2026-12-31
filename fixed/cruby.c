@@ -2627,7 +2627,7 @@ far_pass(word hash)
 VALUE
 root_pass_own(VALUE self)
 {
-    rb_check_frozen(self);
+    if (side_frozen(outward(self))) rb_error_frozen_object(self);
     side_pass(outward(self), 0);
     return self;
 }
@@ -2637,7 +2637,7 @@ root_pass_each(int argc, const VALUE *argv, VALUE self)
 {
     int i;
     rb_check_arity(argc, 1, UNLIMITED_ARGUMENTS);
-    rb_check_frozen(self);
+    if (side_frozen(outward(self))) rb_error_frozen_object(self);
     for (i = 0; i < argc; i++) {
         ID name = rb_to_id(argv[i]);
         if (side_pass(outward(self), far_name(name)) < 0) rb_name_error(name, "undefined method '%" PRIsVALUE "' for %" PRIsVALUE, ID2SYM(name), self);
