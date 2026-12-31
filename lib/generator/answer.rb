@@ -738,7 +738,7 @@ class Answer
 
   def held = @held ||= @units.flat_map(&:pieces).filter_map { |piece| [$1, $2] if piece.kind == :tag && piece.text =~ /\Astruct\s+(\w+)\s*\{.*\bvoid\s*\*\s*(\w+)\s*;/m && @kinds.include?($1) }.uniq
 
-  def nested(text) = calls(text).flat_map { |name, list| [[name, list], *nested(list.join(" , "))] }
+  def nested(text) = (@nested ||= {})[text] ||= calls(text).flat_map { |name, list| [[name, list], *nested(list.join(" , "))] }
 
   def opening?(piece, place)
     @opening ||= {}
@@ -819,7 +819,7 @@ class Answer
       next unless made[:self] == own && last(piece).match?(/\A\w+ \( #{own} , #{made[:kept]} \)\z/)
 
       @twice << piece.name
-      @facts[piece.name] = Fact.new(piece.name, piece.source, "if (root_beside(#{own}) && root_owned((void *)#{piece.name}, #{own})) return root_own((void *)#{piece.name}, #{own}, 0, (const unsigned long[]){0});", [])
+      @facts[piece.name] = Fact.new(piece.name, piece.source, "extern int root_beside(unsigned long); if (root_beside(#{own}) && root_owned((void *)#{piece.name}, #{own})) return root_own((void *)#{piece.name}, #{own}, 0, (const unsigned long[]){0});", [])
     end
   end
 
