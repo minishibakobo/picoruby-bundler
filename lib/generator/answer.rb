@@ -48,6 +48,7 @@ class Answer
     makings
     marks
     places
+    searches
   end
 
   private
@@ -63,7 +64,7 @@ class Answer
       elsif seen[name] then "\\k<#{name}>"
       else
         seen[name] = true
-        "(?<#{name}>#{{ "any" => "\\b[A-Za-z_]\\w*\\b", "list" => LIST.source, "rest" => "[^{}]*" }.fetch(word[/\A[a-z]+/])})"
+        "(?<#{name}>#{{ "any" => "\\b[A-Za-z_]\\w*\\b", "list" => LIST.source.gsub("round", "round_#{name}"), "rest" => "[^{}]*" }.fetch(word[/\A[a-z]+/])})"
       end
     end
     piece.name.start_with?("whole_") ? /\A#{parts.join}\z/ : /#{parts.join}/
@@ -191,6 +192,18 @@ class Answer
       target = callee(piece, found[:name]) or next
       own, place = names(target)
       add(target, "if (root_near(#{own})) return root_member(#{own}, #{place});")
+    end
+  end
+
+  def searches
+    @functions.each_value do |piece|
+      found = seen("part_sought", body(piece)) or next
+      target = @functions[[piece.origin.to_s, found[:name]]] or next
+      list = Answer.split(found[:given])
+      own = names(target)
+      next unless names(piece) == list[0..-2] && list.last.start_with?("&") && own.size == list.size && Answer.parameters(target.source).last.last.include?("*")
+
+      add(target, "if (!#{own.last}) return root_sought(#{Answer.label(piece.name)}, #{listed(own[0..-2])});", piece)
     end
   end
 

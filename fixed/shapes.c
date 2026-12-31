@@ -54,3 +54,12 @@ VALUE whole_copy(void)
     VALUE any_kept = any_make(list_given);
     return any_name(any_kept, any_from);
 }
+
+VALUE part_sought(void)
+{
+    VALUE any_kept = any_name(list_given);
+    if (!RB_UNDEF_P(any_kept)) {
+        return any_kept;
+    }
+    return any_miss(list_rest);
+}

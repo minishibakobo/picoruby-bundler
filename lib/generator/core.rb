@@ -191,6 +191,7 @@ class Core
     unit.pieces.each { |piece| extern(piece) if %i[function prototype].include?(piece.kind) && given[piece.name] && piece.origin != PRELUDE }
     lend(unit, owners)
     answer(unit)
+    literal(unit, given)
     own(unit, owners)
     unit.trim(flags_plain)
     save(object, unit)
@@ -232,6 +233,26 @@ class Core
 
       lent(known[inner], piece.name, places, false, unit)
       told(known, known[inner], piece.name, parameters(known[inner].source[/\A[^{]*/]).values_at(*places), unit)
+    end
+  end
+
+  def literal(unit, given)
+    known = unit.functions.to_h { |piece| [piece.name, piece] }
+    found = unit.pieces.select { |piece| given[piece.name] && piece.source }.filter_map do |piece|
+      name, list = lone(piece)
+      inner = known[name] or next
+      own, all, values = Answer.parameters(piece.source).map(&:first), Answer.parameters(inner.source || "").map(&:first), Answer.split(list)
+      next unless own.any? && inner.state.is_a?(Array) && inner.state[1].text.strip == "{" && values.first(own.size) == own && values.size > own.size && values.size == all.size
+      next unless values.drop(own.size).all? { |value| value.match?(/\A[()\s\w-]*\d[()\s]*\z/) }
+
+      [inner, "if (#{all.zip(values).drop(own.size).map { |name, value| "#{name} == (#{value})" }.join(" && ")}) return #{piece.name}(#{all.first(own.size).join(", ")});", piece]
+    end
+    found.group_by(&:first).each do |inner, list|
+      heads = list.map { |_, _, piece| "#{piece.source[/\A[^{]*/]};" }
+      inner.state[1].text = "{ #{list.map { |entry| entry[1] }.join(" ")}"
+      unit.assemble(inner)
+      place = unit.pieces.index(inner)
+      unit.pieces.insert(place, *heads.map { |text| Unit::Piece.new(text, :prototype, nil, inner.origin) })
     end
   end
 

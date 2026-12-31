@@ -1458,6 +1458,34 @@ rb_protect(VALUE (*body)(VALUE), VALUE data, int *state)
     return error ? Qnil : result;
 }
 
+struct sought {
+    void *body;
+    const VALUE *argv;
+};
+
+static VALUE
+sought_body(VALUE data)
+{
+    struct sought *sought = (struct sought *)data;
+    const VALUE *argv = sought->argv;
+    return ((VALUE (*)(VALUE, VALUE, VALUE, VALUE, VALUE, VALUE))sought->body)(argv[0], argv[1], argv[2], argv[3], argv[4], argv[5]);
+}
+
+VALUE
+root_sought(void *body, int argc, const VALUE *argv)
+{
+    VALUE all[6] = {0};
+    struct sought sought = {body, all};
+    int error;
+    VALUE result;
+    if (argc > 6) absent("search");
+    memcpy(all, argv, argc * sizeof(VALUE));
+    result = attempt(sought_body, (VALUE)&sought, &error);
+    if (!error) return result;
+    if (RTEST(rb_obj_is_kind_of(result, rb_eNameError))) return Qundef;
+    rb_exc_raise(result);
+}
+
 void rb_jump_tag(int state) { rb_exc_raise(rb_errinfo()); }
 
 struct telling {
@@ -1551,7 +1579,7 @@ void
 }
 
 VALUE rb_const_get(VALUE space, ID name) { word v = outward(space); uint32_t far = far_name(name); return in(BACK(AWAY(side_constant_get(v, far)))); }
-VALUE rb_const_get_at(VALUE space, ID name) { return rb_const_get(space, name); }
+VALUE rb_const_get_at(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 1) ? rb_const_get(space, name) : rb_funcall(space, rb_intern("const_missing"), 1, RB_ID2SYM(name)); }
 VALUE rb_const_get_from(VALUE space, ID name) { return rb_const_get(space, name); }
 int rb_const_defined(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 0); }
 int rb_const_defined_at(VALUE space, ID name) { return !starting && side_constant_p(outward(space), far_name(name), 1); }
