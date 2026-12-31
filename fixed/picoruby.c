@@ -67,6 +67,16 @@ foreign_free(mrb_state *state, void *place)
 
 static const mrb_data_type foreign_type = {"foreign", foreign_free};
 
+static int
+foreign_step(mrb_state *state, struct RBasic *object, void *data)
+{
+    struct RData *held = (struct RData *)object;
+    if (!mrb_object_dead_p(state, object) && object->tt == MRB_TT_CDATA && held->type == &foreign_type && held->data) ((void (*)(void *))data)(held->data);
+    return MRB_EACH_OBJ_OK;
+}
+
+void side_foreign_each(void (*step)(void *)) { mrb_objspace_each_objects(mrb, foreign_step, (void *)step); }
+
 static void natives_begin(void);
 
 void
@@ -437,6 +447,30 @@ side_list_set(word v, const word *values, long length)
         ary->frozen = frozen;
     }
     for (i = 0, held = length; i < held; i++) ARY_PTR(ary)[i] = value(values[i]);
+    mrb_write_barrier(mrb, (struct RBasic *)ary);
+}
+
+void
+side_list_length(word v, long length)
+{
+    struct RArray *ary = mrb_ary_ptr(value(v));
+    unsigned int frozen = ary->frozen;
+    if (length == ARY_LEN(ary)) return;
+    ary->frozen = 0;
+    mrb_ary_resize(mrb, value(v), length);
+    ary->frozen = frozen;
+}
+
+void
+side_list_put(word v, long place, const word *values, long count)
+{
+    struct RArray *ary = mrb_ary_ptr(value(v));
+    unsigned int frozen = ary->frozen;
+    long i;
+    ary->frozen = 0;
+    mrb_ary_modify(mrb, ary);
+    ary->frozen = frozen;
+    for (i = 0; i < count; i++) ARY_PTR(ary)[place + i] = value(values[i]);
     mrb_write_barrier(mrb, (struct RBasic *)ary);
 }
 

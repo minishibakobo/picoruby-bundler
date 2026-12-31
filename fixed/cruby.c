@@ -6,7 +6,10 @@
 #include "gc/gc.h"
 #include "gc/gc_impl.h"
 #include <dlfcn.h>
+#include <errno.h>
 #include <locale.h>
+#include <malloc.h>
+#include <signal.h>
 #include <stdio.h>
 #include <sys/mman.h>
 #include "seam.h"
@@ -521,6 +524,69 @@ text_close(struct view *view)
     if (view->born && (str->basic.flags & RSTRING_FSTR)) side_keep(view->object);
 }
 
+#include "pages.h"
+
+static int
+lone(const struct RArray *ary)
+{
+    return ary->basic.flags && !(ary->basic.flags & (RARRAY_EMBED_FLAG | RUBY_ELTS_SHARED));
+}
+
+static struct sheet *
+list_sheet(struct view *view)
+{
+    struct RArray *ary = (struct RArray *)BODY(view);
+    struct sheet *sheet = lone(ary) ? sheet_of(ary->as.heap.ptr) : NULL;
+    return sheet && sheet->object == view->object && sheet->place == ary->as.heap.ptr ? sheet : NULL;
+}
+
+static void
+list_apart(struct view *view)
+{
+    struct RArray *ary = (struct RArray *)BODY(view);
+    struct sheet *sheet;
+    if (ary->basic.flags & RARRAY_EMBED_FLAG || list_sheet(view)) return;
+    if ((sheet = sheet_of(ary->as.heap.ptr))) sheet_whole(sheet);
+}
+
+static void
+list_stamp(struct view *view)
+{
+    struct RBasic *basic = (struct RBasic *)BODY(view);
+    int hidden = basic->flags && !basic->klass;
+    stamp(view, T_ARRAY);
+    if (hidden) *(VALUE *)&basic->klass = 0;
+}
+
+static void
+list_set(struct view *view, VALUE *place, long room, long count)
+{
+    struct RArray *ary = (struct RArray *)BODY(view);
+    free(view->copy);
+    view->copy = NULL;
+    view->count = count;
+    ary->as.heap.ptr = place;
+    ary->as.heap.aux.capa = room;
+    ary->as.heap.len = count;
+    list_stamp(view);
+}
+
+static int
+list_guarded(struct view *view, long count)
+{
+    struct RArray *ary = (struct RArray *)BODY(view);
+    struct sheet *sheet = list_sheet(view);
+    if (!sheet) return 0;
+    if (sheet->dirty) sheet_send(sheet, RARRAY_LEN(BODY(view)));
+    if (count <= sheet->room) {
+        sheet_shut(sheet, count);
+        list_set(view, sheet->place, ary->as.heap.aux.capa > count ? ary->as.heap.aux.capa : sheet->room, count);
+        return 1;
+    }
+    sheet_whole(sheet);
+    return 0;
+}
+
 static void
 list_seen(struct view *view)
 {
@@ -535,29 +601,43 @@ list_seen(struct view *view)
 static void
 list_open(struct view *view)
 {
+    struct sheet *sheet;
     struct RArray *ary = (struct RArray *)BODY(view);
     const word *words;
     VALUE *place;
     long count, i;
     side_list(view->object, &words, &count);
+    if (list_guarded(view, count)) return;
     if (view->copy && view->count == count && !memcmp(view->copy, words, count * sizeof(word))) {
         if (side_frozen(view->object)) ary->basic.flags |= RUBY_FL_FREEZE;
         return;
     }
+    if (count > LARGE) {
+        if (lone(ary) && ary->as.heap.ptr) discard((void *)ary->as.heap.ptr);
+        if ((sheet = sheet_spare(view->object, count))) {
+            list_set(view, sheet->place, sheet->room < count + count / 4 ? sheet->room : count + count / 4, count);
+            return;
+        }
+        place = pages((count + count / 4) * sizeof(VALUE));
+        if (!place) side_no_memory();
+        list_set(view, place, count + count / 4, count);
+        if (!sheet_guards(place, view->object, count, 0)) rb_bug("no page for an Array");
+        return;
+    }
     list_seen(view);
-    if (ary->basic.flags && !(ary->basic.flags & (RARRAY_EMBED_FLAG | RUBY_ELTS_SHARED)) && ary->as.heap.aux.capa >= count) {
+    if (lone(ary) && ary->as.heap.aux.capa >= count) {
         place = (VALUE *)ary->as.heap.ptr;
     }
     else {
-        if (ary->basic.flags && !(ary->basic.flags & (RARRAY_EMBED_FLAG | RUBY_ELTS_SHARED)) && ary->as.heap.ptr) discard((void *)ary->as.heap.ptr);
-        place = side_allocate((count + 1) * sizeof(VALUE));
+        if (lone(ary) && ary->as.heap.ptr) discard((void *)ary->as.heap.ptr);
+        place = pages((count + 1) * sizeof(VALUE));
         if (!place) side_no_memory();
         ary->as.heap.aux.capa = count;
     }
     for (i = 0; i < count; i++) place[i] = in(view->copy[i]);
     ary->as.heap.ptr = place;
     ary->as.heap.len = count;
-    stamp(view, T_ARRAY);
+    list_stamp(view);
 }
 
 static word *
@@ -576,10 +656,18 @@ list_close(struct view *view)
     struct RArray *ary = (struct RArray *)raw;
     long count = RARRAY_LEN(raw);
     const VALUE *values = rb_array_const_ptr(raw);
-    word *words = words_of(values, count);
-    if (view->born || count != view->count || memcmp(words, view->copy, count * sizeof(word))) side_list_set(view->object, words, count);
+    word *words;
+    struct sheet *sheet = view->born ? NULL : list_sheet(view);
+    if (sheet) {
+        sheet_send(sheet, count);
+        view->count = count;
+        marks_close(view);
+        return;
+    }
+    words = words_of(values, count);
+    if (view->born || !view->copy || count != view->count || memcmp(words, view->copy, count * sizeof(word))) side_list_set(view->object, words, count);
     if (ary->basic.flags & RUBY_ELTS_SHARED) {
-        VALUE *place = side_allocate((count + 1) * sizeof(VALUE));
+        VALUE *place = pages((count + 1) * sizeof(VALUE));
         if (!place) side_no_memory();
         memcpy(place, values, count * sizeof(VALUE));
         ary->basic.flags &= ~RUBY_ELTS_SHARED;
@@ -587,7 +675,12 @@ list_close(struct view *view)
         ary->as.heap.aux.capa = count;
     }
     free(words);
-    list_seen(view);
+    if (count > LARGE && lone(ary) && sheet_guards((VALUE *)ary->as.heap.ptr, view->object, count, 1)) {
+        free(view->copy);
+        view->copy = NULL;
+        view->count = count;
+    }
+    else list_seen(view);
     marks_close(view);
 }
 
@@ -885,11 +978,15 @@ root_note(VALUE v, size_t size)
 static void
 settle(void)
 {
+    int i;
+    struct sheet *sheet;
+    if (sheets) for (i = 0; i < waiting_count; i++) if (waiting[i]->kind == KIND_LIST) list_apart(waiting[i]);
     while (waiting_count > 0) {
         struct view *view = waiting[--waiting_count];
         view->fresh = 0;
         view_close(view);
     }
+    for (sheet = sheets; sheet; sheet = sheet->next) if (sheet->dirty) sheet_send(sheet, sheet->count);
 }
 
 static void
@@ -997,14 +1094,14 @@ frame_leave(struct frame *frame, word kept)
         frame->views = view->line;
         for (place = slot(view->object); *place != view; place = &(*place)->next) ;
         *place = view->next;
-        if (view->kind == KIND_LIST && !(((struct RBasic *)raw)->flags & (RARRAY_EMBED_FLAG | RUBY_ELTS_SHARED))) side_release((void *)((struct RArray *)raw)->as.heap.ptr);
+        if (view->kind == KIND_LIST && !(((struct RBasic *)raw)->flags & (RARRAY_EMBED_FLAG | RUBY_ELTS_SHARED))) release((void *)((struct RArray *)raw)->as.heap.ptr);
         else if (view->kind == KIND_INTEGER) rb_gc_obj_free(NULL, raw);
         view_free(view);
     }
     while ((scrap = frame->scraps)) {
         frame->scraps = scrap->next;
         if (inside((word)scrap->place)) view_free(VIEW((VALUE)scrap->place));
-        else side_release(scrap->place);
+        else release(scrap->place);
         free(scrap);
     }
     now = frame->below;
@@ -1018,7 +1115,7 @@ far_release(void *place)
     struct view *view = place;
     releasing++;
     if (view->lasts) half_drop(view);
-    else rb_gc_obj_free(NULL, BODY(view));
+    else if (((struct RBasic *)BODY(view))->flags) rb_gc_obj_free(NULL, BODY(view));
     view_free(view);
     releasing--;
 }
@@ -2398,9 +2495,9 @@ allocated(void *place)
     return place;
 }
 
-void *rb_gc_impl_malloc(void *space, size_t size, bool allowed) { return allocated(side_allocate(size ? size : 1)); }
-void *rb_gc_impl_calloc(void *space, size_t size, bool allowed) { return memset(allocated(side_allocate(size ? size : 1)), 0, size); }
-void *rb_gc_impl_realloc(void *space, void *place, size_t size, size_t held, bool allowed) { return allocated(side_reallocate(place, size ? size : 1)); }
+void *rb_gc_impl_malloc(void *space, size_t size, bool allowed) { return allocated(pages(size)); }
+void *rb_gc_impl_calloc(void *space, size_t size, bool allowed) { return memset(allocated(pages(size)), 0, size); }
+void *rb_gc_impl_realloc(void *space, void *place, size_t size, size_t held, bool allowed) { return allocated(resized(place, size)); }
 
 static void
 freed_look(void *place)
@@ -2416,7 +2513,7 @@ void
 rb_gc_impl_free(void *space, void *place, size_t size)
 {
     if (place) freed_look(place);
-    side_release(place);
+    release(place);
 }
 
 void rb_gc_impl_adjust_memory_usage(void *space, ssize_t change) { side_weight(change); }
@@ -2466,7 +2563,26 @@ rb_gc_impl_user_gc_disabled_set(void *space, bool stopped)
     return was;
 }
 
-void rb_gc_impl_shutdown_call_finalizer(void *space) { AWAY(side_collect()); }
+static void
+finalize(void *place)
+{
+    struct RBasic *raw = (struct RBasic *)BODY((struct view *)place);
+    if (!raw->flags || !rb_gc_shutdown_call_finalizer_p((VALUE)raw)) return;
+    rb_gc_obj_free(NULL, (VALUE)raw);
+    raw->flags = 0;
+}
+
+void
+rb_gc_impl_shutdown_call_finalizer(void *space)
+{
+    settle();
+    side_collect();
+    releasing++;
+    side_foreign_each(finalize);
+    releasing--;
+    epoch++;
+}
+
 bool rb_gc_impl_live_object_p(void *space, const void *obj) { return living((VALUE)obj); }
 bool rb_gc_impl_garbage_object_p(void *space, VALUE obj) { return !loose(obj) && side_dead(obj); }
 bool rb_gc_impl_multi_objspace_p(void) { return false; }
@@ -2738,11 +2854,16 @@ VALUE root_local(int index) { return in(now->call->argv[index]); }
 
 static VALUE ended_step(VALUE error) { rb_exc_raise(error); }
 
-__attribute__((visibility("default"))) void
+void
 root_ended(void)
 {
+    struct call call = {0};
+    struct frame frame;
     word error;
     int state = 0;
+    call.self = side_top();
+    call.home = call.given = side_constant(KIND_NIL);
+    frame_enter(&frame, &call);
     if (side_ended(&error)) rb_protect(ended_step, in(error), &state);
     ruby_stop(state);
 }

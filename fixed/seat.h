@@ -218,6 +218,16 @@ lead(void)
 }
 
 static void
+end_look(void)
+{
+    static int ended;
+    mrb_task *task = child ? child : chief;
+    if (ended || !chosen || !task || task->status != MRB_TASK_STATUS_DORMANT || mrb->c != mrb->root_c || crowded(task)) return;
+    ended = 1;
+    root_ended();
+}
+
+static void
 turn_hook(mrb_state *state, void *data)
 {
     struct seat *seat, own;
@@ -227,6 +237,7 @@ turn_hook(mrb_state *state, void *data)
     if (hook_before) hook_before(state, data);
     for (;;) {
         if (due) lead();
+        end_look();
         if (!seats) return;
         pthread_mutex_lock(&gate);
         for (seat = seats; seat; seat = seat->next) if (seat->away && seat->back) {
@@ -309,12 +320,6 @@ worker(void *data)
         }
         mrb->gc.arena_idx = 0;
         mrb_task_run_once(mrb);
-        if (child && child->status == MRB_TASK_STATUS_DORMANT) {
-            outcome = child->result;
-            child = NULL;
-            mrb_gc_register(mrb, outcome);
-            if (!base) seats_over();
-        }
         if (mrb->task.queues[MRB_TASK_QUEUE_READY]) continue;
         if (mrb->task.queues[MRB_TASK_QUEUE_WAITING] || mrb->task.queues[MRB_TASK_QUEUE_SUSPENDED]) {
             if (!seats) mrb_hal_task_idle_cpu(mrb);
@@ -442,6 +447,7 @@ seat_return(void)
 void
 side_open(void)
 {
+    hooks_ready();
     opened = 1;
     chosen = 0;
     opener = mrb_task_running(mrb);
@@ -496,7 +502,7 @@ side_forked(void)
     do {
         ended = 0;
         for (i = MRB_TASK_QUEUE_READY; i <= MRB_TASK_QUEUE_SUSPENDED && !ended; i++) {
-            for (task = mrb->task.queues[i]; task && (task == mine || (task->reason == MRB_TASK_REASON_JOIN && task->wait.join == mine)); task = task->next) ;
+            for (task = mrb->task.queues[i]; task && task == mine; task = task->next) ;
             if (!task) continue;
             mrb_terminate_task(mrb, task->self);
             ended = task->status == MRB_TASK_STATUS_DORMANT;

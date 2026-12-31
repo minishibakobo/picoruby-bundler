@@ -34,23 +34,19 @@ class Interpreter
   SHELL
   FIRST = <<~'RUBY'
     Task.new(name: "first", priority: 0) do
-      program = Task.list.find { |task| !task.equal?(Task.current) }
       __load_extension(File.join(__dir__, "core.so"), "root_land")
       %<places>p.each { |place| $LOAD_PATH.push(File.expand_path("../#{place}", __dir__)) }
       __load_extension(File.join(__dir__, "core.so"), "root_ready")
       load File.join(__dir__, "values.rb")
       at_exit do
-        (Thread.list - [Thread.current]).each(&:kill)
-        Task.list.each { |task| task.join unless task.equal?(Task.current) || task.status == :DORMANT }
+        (Thread.list - [Thread.current]).each(&:kill).each do |thread|
+          thread.join
+        rescue Exception
+          next
+        end
       end
       [*%<features>p, *ENV.delete("ENGINE_FIRST").to_s.split("\n")].each { |feature| require feature }
       __load_extension(File.join(__dir__, "core.so"), "root_opened")
-      if program
-        Task.new(name: "last") do
-          program.join
-          __load_extension(File.join(__dir__, "core.so"), "root_ended")
-        end
-      end
     rescue SystemExit => error
       exit!(error.status)
     rescue Exception => error
