@@ -188,8 +188,6 @@ class Core
     unit.whole { |piece| start?(piece) }
     unit.soften
     unit.trim(flags_plain)
-    kept = unit.functions.to_h { |piece| [piece.name, piece] }
-    @facts.each_value { |fact| warn("the rule for #{fact.name} in #{object} does not compile") if ruled[fact.name] && !kept[fact.name]&.text.to_s.include?(fact.text) }
     save(object, unit)
     unit
   end
@@ -259,6 +257,8 @@ class Core
     lack(object, unit, owners)
     make(object, unit, owners)
     unit.trim(flags_plain)
+    kept = unit.functions.to_h { |piece| [piece.name, piece] }
+    @facts.each_value { |fact| warn("the rule for #{fact.name} in #{object} does not compile") if ruled[fact.name] && !kept[fact.name]&.text.to_s.include?(fact.text) }
     save(object, unit)
     unit
   end
