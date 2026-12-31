@@ -548,14 +548,15 @@ class Core
   def answer(unit)
     unit.functions.each do |piece|
       fact = @facts[piece.name] or next
+      labels = fact.methods.map { |name| "extern void *const #{Answer.label(name)};" }.join(" ")
       if fact.whole && piece.source == fact.source
-        piece.text = "#{piece.text[/\A[^{]*/]}{ #{fact.text} __builtin_unreachable(); }"
+        piece.text = "#{piece.text[/\A[^{]*/]}{ #{labels} #{fact.text} __builtin_unreachable(); }"
         piece.state = nil
         next
       end
       next unless piece.source == fact.source && piece.state.is_a?(Array) && piece.state[1].text.strip == "{"
 
-      piece.state[1].text = "{ #{fact.methods.map { |name| "extern void *const #{Answer.label(name)};" }.join(" ")} #{fact.text}"
+      piece.state[1].text = "{ #{labels} #{fact.text}"
       unit.assemble(piece)
     end
     asked = (@facts.values.flat_map(&:methods) + @allocating + @whole + @runners).uniq

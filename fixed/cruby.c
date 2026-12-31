@@ -317,6 +317,7 @@ bind(struct view *view, word object, enum kind kind)
     view->holder = now;
     view->line = now->views;
     now->views = view;
+    side_shield(object);
 }
 
 static struct view **waiting;
@@ -2078,7 +2079,7 @@ VALUE
 root_named(VALUE klass, _Bool *lasting)
 {
     VALUE path = rb_class_path(klass);
-    *lasting = RSTRING_LEN(path) > 0 && RSTRING_PTR(path)[0] != '#';
+    *lasting = StringValueCStr(path)[0] && StringValueCStr(path)[0] != '#';
     return *lasting ? path : Qnil;
 }
 
