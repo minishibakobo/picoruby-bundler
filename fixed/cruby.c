@@ -1369,6 +1369,7 @@ VALUE rb_module_new(void) { return in(side_class_new(side_constant(KIND_NIL), 1)
 VALUE rb_singleton_class(VALUE obj) { return in(BACK(AWAY(side_single(outward(obj))))); }
 VALUE rb_class_get_superclass(VALUE klass) { word up = side_up(outward(klass)); return side_kind(up) == KIND_NIL ? Qfalse : in(up); }
 VALUE rb_class_superclass(VALUE klass) { return in(side_up(outward(klass))); }
+VALUE root_path(void) { return in(side_script()); }
 VALUE root_real(VALUE klass) { return in(side_real_class(outward(klass))); }
 VALUE rb_obj_class(VALUE obj) { return in(side_real_class(side_class_of(outward(obj)))); }
 VALUE rb_obj_is_kind_of(VALUE obj, VALUE klass) { return TRUTH(side_is_a(outward(obj), outward(klass))); }

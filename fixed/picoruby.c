@@ -5,6 +5,7 @@
 #include <sys/mman.h>
 #include <signal.h>
 #include <mruby/data.h>
+#include <mruby/debug.h>
 #include <mruby/error.h>
 #include <mruby/gc.h>
 #include <mruby/hash.h>
@@ -867,6 +868,20 @@ side_class_put(word object, word klass)
     basic->c = made;
     mrb_field_write_barrier(mrb, basic, (struct RBasic *)made);
     return 1;
+}
+
+word
+side_script(void)
+{
+    mrb_callinfo *ci;
+    for (ci = mrb->c->ci; ci >= mrb->c->cibase; ci--) {
+        const struct mrb_irep *irep;
+        const char *file;
+        if (!ci->proc || MRB_PROC_CFUNC_P(ci->proc) || !(irep = ci->proc->body.irep) || !ci->pc) continue;
+        file = mrb_debug_get_filename(mrb, irep, ci->pc > irep->iseq ? ci->pc - irep->iseq - 1 : 0);
+        return file && strncmp(file, "(eval", 5) ? kept(mrb_str_new_cstr(mrb, file)) : mrb_nil_value().w;
+    }
+    return mrb_nil_value().w;
 }
 
 word side_real_class(word klass) { return klass_word(mrb_class_real(KLASS(klass))); }

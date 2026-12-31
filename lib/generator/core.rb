@@ -51,7 +51,7 @@ class Core
     @noted = Casts.tags(units.map(&:last), @half.narrowed)
     units.each { |_, unit| @half.lend(unit) }
     units.each { |_, unit| @half.divide(unit) }
-    units += machine.select { |_, unit| world.keeper?(unit) }.map { |object, unit| [object, world.pare(unit, given)] }
+    units += machine.select { |_, unit| world.keeper?(unit) }.map { |object, unit| [object, world.pare(unit, given) { |kind, text| Answer.seen(Answer.shapes(shapes), kind, text) }] }
     first = units.max_by { |object, unit| [unit.functions.count { |piece| shared?(piece) }, object] }
     common = first.last.functions.select { |piece| shared?(piece) }
     before = common.map(&:text)
@@ -703,7 +703,7 @@ class World
 
   def keeper?(unit) = unit.equal?(@keeper)
 
-  def pare(unit, given)
+  def pare(unit, given, &seen)
     main = main(unit)
     unit.guided = unit.functions.select { |piece| piece.origin == main && piece.text.match?(Core::START) }.map(&:name)
     loop do
@@ -717,7 +717,7 @@ class World
       next if piece.kind == :pragma
 
       other = piece.origin.to_s.match?(/\.(?:c|inc|def)\z/) && piece.origin != main && %i[function variable].include?(piece.kind)
-      unit.drop(piece) if other && !passed(piece, given)
+      unit.drop(piece) if other && !passed(piece, given, &seen)
     end
     unit
   end
@@ -726,6 +726,7 @@ class World
     return if piece.kind != :function || given[piece.name]
 
     names = Answer.parameters(piece.text).map(&:first)
+    return piece.text = "#{piece.text[/\A[^{]*/]}{ extern VALUE root_path(void); return root_path(); }" if names.empty? && piece.text.match?(/\A[^{]*\bVALUE\b/) && yield("part_placed", piece.text)
     name, = piece.text.to_enum(:scan, /\breturn\s+(\w+)\s*\(([^()]*)\)\s*;/).map { $~.captures }.find { |other, list| given[other] && names.any? && Answer.split(list) == names }
     return piece.text = "#{piece.text[/\A[^{]*/]}{ return #{name}(#{names.join(", ")}); }" if name
     return if names.empty? || piece.text.match?(/\A[^{]*\bstatic\b/) || piece.text.size >= BRIEF

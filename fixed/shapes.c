@@ -175,6 +175,13 @@ VALUE part_actual(void)
     return any_kept;
 }
 
+VALUE part_placed(void)
+{
+    const any_code *any_held = any_look(any_frame);
+    VALUE any_path = any_real(any_held);
+    if (RTEST(any_path)) return any_path;
+}
+
 void part_shared(void)
 {
     any_store(&RBASIC(any_own)->flags, RBASIC(any_own)->flags | FL_SHAREABLE, list_way);
