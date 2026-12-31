@@ -182,6 +182,7 @@ word side_global(uint32_t name);
 word side_globals(void);
 void side_global_set(uint32_t name, word value);
 int side_global_bound(uint32_t name);
+void far_alias(uint32_t made, uint32_t from);
 void side_load(const char *path);
 void side_global_bind(uint32_t name, void *read, void *write);
 

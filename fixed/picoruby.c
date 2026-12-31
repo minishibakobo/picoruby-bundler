@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "seam.h"
+#include "loader/src/script.h"
 #include <alloca.h>
 #include <pthread.h>
 #include <task.h>
@@ -646,6 +647,15 @@ native_entry(mrb_state *state, mrb_value self)
     return value(far_call(&call));
 }
 
+static mrb_value
+alias_entry(mrb_state *state, mrb_value self)
+{
+    mrb_sym made, from;
+    mrb_get_args(mrb, "nn", &made, &from);
+    far_alias(made, from);
+    return mrb_nil_value();
+}
+
 static mrb_value unset_entry(mrb_state *state, mrb_value self) { return mrb_obj_value(unset); }
 
 static mrb_value
@@ -667,6 +677,7 @@ natives_begin(void)
     mrb_define_singleton_method(mrb, mrb_obj_ptr(door), "__native", native_entry, MRB_ARGS_ANY());
     mrb_define_singleton_method(mrb, mrb_obj_ptr(door), "__unset", unset_entry, MRB_ARGS_NONE());
     mrb_define_singleton_method(mrb, mrb_obj_ptr(door), "__held", held_entry, MRB_ARGS_REQ(3));
+    mrb_define_singleton_method(mrb, mrb_obj_ptr(door), "__alias", alias_entry, MRB_ARGS_REQ(2));
     mrb_gv_set(mrb, mrb_intern_cstr(mrb, "$__core"), door);
 }
 
@@ -754,6 +765,13 @@ pass_step(mrb_state *state, const mrb_irep *irep, const mrb_code *pc, mrb_value 
     mrb_callinfo *ci;
     uint32_t held;
     int keyed;
+    if (pc == irep->iseq) {
+        ci = mrb->c->ci;
+        if (ci->cci && ci > mrb->c->cibase && MRB_CI_GIVEN_CLASS_P(ci - 1) && mrb_vm_ci_target_class(ci) == mrb_vm_ci_target_class(ci - 1)) {
+            MRB_CI_SET_VISIBILITY_BREAK(ci);
+            MRB_CI_SET_GIVEN_CLASS(ci);
+        }
+    }
     if (__builtin_expect(*pc != OP_ENTER, 1)) return;
     ci = mrb->c->ci;
     if (__builtin_expect(!ci->kw && ci->n != 15, 1)) return;
@@ -1120,16 +1138,37 @@ void side_constant_remove(word space, uint32_t name) { mrb_const_remove(mrb, val
 word side_shared(word space, uint32_t name) { return kept(mrb_cv_get(mrb, value(space), name)); }
 int side_shared_p(word space, uint32_t name) { return mrb_cv_defined(mrb, value(space), name); }
 void side_shared_set(word space, uint32_t name, word held) { mrb_cv_set(mrb, value(space), name, value(held)); }
+static int
+script_read(FILE *file, struct script *script)
+{
+    size_t room = 0, part;
+    do {
+        if (script->length + 65 > room) script->text = realloc(script->text, room = room * 2 + 65536);
+        part = fread(script->text + script->length, 1, room - script->length - 64, file);
+        script->length += part;
+    } while (part);
+    return !ferror(file) && !(script->length >= 4 && !memcmp(script->text, "RITE", 4));
+}
+
 void
 side_load(const char *path)
 {
     mrb_ccontext *context = mrb_ccontext_new(mrb);
     FILE *file = fopen(path, "rb");
+    struct script script = {0};
     struct RObject *error;
     mrb_ccontext_filename(mrb, context, path);
     context->capture_errors = TRUE;
     if (!file) mrb_sys_fail(mrb, path);
-    mrb_load_detect_file_cxt(mrb, file, context);
+    if (script_read(file, &script)) {
+        script_turn(mrb, &script);
+        mrb_load_nstring_cxt(mrb, script.text, script.length, context);
+    }
+    else {
+        rewind(file);
+        mrb_load_detect_file_cxt(mrb, file, context);
+    }
+    free(script.text);
     fclose(file);
     mrb_ccontext_free(mrb, context);
     error = mrb->exc;
@@ -1178,7 +1217,7 @@ void
 side_global_bind(uint32_t name, void *read, void *write)
 {
     int i = 0;
-    while (i < 256 && bounds[i].name) i++;
+    while (i < 256 && bounds[i].name && bounds[i].name != name) i++;
     if (i == 256) mrb_raisef(mrb, mrb_class_get(mrb, "NotImplementedError"), "more than 256 global variables of C: %n", name);
     bounds[i] = (struct bound){ name, read, write };
     mrb_gv_define_virtual(mrb, name, pairs[i].read, pairs[i].write);

@@ -2351,7 +2351,18 @@ void rb_gc_impl_adjust_memory_usage(void *space, ssize_t change) { side_weight(c
 void rb_gc_impl_mark(void *space, VALUE obj) { if (gathering) gather_push(obj); }
 void rb_gc_impl_mark_and_pin(void *space, VALUE obj) { if (gathering) gather_push(obj); }
 void rb_gc_impl_mark_and_move(void *space, VALUE *place) { if (gathering) gather_push(*place); }
-void rb_gc_impl_mark_maybe(void *space, VALUE obj) { if (gathering && (find(obj) || living(obj))) gather_push(obj); }
+static int
+bodied(VALUE v)
+{
+    struct view *view = VIEW(v);
+    word object;
+    if (v % UNIT) return 0;
+    object = view->object;
+    if (!object || object % sizeof(VALUE) || inside(object) || side_dead(object)) return 0;
+    return find(object) == view || half_find(object) == view || (side_kind(object) == KIND_FOREIGN && side_foreign(object) == view);
+}
+
+void rb_gc_impl_mark_maybe(void *space, VALUE obj) { if (gathering && (inside(obj) ? bodied(obj) : find(obj) || living(obj))) gather_push(obj); }
 VALUE rb_gc_impl_location(void *space, VALUE obj) { return obj; }
 bool rb_gc_impl_object_moved_p(void *space, VALUE obj) { return false; }
 void rb_gc_impl_writebarrier(void *space, VALUE a, VALUE b) { if (!loose(a)) side_barrier(a); }
@@ -2481,6 +2492,37 @@ variables_meet(void)
         if (error) rb_set_errinfo(Qnil);
         else side_global_bind(far, (void *)variable_read, (void *)variable_write);
     }
+}
+
+static struct { uint32_t made, from; } alikes[256];
+
+static uint32_t
+alike_of(uint32_t name)
+{
+    int i;
+    for (i = 0; i < 256 && alikes[i].made; i++) if (alikes[i].made == name) return alikes[i].from;
+    return 0;
+}
+
+static VALUE alike_get(VALUE name) { return in(side_global(alike_of(far_name(SYM2ID(name))))); }
+static VALUE alike_put(VALUE name, VALUE v) { side_global_set(alike_of(far_name(SYM2ID(name))), outward(v)); return v; }
+
+void
+far_alias(uint32_t made, uint32_t from)
+{
+    int i = 0;
+    rb_alias_variable(near_name(made), near_name(from));
+    if (side_global_bound(from) && !alike_of(from)) {
+        side_global_bind(made, (void *)variable_read, (void *)variable_write);
+        return;
+    }
+    if (alike_of(from)) from = alike_of(from);
+    if (made == from) return;
+    while (i < 256 && alikes[i].made && alikes[i].made != made) i++;
+    if (i == 256) rb_raise(rb_eNotImpError, "more than 256 other names of global variables");
+    alikes[i].made = made;
+    alikes[i].from = from;
+    side_global_bind(made, (void *)alike_get, (void *)alike_put);
 }
 
 static word

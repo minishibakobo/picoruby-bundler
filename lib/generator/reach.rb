@@ -138,9 +138,12 @@ class Reach
     @opens[mark] = false
     own = names(key)[place] or return false
     held = aliases(body(key), own)
-    return false if calls(body(key)).none? { |name, _| ends?(key, name) } && calls(body(key)).any? { |name, list| @tests.include?(name) && list.any? { |item| bare(item, held) } }
+    steps = calls(body(key))
+    tests = ->(name, list) { @tests.include?(name) && list.any? { |item| bare(item, held) } }
+    first = steps.none? { |name, _| ends?(key, name) } && steps.any? { |name, list| tests.(name, list) }
+    steps = calls(Reach.straight(entered(key))).take_while { |name, list| !tests.(name, list) } if first
 
-    @opens[mark] = body(key).to_enum(:scan, @cast).any? { ($~[:held] || $~[:behind]).scan(WORD).intersect?(held) } || hides?(key, held) || calls(body(key)).any? do |name, list|
+    @opens[mark] = !first && (body(key).to_enum(:scan, @cast).any? { ($~[:held] || $~[:behind]).scan(WORD).intersect?(held) } || hides?(key, held)) || steps.any? do |name, list|
       list.each_index.any? { |index| bare(list[index], held) && !ends?(key, name) && (other = find(key, name)) && other != key && (!settled?(name) || strange?(name, homes)) && opens?(other, index, homes) } ||
         (list.any? { |item| bare(item, held) } && list.any? { |item| item.to_s.match?(/\A#{WORD}\z/) && !names(key).include?(item) && (other = find(key, item)) && other != key && !settled?(item) && opens?(other, 0, homes) })
     end

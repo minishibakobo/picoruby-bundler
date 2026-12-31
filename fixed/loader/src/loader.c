@@ -1,13 +1,71 @@
+#define _GNU_SOURCE
+#include "script.h"
+#include <mrc_compile.h>
 #include <mruby.h>
 #include <mruby/string.h>
 #include <dlfcn.h>
 #include <libgen.h>
 #include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
 static void *core;
+
+static pm_visit_result_t
+aliased(const pm_node_t *node, void *data)
+{
+    struct script *script = data;
+    const pm_alias_global_variable_node_t *found = (const pm_alias_global_variable_node_t *)node;
+    const pm_location_t *whole = &node->location, *made, *from;
+    size_t room = script->length + 32, place, i, lines = 0;
+    char *text;
+    int written;
+    if (PM_NODE_TYPE(node) != PM_ALIAS_GLOBAL_VARIABLE_NODE) return PM_VISIT_DESCEND;
+    made = &found->new_name->location;
+    from = &found->old_name->location;
+    place = whole->start + script->moved;
+    text = malloc(room);
+    memcpy(text, script->text, place);
+    written = snprintf(text + place, room - place, "$__core.__alias(:%.*s,:%.*s)", (int)made->length, script->text + made->start + script->moved, (int)from->length, script->text + from->start + script->moved);
+    for (i = 0; i < whole->length; i++) if (script->text[place + i] == '\n') text[place + written + lines++] = '\n';
+    memcpy(text + place + written + lines, script->text + place + whole->length, script->length - place - whole->length);
+    script->length = script->length - whole->length + written + lines;
+    script->moved += (long)(written + lines) - (long)whole->length;
+    free(script->text);
+    script->text = text;
+    return PM_VISIT_SKIP;
+}
+
+static mrc_bool
+aliased_all(mrc_ccontext *context, const mrc_node *root, void *data)
+{
+    pm_visit_node((const pm_node_t *)root, aliased, data);
+    return FALSE;
+}
+
+MRB_API void
+script_turn(mrb_state *mrb, struct script *script)
+{
+    const char *near = script->text, *end = script->text + script->length;
+    while ((near = memmem(near, end - near, "alias", 5))) {
+        for (near += 5; near < end && strchr(" \t\r\n\\", *near); near++) ;
+        if (near < end && (*near == '$' || *near == '#')) break;
+    }
+    if (near) {
+        mrc_ccontext *context = mrc_ccontext_new(mrb);
+        char *held = malloc(script->length + 1);
+        const uint8_t *source = (const uint8_t *)held;
+        memcpy(held, script->text, script->length);
+        held[script->length] = 0;
+        context->capture_errors = TRUE;
+        mrc_load_string_cxt_hook(context, &source, script->length, aliased_all, script);
+        mrc_ccontext_free(context);
+        free(held);
+        mrb->exc = NULL;
+    }
+}
 
 static mrb_value
 load_extension(mrb_state *mrb, mrb_value self)
