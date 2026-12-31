@@ -140,6 +140,7 @@ turn_hook(mrb_state *state, void *data)
 {
     struct seat *seat, own;
     struct timespec limit;
+    struct timeval moment;
     mrb_task *task;
     if (hook_before) hook_before(state, data);
     while (seats) {
@@ -150,8 +151,9 @@ turn_hook(mrb_state *state, void *data)
         }
         task = mrb->task.queues[MRB_TASK_QUEUE_READY];
         if (!task) {
-            timespec_get(&limit, TIME_UTC);
-            limit.tv_nsec += MRB_TICK_UNIT * 1000000L;
+            gettimeofday(&moment, NULL);
+            limit.tv_sec = moment.tv_sec;
+            limit.tv_nsec = moment.tv_usec * 1000L + MRB_TICK_UNIT * 1000000L;
             if (limit.tv_nsec >= 1000000000L) limit.tv_sec++, limit.tv_nsec -= 1000000000L;
             pthread_cond_timedwait(&bell, &gate, &limit);
             pthread_mutex_unlock(&gate);

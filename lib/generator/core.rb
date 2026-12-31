@@ -13,6 +13,7 @@ require_relative "crew"
 require_relative "entry"
 require_relative "half"
 require_relative "native"
+require_relative "passing"
 require_relative "unit"
 
 class Core
@@ -81,6 +82,7 @@ class Core
     answer = Answer.new(units.map(&:last), owners, makers, Core.opened, @tags - closed - [base], Unit.preprocess(File.join(FIXED, "shapes.c"), flags), given_names, @native.methods, @picoruby.maker.named.keys.map { |name| "rb_c#{name}" })
     @standers = standers(units, answer.standers)
     @types = types(units, answer.types)
+    pass(units, answer)
     @facts = answer.facts
     @allocating = answer.allocating
     @inner = answer.inner
@@ -180,7 +182,7 @@ class Core
   APART = /\b(?:_Thread_local|__thread)\b\s*|__attribute__\s*\(\(tls_model\("[^"]*"\)\)\)\s*/
 
   def convert(object, unit, tags, world, known = {})
-    casts = Casts.new(tags - closed, @noted, opaque(unit, tags))
+    casts = Casts.new(tags - closed, @noted, opaque(unit, tags), Casts.heads(unit, Core.base))
     unit.pieces.each { |piece| @half.narrow(piece) if piece.kind == :tag }
     outside = unit.pieces.select { |piece| %i[prototype variable].include?(piece.kind) && piece.text.include?("(") && piece.origin.to_s.start_with?("/") && !piece.origin.start_with?(@cruby.root) }.to_h { |piece| [piece.text[/(\w+)\s*\(/, 1], true] }
     inside = unit.functions.to_h { |piece| [piece.name, true] }
@@ -421,6 +423,15 @@ class Core
       place = unit.pieces.index(inner)
       unit.pieces.insert(place, *heads.map { |text| Unit::Piece.new(text, :prototype, nil, inner.origin) })
     end
+  end
+
+  def pass(units, answer)
+    near = units.flat_map { |_, unit| unit.functions.filter_map { |piece| [answer.body(piece), unit, piece.origin] if piece.source && @owners[piece.name] } }
+    bits = Passing.bit(near.map(&:first))
+    abort("the source of CRuby does not show one mark of a Hash that holds keywords: #{bits.join(" ")}") if bits.size != 1
+
+    _, unit, origin = near.find { |body, _, _| body.include?(bits.first) }
+    unit.pieces << Unit::Piece.new("const unsigned long root_passed = #{bits.first};", :variable, "root_passed", origin)
   end
 
   def standers(units, names)
@@ -711,6 +722,7 @@ class Core
       void *const *const root_turned[] = { #{[*turns.map { |name| "&#{name}" }, 0].join(", ")} };
       void *const *const root_parted[] = { #{[*parts.map { |name| "&#{name}" }, 0].join(", ")} };
       void *const *const root_lacks[] = { #{[*lacks.map { |name| "&#{name}" }, 0].join(", ")} };
+      #{Passing.new(@cruby.root).text}
       const char *const root_waits[] = { #{@picoruby.waits(File.join(FIXED, "seat.h")).flatten.map { |word| "#{word.dump}, " }.join}0 };
       const char *const root_yielded[] = { #{ceded.names.map { |name| "#{name.dump}, ".gsub("\\$", "$") }.join}0 };
       const struct root_class { unsigned long *place; const char *name; } root_classes[] = { #{kept.map { |name| "{&#{name}, \"#{name.sub(/\Arb_[a-z]/, "")}\"}" }.join(", ")}, {0, 0} };

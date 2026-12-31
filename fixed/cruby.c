@@ -2604,6 +2604,45 @@ root_ready(void)
     for (i = 0; root_later[i]; i++) root_try(root_later[i], "Init");
     rb_set_end_proc(finish_look, Qnil);
     side_finish(root_finish);
+    root_passes();
+    side_passes();
+}
+
+extern const unsigned long root_passed;
+extern void root_passes(void);
+
+int
+far_passed(word hash)
+{
+    struct view *view = half_find(hash);
+    return view && ((struct RBasic *)BODY(view))->flags & root_passed;
+}
+
+void
+far_pass(word hash)
+{
+    ((struct RBasic *)BODY(half_open(hash)))->flags |= root_passed;
+}
+
+VALUE
+root_pass_own(VALUE self)
+{
+    rb_check_frozen(self);
+    side_pass(outward(self), 0);
+    return self;
+}
+
+VALUE
+root_pass_each(int argc, const VALUE *argv, VALUE self)
+{
+    int i;
+    rb_check_arity(argc, 1, UNLIMITED_ARGUMENTS);
+    rb_check_frozen(self);
+    for (i = 0; i < argc; i++) {
+        ID name = rb_to_id(argv[i]);
+        if (side_pass(outward(self), far_name(name)) < 0) rb_name_error(name, "undefined method '%" PRIsVALUE "' for %" PRIsVALUE, ID2SYM(name), self);
+    }
+    return Qnil;
 }
 
 static int given_count;

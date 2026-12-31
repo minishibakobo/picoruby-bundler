@@ -2,7 +2,7 @@ class Recipe
   Part = Data.define(:name, :features, :brings, :runs)
 
   DEFINED = /\bmrb_define_(class|module)(?:_id)?\s*\(\s*\w+\s*,\s*(?:MRB_SYM\(\s*(\w+)\s*\)|"(\w+)")/
-  NAMES = %w[MRB_USE_ALL_SYMBOLS].freeze
+  NAMES = %w[MRB_USE_ALL_SYMBOLS MRB_USE_DEBUG_HOOK].freeze
   LOADER = File.expand_path("../../fixed/loader", __dir__)
 
   def initialize(tree, cruby, library, names, flags, program = nil)

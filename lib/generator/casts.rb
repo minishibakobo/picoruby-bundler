@@ -34,7 +34,10 @@ class Casts
     casts.filter_map { |tag, maker| (named[tag] || (tag if heads.include?(tag))) if makers[maker] }.uniq
   end
 
-  def initialize(tags, noted, hidden = [])
+  def self.heads(unit, base) = unit.pieces.filter_map { |piece| piece.text[/\{\s*(?:const\s+)?struct\s+#{base}\s+(\w+)\s*;/, 1] if %i[tag type].include?(piece.kind) }.uniq
+
+  def initialize(tags, noted, hidden = [], heads = [])
+    @head = /\A[\s)]*->\s*(?:#{heads.join("|")})\b/ if heads.any?
     @hidden = hidden.to_h { |name| [name, true] }
     @noted = noted.to_h { |name| [name, true] }
     @beyond = /\A\s*\+\s*(?<past>(?:sizeof|__builtin_offsetof)\s*(?<round>\(\s*(?:struct\s+)?(?:#{tags.join("|")})\b(?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)))/
@@ -76,7 +79,7 @@ class Casts
     if (kind || inner.match?(/\A\(\s*VALUE\s*\)\z/)) && (stop = operand(last + 1, to))
       body = sequence(last + 1, stop)
       return ["#{inner}#{body}", stop] if body.match?(/\A\s*\(*\s*-?\d\w*\s*\)*\s*\z/)
-      return ["(#{inner}#{@noted[kind[1]] ? "root_note" : "root_view"}((unsigned long)(#{body}), #{@hidden[kind[1]] ? 0 : "sizeof(#{inner[1..-2].sub(/\*[^*]*\z/, "")})"}))", stop] if kind
+      return ["(#{inner}#{@noted[kind[1]] ? "root_note" : "root_view"}((unsigned long)(#{body}), #{@hidden[kind[1]] ? 0 : @head&.match?(@words[stop, 12].join) ? "sizeof(struct #{Core.base})" : "sizeof(#{inner[1..-2].sub(/\*[^*]*\z/, "")})"}))", stop] if kind
       return ["root_name((unsigned long)(#{body}))", stop]
     end
     ["(#{sequence(place + 1, last)})", last + 1]

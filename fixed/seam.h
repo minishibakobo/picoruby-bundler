@@ -186,6 +186,10 @@ void side_global_bind(uint32_t name, void *read, void *write);
 
 void side_native_add(const char *name, void *body, int argc);
 word far_call(struct call *call);
+int far_passed(word hash);
+void far_pass(word hash);
+void side_passes(void);
+int side_pass(word v, uint32_t name);
 void far_release(void *place);
 
 #endif

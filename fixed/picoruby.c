@@ -23,6 +23,7 @@
 #include <alloca.h>
 #include <pthread.h>
 #include <task.h>
+#include <sys/time.h>
 #include <time.h>
 #include <stdio.h>
 #include <ucontext.h>
@@ -669,12 +670,117 @@ natives_begin(void)
     mrb_gv_set(mrb, mrb_intern_cstr(mrb, "$__core"), door);
 }
 
+static const mrb_irep **passing;
+static size_t passing_room, passing_count;
+
+static int
+passes(const mrb_irep *irep)
+{
+    size_t place;
+    if (!passing_count) return 0;
+    for (place = ((uintptr_t)irep >> 4) % passing_room; passing[place]; place = (place + 1) % passing_room) if (passing[place] == irep) return 1;
+    return 0;
+}
+
+static void
+pass_add(const mrb_irep *irep)
+{
+    size_t place;
+    if (passes(irep)) return;
+    if (passing_count * 2 >= passing_room) {
+        const mrb_irep **was = passing;
+        size_t room = passing_room, i;
+        passing_room = room * 2 + 1021;
+        passing = calloc(passing_room, sizeof(*passing));
+        passing_count = 0;
+        for (i = 0; i < room; i++) if (was[i]) pass_add(was[i]);
+        free(was);
+    }
+    for (place = ((uintptr_t)irep >> 4) % passing_room; passing[place]; place = (place + 1) % passing_room) ;
+    passing[place] = irep;
+    passing_count++;
+}
+
+int
+side_pass(word v, uint32_t name)
+{
+    const struct RProc *proc;
+    const mrb_irep *irep;
+    uint32_t held;
+    if (name) {
+        struct RClass *place = KLASS(v);
+        mrb_method_t method = mrb_method_search_vm(mrb, &place, name);
+        if (MRB_METHOD_UNDEF_P(method)) return -1;
+        if ((place->tt == MRB_TT_ICLASS ? place->c : place) != KLASS(v) || !MRB_METHOD_PROC_P(method)) return 0;
+        proc = MRB_METHOD_PROC(method);
+    }
+    else proc = mrb_proc_ptr(value(v));
+    if (MRB_PROC_CFUNC_P(proc)) return 0;
+    if (MRB_PROC_ALIAS_P(proc)) proc = proc->upper;
+    irep = proc->body.irep;
+    if (irep->iseq[0] != OP_ENTER) return 0;
+    held = PEEK_W(irep->iseq + 1);
+    if (!MRB_ASPEC_REST(held) || MRB_ASPEC_POST(held) || MRB_ASPEC_KEY(held) || MRB_ASPEC_KDICT(held)) return 0;
+    if (!passes(irep)) mrb_irep_incref(mrb, (mrb_irep *)irep);
+    pass_add(irep);
+    return 1;
+}
+
+static int
+unpass(mrb_callinfo *ci, int keyed)
+{
+    mrb_value list = ci->stack[1], hash, block = ci->stack[2];
+    mrb_int count;
+    if (!mrb_array_p(list) || !(count = RARRAY_LEN(list)) || !mrb_hash_p(hash = RARRAY_PTR(list)[count - 1]) || !far_passed(hash.w)) return 0;
+    mrb_gc_protect(mrb, block);
+    hash = mrb_hash_dup(mrb, hash);
+    list = mrb_ary_new_from_values(mrb, count - 1, RARRAY_PTR(list));
+    ci = mrb->c->ci;
+    if (!mrb_hash_empty_p(mrb, hash)) {
+        if (!keyed) mrb_ary_push(mrb, list, hash);
+        else {
+            ci->stack[3] = block;
+            ci->stack[2] = hash;
+            ci->kw = TRUE;
+        }
+    }
+    ci->stack[1] = list;
+    return 1;
+}
+
+static void
+pass_step(mrb_state *state, const mrb_irep *irep, const mrb_code *pc, mrb_value *regs)
+{
+    mrb_callinfo *ci;
+    uint32_t held;
+    int keyed;
+    if (__builtin_expect(*pc != OP_ENTER, 1)) return;
+    ci = mrb->c->ci;
+    if (__builtin_expect(!ci->kw && ci->n != 15, 1)) return;
+    held = PEEK_W(pc + 1);
+    keyed = MRB_ASPEC_KEY(held) || MRB_ASPEC_KDICT(held);
+    if (!ci->kw) {
+        if (!passes(irep)) unpass(ci, keyed);
+    }
+    else if (!keyed && passes(irep)) {
+        int place = ci->n == 15 ? 2 : ci->n + 1;
+        mrb_value hash = ci->stack[place];
+        if (!mrb_hash_p(hash) || mrb_hash_empty_p(mrb, hash)) return;
+        hash = mrb_hash_dup(mrb, hash);
+        ci->stack[place] = hash;
+        far_pass(hash.w);
+    }
+}
+
+void side_passes(void) { mrb->code_fetch_hook = pass_step; }
+
 static mrb_value
 enter(struct call *call, mrb_value self)
 {
     mrb_value *argv, block = mrb_nil_value();
     mrb_int argc;
     mrb_callinfo *ci = mrb->c->ci;
+    if (ci->n == 15 && !ci->kw) unpass(ci, 1);
     call->keywords = ci->kw && !mrb_hash_empty_p(mrb, ci->stack[ci->n == 15 ? 2 : ci->n + 1]);
     if (!call->block) mrb_get_args(mrb, "*&", &argv, &argc, &block);
     else mrb_get_args(mrb, "*", &argv, &argc);
