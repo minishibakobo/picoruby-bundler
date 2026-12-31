@@ -52,6 +52,21 @@ Both sides keep a String and an Array as a place and a length, so `fixed/` opens
 
 Before writing, ask: does it work with nothing changed when CRuby gains a class or a method tomorrow, or when an unknown RubyGem comes?
 
+### One owner for each class
+
+A class has one kind of content, and its owner is either PicoRuby or CRuby. One rule for all classes decides it from the sources at hand:
+
+1. PicoRuby owns a class when its VM or the C inside it makes an object of the class without `new` of Ruby. Of CRuby's methods, it takes only those that work on such a value. For the others the method of PicoRuby stays, and when there is none, the call raises an error that says its name.
+2. Otherwise CRuby owns the class whole, when its allocator and all of its methods work.
+3. Otherwise the class raises an error that says its name.
+
+- Whether PicoRuby makes an object is read in the source of PicoRuby. Whether a method of CRuby reaches what only CRuby's VM has is asked only for 2 and for the choice of methods in 1. It never makes PicoRuby the owner.
+- The owner belongs to the whole tree of classes that share an allocator, subclasses made later included.
+- When C calls the allocator of a class that PicoRuby owns, it asks `new` of PicoRuby. There is no second class, hidden class or stand-in.
+- Constants and globals such as the standard streams are what the converted `Init_*` assigns.
+- One place in `fixed/` raises an error with the name of the class when the side that makes an object is not the owner. It holds for the making on both sides.
+- When the sources do not tell this, say what cannot be read and stop. Do not fill it with names.
+
 ## Never
 
 - Write in the generator what holds only for a particular RubyGem, class, module, method, constant, C function or line of PicoRuby. The rules read names from the input. `fixed/` uses only names that the public headers of CRuby and PicoRuby at hand declare.

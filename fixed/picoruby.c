@@ -667,20 +667,37 @@ side_class_at(word outer, uint32_t name, word super, int module)
 }
 
 word
-side_class_beside(word klass, int *fresh)
+side_class_hidden(void)
 {
-    mrb_sym name = mrb_intern_cstr(mrb, "__beside__");
-    mrb_value held = mrb_iv_get(mrb, value(klass), name);
-    struct RClass *made;
-    *fresh = mrb_nil_p(held);
-    if (*fresh) {
-        made = mrb_class_new(mrb, KLASS(klass));
-        made->tt = MRB_TT_ICLASS;
-        made->flags |= MRB_FL_CLASS_IS_ORIGIN;
-        held = mrb_obj_value(made);
-        mrb_iv_set(mrb, value(klass), name, held);
-    }
-    return kept(held);
+    static struct RClass *hidden;
+    if (!hidden) mrb_gc_register(mrb, mrb_obj_value(hidden = mrb_class_new(mrb, mrb->object_class)));
+    return klass_word(hidden);
+}
+
+static int
+method_note(mrb_state *state, mrb_sym name, mrb_method_t method, void *list)
+{
+    if (!MRB_METHOD_UNDEF_P(method)) mrb_ary_push(state, *(mrb_value *)list, mrb_symbol_value(name));
+    return 0;
+}
+
+static void
+methods_drop(struct RClass *home)
+{
+    mrb_value list = mrb_ary_new(mrb);
+    mrb_int i;
+    mrb_mt_foreach(mrb, home, method_note, &list);
+    for (i = 0; i < RARRAY_LEN(list); i++) mrb_remove_method(mrb, home, mrb_symbol(RARRAY_PTR(list)[i]));
+}
+
+void
+side_class_take(word klass)
+{
+    struct RClass *home = KLASS(klass);
+    methods_drop(home);
+    if (home->c->tt == MRB_TT_SCLASS) methods_drop(home->c);
+    MRB_SET_INSTANCE_TT(home, MRB_TT_CDATA);
+    MRB_DEFINE_ALLOCATOR(home);
 }
 
 int
@@ -700,15 +717,6 @@ side_block_range(word block, int *most)
     least = MRB_ASPEC_REQ(told) + MRB_ASPEC_POST(told);
     *most = MRB_ASPEC_REST(told) ? -1 : least + MRB_ASPEC_OPT(told);
     return least;
-}
-
-void
-side_class_put(word v, word klass)
-{
-    struct RBasic *object = mrb_basic_ptr(value(v));
-    if (object->c->tt == MRB_TT_SCLASS) return;
-    object->c = KLASS(klass);
-    mrb_field_write_barrier(mrb, object, (struct RBasic *)object->c);
 }
 
 int side_singleton_p(word klass) { return KLASS(klass)->tt == MRB_TT_SCLASS; }

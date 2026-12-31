@@ -955,10 +955,7 @@ struct own {
     void *body;
     word home;
     uint32_t name;
-    int argc;
-    enum access access;
     int parted;
-    int able;
     struct own *next;
 };
 
@@ -1031,7 +1028,7 @@ int root_truth(void *body, VALUE self, int argc, const VALUE *argv) { return RTE
 long root_count(void *body, VALUE self) { return NUM2LONG(own_with(body, self, 0, NULL, side_constant(KIND_NIL))); }
 
 extern void *const *const root_allocating[];
-extern void *const *const root_lacks[], *const *const root_turned[], *const *const root_making[], *const *const root_parted[];
+extern void *const *const root_lacks[], *const *const root_turned[], *const *const root_making[], *const *const root_parted[], *const *const root_whole[];
 extern const char *const root_yielded[];
 
 static int
@@ -1067,6 +1064,16 @@ told(word klass)
 
 static struct own allocating;
 
+static uint32_t taken_mark(void) { return side_intern("__taken__", 9); }
+
+static int
+taken(word klass)
+{
+    word none = side_constant(KIND_NIL);
+    for (; klass != none; klass = side_up(klass)) if (side_variable_p(klass, taken_mark())) return 1;
+    return 0;
+}
+
 static void
 define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access)
 {
@@ -1088,11 +1095,8 @@ define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access
         entry->home = home;
         if (home != kept) side_keep(kept = home);
         entry->name = name;
-        entry->argc = argc;
-        entry->access = access;
         entry->parted = parted;
-        entry->able = turned || !listed(root_lacks, (void *)body);
-        entry->next = *own_place((void *)body);
+            entry->next = *own_place((void *)body);
         *own_place((void *)body) = entry;
         if (!turned || !side_class_filled(home) || told(home)) return;
         own_name(entry);
@@ -1181,9 +1185,30 @@ far_made(word klass)
 
 static int near_own(VALUE klass) { return starting && side_kind(side_variable(outward(klass), side_intern("__own__", 7))) == KIND_TRUE; }
 
+static enum kind probed;
+
+static void
+take(word klass)
+{
+    side_class_take(klass);
+    side_variable_set(klass, side_intern("__own__", 7), side_constant(KIND_NIL));
+    side_variable_set(klass, taken_mark(), side_constant(KIND_TRUE));
+    far_made(klass);
+}
+
+static int
+foreign_maker(VALUE klass, rb_alloc_func_t func)
+{
+    if (!listed(root_whole, (void *)func)) return 0;
+    probed = KIND_NIL;
+    func(klass);
+    return probed == KIND_FOREIGN;
+}
+
 void
 rb_define_alloc_func(VALUE klass, rb_alloc_func_t func)
 {
+    if (near_own(klass) && foreign_maker(klass, func)) take(outward(klass));
     if (near_own(klass)) side_variable_set(outward(klass), told_mark(), side_constant(KIND_TRUE));
     if (near_own(klass) && side_class_filled(outward(klass))) return;
     side_variable_set(outward(klass), maker(), outward(ULONG2NUM((unsigned long)func)));
@@ -1197,23 +1222,6 @@ rb_undef_alloc_func(VALUE klass)
     if (near_own(klass) && side_class_filled(outward(klass))) return;
     side_variable_set(outward(klass), maker(), side_constant(KIND_FALSE));
     if (!near_own(klass)) side_class_bearing(outward(klass), 0);
-}
-
-static word
-beside(word klass)
-{
-    word none = side_constant(KIND_NIL), up, made;
-    struct own *entry;
-    int i, fresh;
-    for (up = klass; up != none && !side_variable_p(up, maker()); up = side_up(up)) ;
-    if (!side_class_filled(klass) && (up == none || side_kind(side_variable(up, maker())) == KIND_FALSE)) return none;
-    made = side_class_beside(klass, &fresh);
-    for (up = klass; fresh && up != none; up = side_up(up)) {
-        for (i = 0; i < (int)(sizeof(owned) / sizeof(*owned)); i++) {
-            for (entry = owned[i]; entry; entry = entry->next) if (entry->able && entry->home == up && !side_defined_here(made, entry->name)) side_define(made, entry->name, entry->body, entry->argc, entry->access, 0);
-        }
-    }
-    return made;
 }
 
 static struct view *
@@ -1259,7 +1267,8 @@ class_at(VALUE outer, ID id, VALUE super, int module)
     int held = side_constant_p(space, name, 1);
     made = BACK(AWAY(side_class_at(space, name, super ? outward(super) : nil, module)));
     if (!held) far_made(made);
-    else if (starting) side_variable_set(made, side_intern("__own__", 7), side_constant(KIND_TRUE));
+    else if (starting && !taken(made) && taken(side_up(made))) take(made);
+    else if (starting && !taken(made)) side_variable_set(made, side_intern("__own__", 7), side_constant(KIND_TRUE));
     return in(made);
 }
 
@@ -1821,12 +1830,11 @@ rb_gc_impl_new_obj(void *space, void *cache, VALUE klass, VALUE flags, bool barr
         bare = 0;
         return BODY(view);
     }
-    if (kind == KIND_FOREIGN && klass && (told(home) || (!adopting && !side_class_filled(home))) && (home = beside(home)) == side_constant(KIND_NIL)) absent_making(klass);
+    probed = kind;
+    if (kind == KIND_FOREIGN && !adopting && klass && !side_class_filled(home) && !starting) absent_making(klass);
+    if (kind == KIND_FOREIGN && !adopting && klass && (told(home) || !side_class_filled(home))) home = side_class_hidden();
     if (kind == KIND_FOREIGN) {
-        if (adopting) {
-            side_foreign_set(object = adopting, view);
-            if (klass && told(home)) side_class_put(object, home);
-        }
+        if (adopting) side_foreign_set(object = adopting, view);
         else object = side_make_foreign(view, home);
         adopting = 0;
         bind(view, object, KIND_FOREIGN);

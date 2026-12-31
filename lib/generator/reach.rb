@@ -15,11 +15,23 @@ class Reach
     @shown = functions.flat_map { |_, _, source| source.scan(/\b(#{WORD})\s*=[^;"]{0,300}?"@\w+"/).flatten }.to_h { |name| [name, true] }
     @final = final.to_h { |name| [name, true] }
     @methods, @given, @lost, @facts = methods, given, lost, facts
-    @bodies, @opens, @fails, @strands, @names = {}, {}, {}, {}, {}
+    @bodies, @opens, @fails, @strands, @stuck, @names = {}, {}, {}, {}, {}, {}
     widen(functions)
     contents -= asked.filter_map { |name| made(name) }
     @cast = /\(\s*(?:const\s+)?struct\s+(?:#{contents.join("|")})\s*\*\s*\)\s*(?<held>\((?:[^()]|\g<held>)*\)|#{WORD})|(?<behind>#{WORD})[\s)]*\+\s*sizeof\s*\(\s*struct\s+(?:#{contents.join("|")})\s*\)/
   end
+
+  def stuck?(key)
+    return @stuck[key] if @stuck.key?(key)
+
+    @stuck[key] = false
+    steps = calls(plain(body(key)))
+    return false if steps.any? { |name, _| ends?(key, name) }
+
+    @stuck[key] = steps.any? { |name, _| @lost[name] && !near?(key, name) || (other = find(key, name)) && other != key && !settled?(name) && (@lost[other] || stuck?(other)) }
+  end
+
+  def works?(key) = !@near.key?(key) || !(kind(key).then { |kind| kind && kind != :opens } || stuck?(key))
 
   def shut
     @near.keys.select { |key| @methods[key.last] }.filter_map { |key| (kind = kind(key)) && [key, kind] }.to_h

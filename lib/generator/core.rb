@@ -68,6 +68,7 @@ class Core
     FileUtils.mkdir_p(File.join(@work, "done"))
     agree(lost - given)
     owners = units.flat_map { |_, unit| entries(unit) }.to_h
+    @owners = owners
     makers = units.flat_map { |_, unit| unit.functions.flat_map { |piece| piece.text.scan(MAKER).flatten } }.uniq
     given_names = given.to_h { |name| [name, true] }
     answer = Answer.new(units.map(&:last), owners, makers, Core.opened, @tags - closed - [base], Unit.preprocess(File.join(FIXED, "shapes.c"), flags), given_names)
@@ -86,7 +87,9 @@ class Core
     keeps |= side.scan(/^VALUE (\w+)\(VALUE (\w+), ID (\w+)\) \{ return (\w+)\(\2, \3\);/).filter_map { |name, _, _, inner| name if keeps.include?(inner) }
     gone = units.flat_map { |object, unit| unit.functions.select { |piece| piece.source && blank?(piece) && !@facts[piece.name]&.whole }.flat_map { |piece| [[object, piece.name], (piece.name unless piece.source.match?(/\A[^{]*\bstatic\b/))].compact } }
     away = [*missing(lost - given - made), *gone].to_h { |name| [name, true] }
-    @shut = Reach.new(functions, final, owners, @tags - Core.opened - [base], asked, keeps, given_names, away, @facts.select { |_, fact| fact.whole || fact.methods.empty? }).shut
+    reach = Reach.new(functions, final, owners, @tags - Core.opened - [base], asked, keeps, given_names, away, @facts.select { |_, fact| fact.whole || fact.methods.empty? })
+    @shut = reach.shut
+    @whole = whole(units, reach)
     units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :fails if piece.source && answer.standing?(piece) } }
     world.locks = answer.locks
     world.specials = Specials.new(world.brief, @picoruby.compilers, functions.reject { |_, _, source| source.match?(/\A[^{]*\bstatic\b/) }.to_h { |_, name, source| [name, Unit.unadorned(source[/\A[^{]*/]).strip] }).text
@@ -349,6 +352,24 @@ class Core
     end
   end
 
+  def whole(units, reach)
+    makes, works = {}, Hash.new { |all, name| all[name] = [] }
+    units.each do |object, unit|
+      unit.functions.each do |piece|
+        next unless piece.source
+
+        piece.source.scan(/\brb_define_alloc_func\s*\(\s*(\w+)\s*,\s*(\w+)\s*\)/) { (makes[$2] ||= []) << $1 }
+        piece.source.split(";").each do |step|
+          next if step.include?("_singleton_")
+
+          home, name = step.match(/\(\s*\(?(\w+)\)?\s*,\s*(?:"[^"]*"|\w+\s*\(\s*"[^"]*"\s*\)|\w+)\s*,\s*\(?(\w+)\)?\s*,\s*\(?\s*-?\d+\s*\)?\s*\)\s*\z/)&.captures
+          works[home] << reach.works?([object, name]) if home && @owners[name]
+        end
+      end
+    end
+    makes.select { |_, homes| homes.all? { |home| works[home].any? && works[home].all? } }.keys.sort
+  end
+
   def answer(unit)
     unit.functions.each do |piece|
       fact = @facts[piece.name] or next
@@ -362,7 +383,7 @@ class Core
       piece.state[1].text = "{ #{fact.methods.map { |name| "extern void *const #{Answer.label(name)};" }.join(" ")} #{fact.text}"
       unit.assemble(piece)
     end
-    asked = (@facts.values.flat_map(&:methods) + @allocating).uniq
+    asked = (@facts.values.flat_map(&:methods) + @allocating + @whole).uniq
     unit.functions.select { |piece| asked.include?(piece.name) && piece.source && !piece.origin.to_s.end_with?(".h") }.each do |piece|
       label = Answer.label(piece.name)
       unit.pieces << Unit::Piece.new("void *const #{label} = (void *)#{piece.name};", :variable, label, piece.origin)
@@ -517,6 +538,8 @@ class Core
       void *const *const root_making[] = { #{[*makes, 0].join(", ")} };
       #{@allocating.map { |name| "extern void *const #{Answer.label(name)};" }.join("\n")}
       void *const *const root_allocating[] = { #{[*@allocating.map { |name| "&#{Answer.label(name)}" }, 0].join(", ")} };
+      #{@whole.map { |name| "extern void *const #{Answer.label(name)};" }.join("\n")}
+      void *const *const root_whole[] = { #{[*@whole.map { |name| "&#{Answer.label(name)}" }, 0].join(", ")} };
       void *const *const root_turned[] = { #{[*turns.map { |name| "&#{name}" }, 0].join(", ")} };
       void *const *const root_parted[] = { #{[*parts.map { |name| "&#{name}" }, 0].join(", ")} };
       void *const *const root_lacks[] = { #{[*lacks.map { |name| "&#{name}" }, 0].join(", ")} };
