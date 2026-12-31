@@ -18,6 +18,13 @@ VALUE part_required(void)
     return ((any_kept) ? Qtrue : Qfalse);
 }
 
+VALUE part_caught(void)
+{
+    VALUE any_kept = any_inner(list_given);
+    if (any_state) any_jump(any_context, any_state);
+    return any_kept;
+}
+
 int part_native(void)
 {
     any_held = any_look(any_klass, any_id);
@@ -25,6 +32,7 @@ int part_native(void)
 }
 
 bool whole_function(void) { return (any_def->any_kind == any_name && any_def->any_body.any_inner.any_place == any_given); }
+VALUE whole_mark_bare(void) { return ((any_name(list_given)) ? Qtrue : Qfalse); }
 
 VALUE whole_count_int(void) { return INT2FIX(any_name(any_self)); }
 VALUE whole_count_long(void) { return LONG2NUM(any_name(any_self)); }
@@ -67,6 +75,35 @@ VALUE part_place(void)
     if (any_place != -1) {
         return any_name(any_self, any_place);
     }
+}
+
+VALUE whole_kept_marked(void)
+{
+    if (any_test(any_self, any_flag)) {
+        return any_name(any_self);
+    }
+    return Qnil;
+}
+
+VALUE part_kept_bare(void)
+{
+    any_kept = any_name(any_self);
+    if (any_test(any_self, any_flag)) {
+        rest_more
+    }
+    return any_kept;
+}
+
+VALUE part_fresh(void)
+{
+    struct any_kind *(any_object) = (struct any_kind *)any_fresh(list_context, (any_class), (any_type), sizeof(struct any_kind));
+}
+
+VALUE whole_started(void)
+{
+    VALUE any_kept = rb_obj_alloc(any_class);
+    any_start(any_kept, list_given);
+    return any_kept;
 }
 
 VALUE whole_copy(void)

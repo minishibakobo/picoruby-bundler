@@ -29,7 +29,7 @@ class Generator
   private
 
   def make(zone)
-    library = Library.new(@output)
+    library = Library.new(@output, zone.published)
     library.write
     cruby = Cruby.new(@cruby, zone, "#{@output}.log")
     interpreter = Interpreter.new(@picoruby, @cruby, library, zone)

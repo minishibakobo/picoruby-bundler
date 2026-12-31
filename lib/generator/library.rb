@@ -5,7 +5,7 @@ class Library
   PREFIX = RbConfig::CONFIG.fetch("prefix")
   PLACES = %w[rubylibdir rubyarchdir].map { |name| RbConfig::CONFIG.fetch(name).delete_prefix("#{PREFIX}/") }
 
-  def initialize(output) = @output = output
+  def initialize(output, published = nil) = (@output, @published = output, published)
 
   def write
     PLACES.each { |place| copy(place) }
@@ -35,9 +35,13 @@ class Library
     PLACES.map { |place| File.join(PREFIX, place, "#{feature.delete_suffix(".rb")}.rb") }.find { |file| File.file?(file) }
   end
 
-  def replaces?(feature, held)
-    file = path(feature)
-    !!file && adds?(feature) && complete?(file, held - [feature])
+  def clashes?(brought) = brought.any? { |kind, name| kind && core[name] && core[name] != kind }
+
+  def brings?(feature, names)
+    names = names.reject { |name| core.key?(name) }
+    return false if names.empty?
+
+    published?(feature) || ((path(feature) || native?(feature)) && asks?("require ARGV.shift; exit(ARGV.any? { |name| Object.const_defined?(name) })", feature, *names))
   end
 
   def features(file) = asked(Prism.parse_file(file).value, file)
@@ -55,30 +59,13 @@ class Library
     end
   end
 
-  def adds?(feature)
-    names = Prism.parse_file(path(feature)).value.statements.body.filter_map { |node| node.constant_path.slice if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode) }
-    program = "exit(ARGV.none? { |name| Object.const_defined?(name) })"
-    names.any? && system(RbConfig.ruby, "--disable-gems", "-e", program, *names)
+  def published?(feature) = @published && Dir.glob(File.join(@published, "gems", "*", "lib", "#{feature}.rb")).any?
+
+  def core
+    @core ||= IO.popen([RbConfig.ruby, "--disable-gems", "-e", "Object.constants.each { |name| puts [name, Object.const_get(name).class.name.downcase].join(' ') }"], &:read).lines.to_h(&:split)
   end
 
-  def complete?(start, held)
-    waiting = [start]
-    seen = {}
-    while (file = waiting.shift)
-      next if seen[file]
-
-      seen[file] = true
-      features(file).each do |feature|
-        next if held.include?(feature)
-
-        found = path(feature)
-        return false if found.nil? && native?(feature)
-
-        waiting << found if found
-      end
-    end
-    true
-  end
+  def asks?(program, *words) = system(RbConfig.ruby, "--disable-gems", "-e", program, *words, out: File::NULL, err: File::NULL)
 
   def native?(feature)
     PLACES.any? { |place| File.file?(File.join(PREFIX, place, "#{feature.delete_suffix(NATIVE)}#{NATIVE}")) }

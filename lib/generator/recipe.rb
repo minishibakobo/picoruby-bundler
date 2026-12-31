@@ -1,8 +1,9 @@
 require "prism"
 
 class Recipe
-  Part = Data.define(:name, :features, :needs)
+  Part = Data.define(:name, :features, :brings)
 
+  DEFINED = /\bmrb_define_(class|module)(?:_id)?\s*\(\s*\w+\s*,\s*(?:MRB_SYM\(\s*(\w+)\s*\)|"(\w+)")/
   LOADER = File.expand_path("../../fixed/loader", __dir__)
 
   def initialize(tree, library, names, flags)
@@ -14,8 +15,15 @@ class Recipe
       load #{original.dump}
 
       MRuby.each_target do |build|
-        build.gems.each { |part| part.lazy_init = true if #{late.sort.inspect}.include?(part.name) }
         next unless build.name == "host"
+
+        build.gems.each(&:setup)
+        build.gems.setup_dependencies(build)
+        late = #{late.sort.inspect}
+        while (more = build.gems.reject { |part| late.include?(part.name) || part.dependencies.none? { |need| late.include?(need[:gem]) } }).any?
+          late += more.map(&:name)
+        end
+        build.gems.each { |part| part.lazy_init = true if late.include?(part.name) }
 
         build.gem #{LOADER.dump}
         build.linker.flags << "-rdynamic" << #{@names.map { |name| "-Wl,-u,#{name}" }.join(" ").dump}
@@ -25,14 +33,7 @@ class Recipe
   end
 
   def late
-    held = parts.flat_map(&:features)
-    found = parts.select { |part| part.features.any? { |feature| @library.replaces?(feature, held) } }.map(&:name)
-    loop do
-      more = parts.select { |part| part.needs.intersect?(found) }.map(&:name) - found
-      return found if more.empty?
-
-      found += more
-    end
+    parts.select { |part| @library.clashes?(part.brings) || part.features.any? { |feature| @library.brings?(feature, part.brings.map(&:last)) } }.map(&:name)
   end
 
   private
@@ -45,9 +46,21 @@ class Recipe
       names = words.keys.map { |file| File.basename(File.dirname(file)) }
       words.map do |file, list|
         name = File.basename(File.dirname(file))
-        Part.new(name, [name[/-(.*)/, 1], *(list - names)].compact, (list & names) - [name])
+        Part.new(name, [name[/-(.*)/, 1], *(list - names)].compact, brings(File.dirname(file)))
       end
     end
+  end
+
+  def brings(place)
+    written = Dir.glob(File.join(place, "mrblib", "**", "*.rb")).sort.flat_map { |file| tops(Prism.parse_file(file).value) }
+    defined = Dir.glob(File.join(place, "src", "**", "*.c")).sort.flat_map { |file| File.binread(file).scan(DEFINED).map { |kind, *words| [kind, words.compact.first] } }
+    (written + defined).uniq
+  end
+
+  def tops(node)
+    return [[node.constant_path.is_a?(Prism::ConstantReadNode) ? node.class.name[/(\w+)Node/, 1].downcase : nil, node.constant_path.slice[/[A-Z]\w*/]]] if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
+
+    node.compact_child_nodes.flat_map { |child| tops(child) }
   end
 
   def calls(node) = [*(node if node.is_a?(Prism::CallNode)), *node.compact_child_nodes.flat_map { |child| calls(child) }]

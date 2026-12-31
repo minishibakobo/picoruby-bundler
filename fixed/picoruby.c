@@ -242,6 +242,10 @@ void side_freeze(word v) { mrb_basic_ptr(value(v))->frozen = 1; }
 word side_class_of(word v) { return klass_word(mrb_class(mrb, value(v))); }
 void side_class_set(word v, word klass) { mrb_basic_ptr(value(v))->c = KLASS(klass); }
 
+#define READING_SHIFT (MRB_STR_ENCODING_SHIFT + MRB_STR_ENCODING_BITS)
+#define READING_MASK (READING_MOST << READING_SHIFT)
+mrb_static_assert(READING_MASK < 1 << 20);
+
 void
 side_text(word v, struct bytes *bytes)
 {
@@ -258,12 +262,14 @@ side_text(word v, struct bytes *bytes)
     bytes->inside = !!RSTR_EMBED_P(str);
     bytes->room = RSTR_CAPA(str);
     bytes->binary = RSTR_BINARY_P(str);
+    bytes->reading = bytes->binary ? (str->flags & READING_MASK) >> READING_SHIFT : 0;
 }
 
 static void
 text_marks(struct RString *str, const struct bytes *bytes)
 {
     RSTR_ENCODING_SET(str, bytes->binary ? MRB_STR_ENCODING_BINARY : MRB_STR_ENCODING_UTF8);
+    str->flags = (str->flags & ~READING_MASK) | ((uint32_t)bytes->reading << READING_SHIFT & READING_MASK);
     RSTR_CODERANGE_SET(str, MRB_STR_CODERANGE_UNKNOWN);
 }
 
@@ -375,11 +381,35 @@ void *
 side_guard(void *room)
 {
     struct guard *guard = room;
-    mrb_static_assert(sizeof(struct guard) <= sizeof(long) * 60);
+    mrb_static_assert(sizeof(struct guard) <= sizeof(long) * 58);
     guard->outer = mrb->jmp;
     guard->level = mrb->c->ci - mrb->c->cibase;
     mrb->jmp = &guard->place;
     return guard->place.impl;
+}
+
+struct unwinding {
+    ptrdiff_t high;
+    mrb_value error;
+};
+
+static mrb_value
+unwind_body(mrb_state *state, void *data)
+{
+    struct unwinding *unwinding = data;
+    mrb->c->ci = mrb->c->cibase + unwinding->high;
+    mrb_exc_raise(mrb, unwinding->error);
+    return mrb_nil_value();
+}
+
+static void
+unwind(ptrdiff_t level, mrb_value error)
+{
+    struct unwinding unwinding = {mrb->c->ci - mrb->c->cibase, error};
+    mrb_bool failed;
+    if (unwinding.high <= level) return;
+    mrb->c->ci = mrb->c->cibase + level;
+    mrb_protect_error(mrb, unwind_body, &unwinding, &failed);
 }
 
 word
@@ -389,8 +419,9 @@ side_unguard(void *room)
     mrb_value error = mrb->exc ? mrb_obj_value(mrb->exc) : mrb_nil_value();
     mrb->exc = NULL;
     mrb->jmp = guard->outer;
-    mrb->c->ci = mrb->c->cibase + guard->level;
-    return kept(error);
+    kept(error);
+    unwind(guard->level, error);
+    return error.w;
 }
 
 void side_raise(word v) { mrb_exc_raise(mrb, value(v)); }
@@ -520,11 +551,13 @@ natives_begin(void)
 static mrb_value
 enter(struct call *call, mrb_value self)
 {
-    mrb_value *argv, block;
+    mrb_value *argv, block = mrb_nil_value();
     mrb_int argc;
     mrb_callinfo *ci = mrb->c->ci;
     call->keywords = ci->kw && !mrb_hash_empty_p(mrb, ci->stack[ci->n == 15 ? 2 : ci->n + 1]);
-    mrb_get_args(mrb, "*&", &argv, &argc, &block);
+    if (!call->block) mrb_get_args(mrb, "*&", &argv, &argc, &block);
+    else mrb_get_args(mrb, "*", &argv, &argc);
+    if (call->block && ci->blk) block = mrb_obj_value(ci->blk);
     if (!call->block && call->arity >= 0 && argc != call->arity) mrb_argnum_error(mrb, argc, call->arity, call->arity);
     call->self = self.w;
     call->given = block.w;
@@ -594,18 +627,18 @@ int side_block_p(word v) { return mrb_proc_p(value(v)); }
 word
 side_super(word home_word, word self, uint32_t name, long argc, const word *argv, word block, int keywords)
 {
-    struct RClass *home, *place;
+    struct RClass *place;
     char text[256];
     mrb_sym other;
     mrb_method_t method;
     if (mrb_nil_p(value(home_word)) || !KLASS(home_word)->super) side_raise_named("RuntimeError", "super called outside of method");
-    home = place = KLASS(home_word)->super;
+    place = KLASS(home_word)->super;
     method = mrb_method_search_vm(mrb, &place, name);
     if (MRB_METHOD_UNDEF_P(method)) mrb_raisef(mrb, mrb_class_get(mrb, "NoMethodError"), "super: no superclass method '%n'", name);
-    snprintf(text, sizeof(text), "__up_%p_%s", (void *)home, mrb_sym_name(mrb, name));
+    if (place->tt == MRB_TT_ICLASS) place = place->c;
+    snprintf(text, sizeof(text), "__up_%p_%s", (void *)place, mrb_sym_name(mrb, name));
     other = mrb_intern_cstr(mrb, text);
-    if (home->tt == MRB_TT_ICLASS) home = home->c;
-    if (!mrb_obj_respond_to(mrb, home, other)) mrb_alias_method(mrb, home, other, name);
+    if (!mrb_obj_respond_to(mrb, place, other)) mrb_alias_method(mrb, place, other, name);
     return side_send(self, other, argc, argv, block, keywords);
 }
 

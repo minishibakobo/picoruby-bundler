@@ -145,6 +145,15 @@ near_name(uint32_t name)
     return near_names[name] = rb_intern3(text, length, rb_utf8_encoding());
 }
 
+static void
+text_reading(VALUE raw, struct bytes *bytes)
+{
+    int index = RB_ENCODING_GET_INLINED(raw);
+    _Static_assert(ENCODING_INLINE_MAX == READING_MOST, "room for the encoding");
+    bytes->binary = index != rb_utf8_encindex();
+    bytes->reading = bytes->binary ? index : 0;
+}
+
 static word
 loose_out(VALUE raw)
 {
@@ -154,7 +163,7 @@ loose_out(VALUE raw)
     if (RB_BUILTIN_TYPE(raw) != T_STRING) absent("object on the stack");
     bytes.place = str->basic.flags & RSTRING_NOEMBED ? str->as.heap.ptr : str->as.embed.ary;
     bytes.length = str->len;
-    bytes.binary = RB_ENCODING_GET_INLINED(raw) == rb_ascii8bit_encindex();
+    text_reading(raw, &bytes);
     made = side_make(KIND_TEXT, side_constant(KIND_NIL));
     side_text_copy(made, &bytes);
     return made;
@@ -342,15 +351,6 @@ stamp(struct view *view, VALUE flags)
     *(VALUE *)&basic->klass = klass_of(view->object);
 }
 
-static int
-text_index(VALUE raw)
-{
-    int index = RB_ENCODING_GET_INLINED(raw);
-    if (index == rb_ascii8bit_encindex()) return 1;
-    if (index == rb_utf8_encindex() || index == rb_usascii_encindex()) return 0;
-    absent(rb_enc_name(rb_enc_from_index(index)));
-}
-
 static void
 text_open(struct view *view)
 {
@@ -372,7 +372,7 @@ text_open(struct view *view)
         str->as.heap.ptr = now_held.place;
         str->as.heap.aux.capa = now_held.room;
     }
-    RB_ENCODING_SET_INLINED(raw, now_held.binary ? rb_ascii8bit_encindex() : rb_utf8_encindex());
+    RB_ENCODING_SET_INLINED(raw, now_held.binary ? now_held.reading : rb_utf8_encindex());
     view->seen = now_held;
     if (!view->copy) view->copy = malloc(64);
     if (now_held.inside) memcpy(view->copy, now_held.place, now_held.length + 1);
@@ -403,7 +403,7 @@ text_close(struct view *view)
     memset(&bytes, 0, sizeof(bytes));
     bytes.place = heap ? str->as.heap.ptr : str->as.embed.ary;
     bytes.length = str->len;
-    bytes.binary = text_index(raw);
+    text_reading(raw, &bytes);
     side_text(view->object, &held);
     given = heap && shared && !held.inside && bytes.place == held.place;
     if (heap && !shared && bytes.place && bytes.place == held.place) {
@@ -414,7 +414,7 @@ text_close(struct view *view)
         bytes.room = str->as.heap.aux.capa;
         side_text_adopt(view->object, &bytes);
     }
-    else if (given || view->born || held.binary != bytes.binary || held.length != bytes.length || (bytes.length && memcmp(held.place, bytes.place, bytes.length))) {
+    else if (given || view->born || held.binary != bytes.binary || held.reading != bytes.reading || held.length != bytes.length || (bytes.length && memcmp(held.place, bytes.place, bytes.length))) {
         if (!heap && !held.inside && held.place) side_release(held.place);
         side_text_copy(view->object, &bytes);
     }
@@ -982,6 +982,7 @@ own_with(void *body, VALUE self, int argc, const VALUE *argv, word block)
 }
 
 static word given(void) { return now->call ? now->call->given : side_constant(KIND_NIL); }
+VALUE root_started(VALUE klass, int argc, const VALUE *argv) { return rb_class_new_instance(argc, argv, klass); }
 VALUE root_own(void *body, VALUE self, int argc, const VALUE *argv) { return own_with(body, self, argc, argv, given()); }
 int root_truth(void *body, VALUE self, int argc, const VALUE *argv) { return RTEST(own_with(body, self, argc, argv, side_constant(KIND_NIL))); }
 long root_count(void *body, VALUE self) { return NUM2LONG(own_with(body, self, 0, NULL, side_constant(KIND_NIL))); }
@@ -1790,7 +1791,7 @@ begin_body(void *data)
 struct guard {
     struct frame *frame;
     struct leap *leap;
-    long side[60];
+    long side[58];
 };
 
 void *
@@ -1817,6 +1818,41 @@ root_unguard(void *room, const char *unit)
         fprintf(stderr, "%s: %s\n", unit, StringValueCStr(text));
     }
 }
+
+struct region {
+    struct guard guard;
+    long open;
+};
+
+void *
+root_region_begin(void *room)
+{
+    ((struct region *)room)->open = 1;
+    return root_guard(room);
+}
+
+static word
+region_close(struct region *region)
+{
+    word error;
+    if (!region->open) return side_constant(KIND_NIL);
+    region->open = 0;
+    error = side_unguard(region->guard.side);
+    now = region->guard.frame;
+    leaps = region->guard.leap;
+    return error;
+}
+
+int
+root_region(void *room, int jumped)
+{
+    if (!jumped) return 0;
+    epoch++;
+    rb_set_errinfo(in(region_close(room)));
+    return RAISED;
+}
+
+void root_region_end(void *room) { region_close(room); }
 
 int
 root_try(void (*body)(void), const char *unit)

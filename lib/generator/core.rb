@@ -1,6 +1,8 @@
 require "fileutils"
 require_relative "answer"
 require_relative "casts"
+require_relative "caught"
+require_relative "region"
 require_relative "crew"
 require_relative "entry"
 require_relative "half"
@@ -61,6 +63,7 @@ class Core
     @facts = answer.facts
     world.entry = Entry.new(units.map(&:last), world.told, given_names, world.tags, world.types) { |kind, text| answer.seen(kind, text) }.text
     world.context = @native.context
+    world.caught = Caught.new(world.brief, given_names, lost) { |kind, text| answer.seen(kind, text) }.text
     units = Crew.map(units) { |object, unit| [object, finish(object, unit, given, owners)] }
     link(units, world, path)
   end
@@ -152,7 +155,7 @@ class Core
   def flags_plain = @cruby.flags
 
   def turn(piece)
-    piece.text = piece.text.gsub(ALIAS) { "/* */" }
+    piece.text = Region.turned(piece.text.gsub(ALIAS) { "/* */" })
   end
 
   def start?(piece) = piece.text.match?(START) && piece.text.include?("\"")
@@ -269,6 +272,11 @@ class Core
   def answer(unit)
     unit.functions.each do |piece|
       fact = @facts[piece.name] or next
+      if fact.whole && piece.source == fact.source
+        piece.text = "#{piece.text[/\A[^{]*/]}{ #{fact.text} __builtin_unreachable(); }"
+        piece.state = nil
+        next
+      end
       next unless piece.source == fact.source && piece.state.is_a?(Array) && piece.state[1].text.strip == "{"
 
       piece.state[1].text = "{ #{fact.methods.map { |name| "extern void *const #{Answer.label(name)};" }.join(" ")} #{fact.text}"
@@ -424,10 +432,11 @@ class Core
 end
 
 class World
+  BRIEF = 1000
   Accessor = Struct.new(:name, :text, :tag, :function)
 
-  attr_reader :wanted, :tags, :types, :told
-  attr_writer :entry, :context
+  attr_reader :wanted, :tags, :types, :told, :brief
+  attr_writer :entry, :context, :caught
 
   def initialize(units, machine, root)
     @root = root
@@ -443,6 +452,7 @@ class World
     end
     @written = machine.flat_map { |unit| included(unit).flat_map { |piece| piece.text.scan(/->\s*(\w+)\s*=[^=]/).flatten } }.uniq
     @wanted = []
+    @brief = machine.flat_map(&:functions).select { |piece| piece.text.size < BRIEF }.to_h { |piece| [piece.name, piece.text] }
     @told = machine.flat_map(&:functions).select { |piece| Answer.parameters(piece.text).map(&:last).then { |list| list.size == 2 && list[0].match?(/\AVALUE\b/) && list[1].match?(/\AID\b/) } }.to_h { |piece| [piece.name, piece.text] }
     held = machine.flat_map { |unit| unit.pieces.select { |piece| made?(piece) }.filter_map { |piece| [unit, piece.name, reached(piece)] if reached(piece) } }
     tags = held.map(&:last).uniq
@@ -512,6 +522,7 @@ class World
       #{@plain.map { |piece| plain(piece.text) }.join("\n")}
       static void __attribute__((constructor)) join(void) { #{links.join(" ")} }
       #{@entry}
+      #{@caught}
       void *root_context(void) { return #{@context ? "(void *)#{@context}()" : 0}; }
     C
   end

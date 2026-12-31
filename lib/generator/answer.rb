@@ -1,11 +1,11 @@
 require_relative "unit"
 
 class Answer
-  Fact = Struct.new(:name, :source, :text, :methods)
+  Fact = Struct.new(:name, :source, :text, :methods, :whole)
 
-  CALL = /\b(?<name>[A-Za-z_]\w*)\s*(?<round>\((?:"(?:\\.|[^"\\])*"|[^()"]|\g<round>)*\))/
+  CALL = /\b(?!(?:if|for|while|switch)\b)(?<name>[A-Za-z_]\w*)\s*(?<round>\((?:"(?:\\.|[^"\\])*"|[^()"]|\g<round>)*\))/
   NONE = /\A(?:[()\s*]|void\b)*\b0[)\s]*\z/
-  MARK = /\A[^,]*\bunsigned int\b[\s)]*\w+[\s)]*\z/
+  MARK = /\A(?:[^,]*\bunsigned int\b[\s)]*\w+[\s)]*|\w+)\z/
   LIST = /(?:[^();{}]|(?<round>\((?:[^();{}]|\g<round>)*\)))*/
 
   attr_reader :facts
@@ -36,6 +36,7 @@ class Answer
     @shapes = shapes.to_h { |piece| [piece.name, shape(piece)] }
     @functions = {}
     units.each { |unit| unit.functions.each { |piece| @functions[[piece.origin.to_s, piece.name]] ||= piece if piece.source } }
+    @units = units
     @near = @functions.values.group_by(&:name)
     @bodies = {}.compare_by_identity
     @owners, @makers, @given = owners, makers, given
@@ -51,6 +52,10 @@ class Answer
     places
     searches
     requires
+    keeps
+    jumps
+    reaches
+    starts
   end
 
   def seen(kind, text) = @shapes.filter_map { |name, pattern| pattern.match(text) if name.start_with?(kind) }.first
@@ -194,10 +199,35 @@ class Answer
       next if words.any? || extra.size != 1 || !extra.first.last.match?(MARK) || @owners[target.name] || target.source.match?(@opened)
 
       place, given = extra.first
+      given = settled(given) or next
+      sets(piece, target, extra.first.last)
       label = Answer.label(piece.name)
       fact = @facts[target.name] ||= Fact.new(target.name, target.source, +"", [])
       fact.text << " if (__builtin_constant_p(#{place}) && #{place} == #{given} && root_owned(#{label}, #{own})) return root_truth(#{label}, #{own}, #{listed([])}) ? #{place} : 0;"
       fact.methods << piece.name
+    end
+  end
+
+  def settled(word)
+    return word unless word.match?(/\A[A-Za-z_]\w*\z/)
+
+    @settled ||= {}
+    @settled[word] ||= @units.lazy.flat_map(&:pieces).filter_map { |piece| piece.text[/[{,]\s*#{word}\s*=\s*([^,{}]+?)\s*[,}]/, 1] if piece.kind != :function }.first
+  end
+
+  def sets(piece, target, given)
+    @methods.each do |item|
+      next unless @owners[item.name] == 0 && item.origin == piece.origin
+
+      name = calls(body(item)).find { |callee, list| list == [self_of(item).first, given] && callee != target.name }&.first or next
+      setter = callee(item, name) or next
+      own, place = names(setter)
+      next unless Unit.unadorned(setter.source[/\A[^{]*/]).match?(/\A[^(]*\bvoid\b/) && !setter.source.match?(@opened)
+
+      label = Answer.label(item.name)
+      fact = @facts[setter.name] ||= Fact.new(setter.name, setter.source, +"", [])
+      fact.text << " if (__builtin_constant_p(#{place}) && #{place} == #{settled(given)} && root_owned(#{label}, #{own})) { root_own(#{label}, #{own}, #{listed([])}); return; }"
+      fact.methods << item.name
     end
   end
 
@@ -224,6 +254,94 @@ class Answer
     end
   end
 
+  def scanned(piece)
+    own, rest = self_of(piece)
+    return [own, rest] unless @owners[piece.name] == -1
+
+    list = calls(body(piece)).map(&:last).find { |items| items.first(2) == rest } or return [own, []]
+    [own, list.drop(3).filter_map { |item| item[/\A& (\w+)\z/, 1] }]
+  end
+
+  def reaches
+    fresh = @functions.values.select { |piece| (found = seen("part_fresh", body(piece))) && names(piece).size > 1 && found[:class] == names(piece).first }
+    roads = @methods.filter_map { |piece| (road = road(piece, fresh)) && [piece, *road] }
+    fresh.each do |maker|
+      piece, = roads.select { |_, target, _| target == maker }.min_by(&:last)
+      next unless piece
+
+      own, *rest = names(maker)
+      label = Answer.label(piece.name)
+      @facts[maker.name] ||= Fact.new(maker.name, maker.source, "if (root_lent(#{label})) return root_own(#{label}, #{own}, #{listed(rest)});", [piece.name])
+    end
+  end
+
+  def road(piece, fresh)
+    held = scanned(piece).last.each_with_index.to_h
+    steps = 0
+    until fresh.include?(piece)
+      text = body(piece)
+      held = text.scan(/(\w+) = (\w+) (?=[,;])/).each_with_object(held.dup) { |(name, from), all| all[name] ||= held[from] if held[from] }
+      name, list = calls(last(piece)).first
+      piece = name && callee(piece, name)
+      return if piece.nil? || (steps += 1) > 8
+
+      held = names(piece).zip(list).to_h { |inner, word| [inner, held[word]] }.compact
+    end
+    [piece, steps] if names(piece).drop(1).each_with_index.all? { |name, index| held[name] == index }
+  end
+
+  def starts
+    @functions.each_value do |piece|
+      found = @given[piece.name] ? nil : seen("whole_started", body(piece))
+      next unless found && !piece.source.match?(/\A[^{]*\bstatic\b/)
+
+      list = Answer.split(found[:given])
+      other = @methods.find do |item|
+        own, rest = scanned(item)
+        given = item != piece && calls(body(item)).find { |name, items| name == found[:start] && items.first == own }&.last
+        given && given.size == list.size + 1 && rest.size >= list.size && list.each_index.all? { |index| given[index + 1].match?(/\b#{rest[index]}\b/) }
+      end
+      next unless other
+
+      label = Answer.label(other.name)
+      @facts[piece.name] ||= Fact.new(piece.name, piece.source, "if (root_lent(#{label})) return root_started(#{found[:class]}, #{listed(list)});", [other.name])
+    end
+  end
+
+  def jumps
+    @functions.each_value do |piece|
+      own = names(piece)
+      next unless @given[piece.name] && own.size == 1 && Unit.unadorned(piece.source[/\A[^{]*/]).match?(/\A[^(]*\bvoid\b/)
+
+      name, list = calls(body(piece)[/[;}] (\w+ \([^;{}]*\)) ; \}\z/, 1].to_s).first
+      target = callee(piece, name) if name && list.size == 2 && list.last == own.first
+      next unless target && target.source.match?(/\bstatic\b/) && target.source.match?(/longjmp/) && names(target).size == 2
+
+      @facts[target.name] ||= Fact.new(target.name, target.source, "#{piece.name}(#{names(target).last});", [], true)
+    end
+  end
+
+  def keeps
+    marked, bare = %w[whole_kept_marked part_kept_bare].map do |kind|
+      @methods.filter_map { |piece| (found = seen(kind, body(piece))) && found[:self] == self_of(piece).first && [[piece.origin, found[:name], found[:flag]], piece, found] }.to_h { |key, *rest| [key, rest] }
+    end
+    marked.each do |key, (piece, found)|
+      other, = bare[key] || next
+      held, test = [found[:name], found[:test]].map { |name| callee(piece, name) }
+      flag = settled(found[:flag]) || found[:flag]
+      next unless held && test && !test.source.match?(@opened) && flag.match?(/\W/)
+
+      one, two = Answer.label(piece.name), Answer.label(other.name)
+      own = names(held).first
+      none = "(const unsigned long[]){0}"
+      add(held, "if (root_owned(#{one}, #{own}) && root_owned(#{two}, #{own})) { unsigned long kept = root_own(#{one}, #{own}, 0, #{none}); return kept != (unsigned long)RUBY_Qnil ? kept : root_own(#{two}, #{own}, 0, #{none}); }", piece, other)
+      own, place = names(test)
+      fact = @facts[test.name] ||= Fact.new(test.name, test.source, +"", [])
+      fact.text << " if (__builtin_constant_p(#{place}) && #{place} == #{flag} && root_owned(#{one}, #{own})) return root_own(#{one}, #{own}, 0, #{none}) != (unsigned long)RUBY_Qnil ? #{place} : 0;"
+      fact.methods << piece.name
+    end
+  end
+
   def requires
     @functions.each_value do |piece|
       found = seen("part_required", body(piece)) or next
@@ -242,7 +360,7 @@ class Answer
 
       seen << piece
       name, list = calls(last(piece)).first
-      return false unless name && list.first.to_s.match?(/\b#{word}\b/)
+      return false unless name && list.first.to_s.match?(/\b#{word}\b/) && calls(list.first).all? { |_, given| given.size < 2 }
 
       piece = @functions[[piece.origin.to_s, name]]
       word = names(piece).first if piece
@@ -267,7 +385,7 @@ class Answer
     @literals.fetch(name, [])
   end
 
-  def last(piece) = body(piece)[/\breturn ([^;]*) ; \}\z/, 1].to_s
+  def last(piece) = body(piece)[/\breturn (?<told>(?:[^();]|(?<round>\((?:[^()]|\g<round>)*\)))*) ; \}\z/, "told"].to_s
 
   def makings
     @makers.each do |maker|
