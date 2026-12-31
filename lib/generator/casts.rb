@@ -6,7 +6,7 @@ class Casts
   KIND = /\A\s*(?:(?:const|volatile|struct|union|enum|unsigned|signed|long|int|short|char|void|double|float|_Bool|restrict|__restrict)\s*|\w+(?:_t|_struct)\b\s*|VALUE\s*|ID\s*)[\w\s*]*\z/
 
   def self.tags(units, base)
-    found = { base => true }
+    found = [*base].to_h { |name| [name, true] }
     texts = units.flat_map { |unit| unit.pieces.select { |piece| %i[tag type].include?(piece.kind) } }.map(&:text).uniq
     loop do
       size = found.size
@@ -21,7 +21,8 @@ class Casts
     end
   end
 
-  def initialize(tags)
+  def initialize(tags, noted)
+    @noted = noted.to_h { |name| [name, true] }
     @beyond = /\A\s*\+\s*(?:sizeof|__builtin_offsetof)\s*\(\s*(?:struct\s+)?(?:#{tags.join("|")})\b/
     @open = /\A\(\s*(?:(?:const|volatile)\s+)*(?:struct\s+)?(#{tags.join("|")})\s*(?:const\s*)?\*\s*(?:(?:const|restrict|__restrict)\s*)*\)\z/
   end
@@ -60,7 +61,7 @@ class Casts
     if (kind || inner.match?(/\A\(\s*VALUE\s*\)\z/)) && (stop = operand(last + 1, to))
       body = sequence(last + 1, stop)
       return ["#{inner}#{body}", stop] if body.match?(/\A\s*\(*\s*-?\d\w*\s*\)*\s*\z/)
-      return ["(#{inner}root_view((unsigned long)(#{body}), sizeof(#{inner[1..-2].sub(/\*[^*]*\z/, "")})))", stop] if kind
+      return ["(#{inner}#{@noted[kind[1]] ? "root_note" : "root_view"}((unsigned long)(#{body}), sizeof(#{inner[1..-2].sub(/\*[^*]*\z/, "")})))", stop] if kind
       return ["root_name((unsigned long)(#{body}))", stop]
     end
     ["(#{sequence(place + 1, last)})", last + 1]

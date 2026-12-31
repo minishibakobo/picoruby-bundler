@@ -69,23 +69,25 @@ side_kind(word v)
     switch (mrb_basic_ptr(o)->tt) {
       case MRB_TT_STRING: return KIND_TEXT;
       case MRB_TT_ARRAY: return KIND_LIST;
-      case MRB_TT_HASH: return KIND_TABLE;
-      case MRB_TT_RANGE: return KIND_SPAN;
-      case MRB_TT_STRUCT: return KIND_RECORD;
       case MRB_TT_FLOAT: return KIND_FLOAT;
       case MRB_TT_INTEGER: case MRB_TT_BIGINT: return KIND_INTEGER;
-      case MRB_TT_RATIONAL: return KIND_RATIO;
-      case MRB_TT_COMPLEX: return KIND_PLANE;
-      case MRB_TT_CLASS: return KIND_CLASS;
-      case MRB_TT_SCLASS: return KIND_SINGLE;
-      case MRB_TT_MODULE: return KIND_MODULE;
-      case MRB_TT_ICLASS: return KIND_INCLUDED;
-      case MRB_TT_PROC: return KIND_BLOCK;
-      case MRB_TT_OBJECT: case MRB_TT_EXCEPTION: return KIND_PLAIN;
       case MRB_TT_CDATA: return DATA_TYPE(o) == &foreign_type || (!DATA_TYPE(o) && !DATA_PTR(o)) ? KIND_FOREIGN : KIND_OTHER;
       default: return KIND_OTHER;
     }
 }
+
+
+const char *
+side_type(word v)
+{
+#define NAMED(type, held, name) [type] = name,
+    static const char *const names[] = { MRB_VTYPE_FOREACH(NAMED) };
+#undef NAMED
+    return names[mrb_type(value(v))];
+}
+
+int side_single_p(word v) { return mrb_sclass_p(value(v)); }
+int side_heir_p(word v) { return mrb_class_p(value(v)); }
 
 word
 side_constant(enum kind kind)
@@ -115,10 +117,10 @@ double side_real(word v) { return mrb_float(value(v)); }
 word side_real_new(double number) { return kept(mrb_float_value(mrb, number)); }
 
 static enum mrb_vtype
-type_for(enum kind kind, struct RClass *klass)
+type_for(struct RClass *klass)
 {
     enum mrb_vtype type = MRB_INSTANCE_TT(klass);
-    return kind == KIND_PLAIN && type != 0 ? type : MRB_TT_OBJECT;
+    return type != 0 ? type : MRB_TT_OBJECT;
 }
 
 word
@@ -130,15 +132,11 @@ side_make(enum kind kind, word klass)
     switch (kind) {
       case KIND_TEXT: made = mrb_str_new(mrb, NULL, 0); break;
       case KIND_LIST: made = mrb_ary_new(mrb); break;
-      case KIND_TABLE: made = mrb_hash_new(mrb); break;
       case KIND_INTEGER: huge[15] = huge[0] = 1; made = mrb_integer_from_bytes(mrb, huge, sizeof(huge), 1); break;
-      case KIND_RATIO: made = value(side_pair_new(KIND_RATIO, mrb_fixnum_value(0).w, mrb_fixnum_value(1).w)); break;
-      case KIND_PLANE: made = value(side_pair_new(KIND_PLANE, mrb_fixnum_value(0).w, mrb_fixnum_value(1).w)); break;
       case KIND_FLOAT: made = mrb_obj_value(mrb_obj_alloc(mrb, MRB_TT_FLOAT, mrb->float_class)); break;
-      case KIND_RECORD: made = mrb_obj_value(mrb_obj_alloc(mrb, MRB_INSTANCE_TT(home), home)); break;
-      default: made = mrb_obj_value(mrb_obj_alloc(mrb, type_for(kind, home), home)); break;
+      default: made = mrb_obj_value(mrb_obj_alloc(mrb, type_for(home), home)); break;
     }
-    if (kind <= KIND_TABLE && !mrb_nil_p(value(klass))) mrb_basic_ptr(made)->c = home;
+    if (kind <= KIND_LIST && !mrb_nil_p(value(klass))) mrb_basic_ptr(made)->c = home;
     return kept(made);
 }
 
@@ -182,7 +180,7 @@ side_class_bearing(word klass, int able)
 {
     struct RClass *home = KLASS(klass);
     if (!able) MRB_UNDEF_ALLOCATOR(home);
-    else if (MRB_INSTANCE_TT(home) == 0 || MRB_INSTANCE_TT(home) == MRB_TT_OBJECT) MRB_SET_INSTANCE_TT(home, MRB_TT_CDATA);
+    else if (able > 1 || MRB_INSTANCE_TT(home) == 0 || MRB_INSTANCE_TT(home) == MRB_TT_OBJECT) MRB_SET_INSTANCE_TT(home, MRB_TT_CDATA);
 }
 
 void
@@ -207,7 +205,7 @@ int
 side_class_filled(word klass)
 {
     enum mrb_vtype type = MRB_INSTANCE_TT(KLASS(klass));
-    return type == MRB_TT_CDATA || type == MRB_TT_OBJECT || type == 0;
+    return type == MRB_TT_CDATA || type == MRB_TT_OBJECT || type <= MRB_TT_CPTR;
 }
 
 void side_keep(word v) { mrb_gc_register(mrb, value(v)); }
@@ -322,62 +320,8 @@ side_list_set(word v, const word *values, long length)
     mrb_write_barrier(mrb, (struct RBasic *)ary);
 }
 
-long side_table_size(word v) { return mrb_hash_size(mrb, value(v)); }
-
-static int
-pair_step(mrb_state *state, mrb_value key, mrb_value held, void *data)
-{
-    mrb_value *list = data;
-    mrb_ary_push(mrb, *list, key);
-    mrb_ary_push(mrb, *list, held);
-    return 0;
-}
-
-word
-side_table_pairs(word v)
-{
-    mrb_value list = mrb_ary_new_capa(mrb, mrb_hash_size(mrb, value(v)) * 2);
-    mrb_hash_foreach(mrb, mrb_hash_ptr(value(v)), pair_step, &list);
-    return kept(list);
-}
-
-void side_table_set(word v, word key, word held) { mrb_hash_set(mrb, value(v), value(key), value(held)); }
-void side_table_delete(word v, word key) { mrb_hash_delete_key(mrb, value(v), value(key)); }
-int side_table_ruled(word v) { return RHASH(value(v))->flags & (MRB_HASH_DEFAULT | MRB_HASH_PROC_DEFAULT | MRB_HASH_COMPARE_BY_IDENTITY); }
-void side_table_strictly(word v) { RHASH(value(v))->flags |= MRB_HASH_COMPARE_BY_IDENTITY; }
-void side_table_clear(word v) { mrb_hash_clear(mrb, value(v)); }
-
-void
-side_span(word v, word *first, word *last, int *open)
-{
-    struct RRange *range = mrb_range_raw_ptr(value(v));
-    *first = RANGE_BEG(range).w;
-    *last = RANGE_END(range).w;
-    *open = RANGE_EXCL(range);
-}
-
-void
-side_span_set(word v, word first, word last, int open)
-{
-    side_become(v, mrb_range_new(mrb, value(first), value(last), open).w);
-}
-
 size_t side_integer_bytes(word v, uint8_t *bytes, size_t length, int *sign) { return mrb_integer_to_bytes(mrb, value(v), bytes, length, sign); }
 word side_integer_new(const uint8_t *bytes, size_t length, int sign) { return kept(mrb_integer_from_bytes(mrb, bytes, length, sign)); }
-
-word
-side_pair_part(word v, int second)
-{
-    mrb_value o = value(v);
-    const char *name = mrb_type(o) == MRB_TT_RATIONAL ? (second ? "denominator" : "numerator") : (second ? "imaginary" : "real");
-    return kept(mrb_funcall(mrb, o, name, 0));
-}
-
-word
-side_pair_new(enum kind kind, word first, word second)
-{
-    return kept(kind == KIND_RATIO ? mrb_rational_div(mrb, mrb_as_rational(mrb, value(first)), mrb_as_rational(mrb, value(second))) : mrb_complex_new_value(mrb, value(first), value(second)));
-}
 
 word
 side_send(word self, uint32_t name, long argc, const word *argv, word block, int keywords)

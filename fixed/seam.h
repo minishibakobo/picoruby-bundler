@@ -7,8 +7,7 @@ typedef unsigned long word;
 
 enum kind {
     KIND_NIL, KIND_FALSE, KIND_TRUE, KIND_UNDEF, KIND_SMALL, KIND_NAME, KIND_REAL,
-    KIND_TEXT, KIND_LIST, KIND_TABLE, KIND_SPAN, KIND_RECORD, KIND_FLOAT, KIND_INTEGER, KIND_RATIO, KIND_PLANE,
-    KIND_CLASS, KIND_SINGLE, KIND_MODULE, KIND_INCLUDED, KIND_BLOCK, KIND_PLAIN, KIND_OTHER, KIND_FOREIGN
+    KIND_TEXT, KIND_LIST, KIND_FLOAT, KIND_INTEGER, KIND_OTHER, KIND_FOREIGN
 };
 
 enum access { ACCESS_PUBLIC, ACCESS_PRIVATE, ACCESS_PROTECTED };
@@ -37,6 +36,9 @@ struct call {
 
 void side_begin(void *state);
 enum kind side_kind(word v);
+const char *side_type(word v);
+int side_single_p(word v);
+int side_heir_p(word v);
 word side_constant(enum kind kind);
 word side_name(uint32_t name);
 uint32_t side_name_of(word v);
@@ -69,19 +71,8 @@ void side_text_adopt(word v, const struct bytes *bytes);
 void side_text_copy(word v, const struct bytes *bytes);
 void side_list(word v, const word **values, long *length);
 void side_list_set(word v, const word *values, long length);
-long side_table_size(word v);
-word side_table_pairs(word v);
-void side_table_set(word v, word key, word value);
-void side_table_delete(word v, word key);
-void side_table_clear(word v);
-int side_table_ruled(word v);
-void side_table_strictly(word v);
-void side_span(word v, word *first, word *last, int *open);
-void side_span_set(word v, word first, word last, int open);
 size_t side_integer_bytes(word v, uint8_t *bytes, size_t length, int *sign);
 word side_integer_new(const uint8_t *bytes, size_t length, int sign);
-word side_pair_part(word v, int second);
-word side_pair_new(enum kind kind, word first, word second);
 
 word side_send(word self, uint32_t name, long argc, const word *argv, word block, int keywords);
 word side_yield(word block, long argc, const word *argv);

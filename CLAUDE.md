@@ -13,6 +13,16 @@ A generator that turns any RubyGem into what runs on PicoRuby, by mechanical rul
 
 Classes, methods and RubyGems used to be fixed by name. Each new version brought more to fix, and it never ended. The generator exists to stop that.
 
+The reason it never ended is this:
+
+- What a method does is written in the source of CRuby or of the RubyGem, and that source keeps changing.
+- Behavior written by hand is a copy of that source on the day it was written. When the source changes, the copy goes out of date silently: it raises no error and returns another result.
+- What a rule makes from the source at hand follows the source. Making it again is enough.
+
+So the question about any line here is not whether it works today or how long it is. It is whether it follows by itself when CRuby changes.
+
+When something stops, the function that stopped is rarely the cause. The converted code met the VM in the wrong way one level below, in how a value lies in memory or how a call is made. Writing the function that stopped passes that one and leaves the cause, and the next function of the same shape stops too. Put the level below right and all of the same shape work.
+
 - One name written to get past a stop leads back there.
 - At a stop, look for the rule that holds for everything of the same shape. When there is none, say what is missing and stop. Do not fill the gap by hand.
 
@@ -22,6 +32,13 @@ The generator has two parts, and both are the generator itself.
 
 1. The rules, in `bin/` and `lib/`. They read the source and the headers at hand and make the output. Every class is treated the same way. Telling classes apart by the number of a type, a table or a setting is the same as naming them.
 2. The fixed definition, in `fixed/`. It is how the C API of CRuby meets the VM of PicoRuby, where neither source says it and no class or RubyGem changes it: the marks of values, defining and calling methods, blocks, exceptions, GC, and the lowest openings to the content of a value whose kind the name in the C API itself tells (where it is, how long it is, how it is allocated).
+
+A thing may be written in `fixed/` only when both hold:
+
+- (a) Neither source tells it. That the mark of `nil` in CRuby and the mark of `nil` in PicoRuby mean the same is written nowhere, so a person decides it once.
+- (b) It stays the same when classes, methods and RubyGems are added. So it cannot go out of date in the way above.
+
+Both sides keep a String and an Array as a place and a length, so `fixed/` opens the content of these two and of no other kind. For the rest, the rules read in the source of CRuby which method a C function answers for, and C asks that method of PicoRuby. When the source shows no such method, the C function raises an error that says its name.
 
 - What a source tells is made by the rules and is not written in `fixed/`.
 - What a method of Ruby or a function of CRuby does is written in neither part. It is generated from the source of CRuby.

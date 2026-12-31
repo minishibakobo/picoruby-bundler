@@ -1,12 +1,16 @@
 require "rubygems/installer"
 require "rubygems/package"
+require_relative "crew"
 
 class Packages
   HOME = Gem.default_dir.delete_prefix("#{RbConfig::CONFIG.fetch("prefix")}/")
 
-  def initialize(directory, output, compiler)
+  WASTE = "**/{gem_make.out,mkmf.log,Makefile,*.o,*.a,*.time}"
+
+  def initialize(directory, output, compiler, work)
     @directory = directory
     @compiler = compiler
+    @work = File.join(work, "rubygems")
     @home = File.join(output, HOME)
     @bin = File.join(output, "bin")
   end
@@ -14,7 +18,8 @@ class Packages
   def write
     FileUtils.mkdir_p([@bin, File.join(@home, "specifications")])
     specs = Dir.glob("*.gem", base: @directory).sort.map { |file| unpack(File.join(@directory, file)) }
-    specs.select { |spec| spec.extensions.any? }.each { |spec| build(spec) }
+    made = Crew.map(specs.select { |spec| spec.extensions.any? }) { |spec| build(spec) }
+    made.each { |place, files| files.each { |file| bring(place, file) } }
   end
 
   private
@@ -31,17 +36,26 @@ class Packages
   end
 
   def build(spec)
-    spec = Gem::Specification.load(File.join(@home, "specifications", spec.spec_name))
-    spec.base_dir = @home
-    held = ENV.to_h
-    ENV.update("MAKE" => "make CC=#{@compiler}", "GEM_HOME" => @home, "GEM_PATH" => @home, "SOURCE_DATE_EPOCH" => "0")
-    Gem::Ext::Builder.new(spec).build_extensions
-    [spec.extension_dir, spec.full_gem_path].each do |place|
-      Dir.glob("**/*#{Library::NATIVE}", base: place).sort.each { |file| Library.lead(File.join(place, file)) }
-      Dir.glob("**/{gem_make.out,mkmf.log,Makefile,*.o}", base: place).sort.each { |file| FileUtils.rm(File.join(place, file)) }
-    end
-  ensure
-    ENV.replace(held)
+    home = File.join(@work, spec.full_name)
+    FileUtils.rm_rf(home)
+    FileUtils.mkdir_p([File.join(home, "gems"), File.join(home, "specifications")])
+    FileUtils.cp_r(File.join(@home, "gems", spec.full_name), File.join(home, "gems"))
+    FileUtils.cp(File.join(@home, "specifications", spec.spec_name), File.join(home, "specifications"))
+    before = list(home)
+    ENV.update("MAKE" => "make CC=#{@compiler}", "GEM_HOME" => home, "GEM_PATH" => @home, "SOURCE_DATE_EPOCH" => "0")
+    own = Gem::Specification.load(File.join(home, "specifications", spec.spec_name))
+    own.base_dir = home
+    Gem::Ext::Builder.new(own).build_extensions
+    [home, list(home) - before - Dir.glob(WASTE, base: home)]
+  end
+
+  def list(home) = Dir.glob("**/*", base: home).select { |file| File.file?(File.join(home, file)) }.sort
+
+  def bring(home, file)
+    path = File.join(@home, file)
+    FileUtils.mkdir_p(File.dirname(path))
+    FileUtils.cp(File.join(home, file), path)
+    Library.lead(path) if file.end_with?(Library::NATIVE)
   end
 
   def start(spec, name)

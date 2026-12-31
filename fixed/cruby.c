@@ -31,7 +31,7 @@ struct view {
     enum kind kind;
     int fresh;
     int born;
-    int busy;
+    int lasts;
     word object;
 } __attribute__((aligned(UNIT)));
 
@@ -317,6 +317,14 @@ touch(struct view *view)
     now->touched[now->touched_count++] = view->object;
 }
 
+static void
+absent_content(word object)
+{
+    char text[200];
+    snprintf(text, sizeof(text), "content of %s in C", side_type(object));
+    absent(text);
+}
+
 static VALUE
 klass_of(word object)
 {
@@ -501,84 +509,6 @@ made_bare(VALUE made)
 }
 
 static struct view *
-table_new(void)
-{
-    bare = 1;
-    return VIEW(made_bare(rb_hash_new()));
-}
-
-static void
-table_open(struct view *view)
-{
-    word pairs = side_table_pairs(view->object);
-    const word *words;
-    long count, i;
-    side_list(pairs, &words, &count);
-    if (view->copy && view->count == count && !memcmp(view->copy, words, count * sizeof(word))) return;
-    view->busy = 1;
-    if (view->copy) {
-        ((struct RBasic *)BODY(view))->flags &= ~(VALUE)RUBY_FL_FREEZE;
-        rb_hash_clear(BODY(view));
-    }
-    view->copy = realloc(view->copy, (count + 1) * sizeof(word));
-    memcpy(view->copy, words, count * sizeof(word));
-    view->count = count;
-    for (i = 0; i < count; i += 2) rb_hash_aset(BODY(view), in(view->copy[i]), in(view->copy[i + 1]));
-    if (side_frozen(view->object)) ((struct RBasic *)BODY(view))->flags |= RUBY_FL_FREEZE;
-    *(VALUE *)&((struct RBasic *)BODY(view))->klass = klass_of(view->object);
-    view->busy = 0;
-}
-
-struct pairs {
-    word *words;
-    long count, room;
-};
-
-static int
-pair_step(VALUE key, VALUE value, VALUE data)
-{
-    struct pairs *pairs = (struct pairs *)data;
-    if (pairs->count == pairs->room) {
-        pairs->room = pairs->room * 2 + 16;
-        pairs->words = realloc(pairs->words, pairs->room * sizeof(word));
-    }
-    pairs->words[pairs->count++] = outward(key);
-    pairs->words[pairs->count++] = outward(value);
-    return ST_CONTINUE;
-}
-
-static void
-table_close(struct view *view)
-{
-    struct pairs pairs = {NULL, 0, 0};
-    long i, same;
-    view->busy = 1;
-    rb_hash_foreach(BODY(view), pair_step, (VALUE)&pairs);
-    view->busy = 0;
-    if (view->born && !starting) {
-        VALUE plain = made_bare((bare = 1, rb_hash_new()));
-        if (rb_hash_size_num(BODY(view)) && RHASH_TBL(BODY(view))->type->compare != RHASH_TBL(plain)->type->compare) side_table_strictly(view->object);
-        rb_gc_obj_free(NULL, plain);
-        view_free(VIEW(plain));
-    }
-    same = view->copy ? view->count : 0;
-    if (pairs.count < same) same = 0;
-    for (i = 0; i < same; i += 2) if (pairs.words[i] != view->copy[i]) break;
-    if (i < same || (view->copy && pairs.count < view->count)) {
-        side_table_clear(view->object);
-        same = 0;
-    }
-    for (i = 0; i < pairs.count; i += 2) {
-        if (i < same && pairs.words[i + 1] == view->copy[i + 1]) continue;
-        side_table_set(view->object, pairs.words[i], pairs.words[i + 1]);
-    }
-    free(view->copy);
-    view->copy = pairs.words ? pairs.words : calloc(1, sizeof(word));
-    view->count = pairs.count;
-    marks_close(view);
-}
-
-static struct view *
 number_view(word object, enum kind kind)
 {
     VALUE made;
@@ -594,63 +524,11 @@ number_view(word object, enum kind kind)
         made = rb_integer_unpack(bytes, length, 1, 0, INTEGER_PACK_LITTLE_ENDIAN | INTEGER_PACK_FORCE_BIGNUM | (sign < 0 ? INTEGER_PACK_NEGATIVE : 0));
         if (bytes != small) free(bytes);
     }
-    else if (kind == KIND_FLOAT) {
+    else {
         bare = 1;
         made = rb_float_new(side_real(object));
     }
-    else {
-        VALUE first = in(side_pair_part(object, 0)), second = in(side_pair_part(object, 1));
-        bare = 1;
-        made = kind == KIND_RATIO ? rb_rational_raw(first, second) : rb_complex_raw(first, second);
-    }
     return VIEW(made_bare(made));
-}
-
-static struct view *
-record_view(word object, enum kind kind)
-{
-    VALUE made;
-    if (kind == KIND_SPAN) {
-        word first, last;
-        int open;
-        VALUE near_first, near_last;
-        side_span(object, &first, &last, &open);
-        near_first = in(first);
-        near_last = in(last);
-        bare = 1;
-        made = made_bare(rb_range_new(near_first, near_last, open));
-    }
-    else {
-        const word *words;
-        long count, i;
-        bare = 1;
-        made = made_bare(rb_struct_alloc_noinit(klass_of(object)));
-        side_list(object, &words, &count);
-        for (i = 0; i < count; i++) {
-            side_list(object, &words, &count);
-            rb_struct_aset(made, LONG2FIX(i), in(words[i]));
-        }
-    }
-    return VIEW(made);
-}
-
-static void
-record_close(struct view *view)
-{
-    VALUE raw = BODY(view);
-    if (view->kind == KIND_SPAN) {
-        VALUE first, last;
-        int open;
-        if (view->born && rb_range_values(raw, &first, &last, &open)) side_span_set(view->object, outward(first), outward(last), open);
-    }
-    else {
-        long count = RSTRUCT_LEN(raw), i;
-        word *words = malloc((count + 1) * sizeof(word));
-        for (i = 0; i < count; i++) words[i] = outward(RSTRUCT_GET(raw, i));
-        side_list_set(view->object, words, count);
-        free(words);
-    }
-    marks_close(view);
 }
 
 static void
@@ -666,9 +544,7 @@ number_close(struct view *view)
         made = side_integer_new(bytes, length, sign < 0 ? -1 : 1);
         free(bytes);
     }
-    else if (view->kind == KIND_FLOAT) made = side_real_new(RFLOAT_VALUE(raw));
-    else if (view->kind == KIND_RATIO) made = side_pair_new(KIND_RATIO, outward(rb_rational_num(raw)), outward(rb_rational_den(raw)));
-    else made = side_pair_new(KIND_PLANE, outward(rb_complex_real(raw)), outward(rb_complex_imag(raw)));
+    else made = side_real_new(RFLOAT_VALUE(raw));
     if (side_kind(made) == view->kind) side_become(view->object, made);
 }
 
@@ -676,6 +552,17 @@ static struct view **
 half_slot(word object)
 {
     return &halves[(object >> 4) * 2654435761UL % COUNT(halves)];
+}
+
+static VALUE type_of(word object);
+extern const char *(*const root_type_name)(int);
+
+static void
+half_stamp(struct view *view)
+{
+    struct RBasic *basic = (struct RBasic *)BODY(view);
+    basic->flags = (basic->flags & ~(VALUE)(T_MASK | RUBY_FL_SINGLETON)) | type_of(view->object) | (side_frozen(view->object) ? RUBY_FL_FREEZE : 0);
+    *(VALUE *)&basic->klass = klass_of(view->object);
 }
 
 static struct view *
@@ -698,22 +585,40 @@ static void
 half_bind(struct view *view, word object)
 {
     view->object = object;
-    view->kind = KIND_CLASS;
+    view->kind = KIND_OTHER;
+    view->lasts = 1;
     view->next = *half_slot(object);
     *half_slot(object) = view;
     side_variable_set(object, side_intern("__half__", 8), side_make_foreign(view, side_constant(KIND_NIL)));
 }
 
+static VALUE
+type_of(word object)
+{
+    static struct { const char *name; VALUE type; } known[T_MASK + 1];
+    const char *name = side_type(object);
+    VALUE type;
+    int i;
+    if (side_single_p(object)) return T_CLASS | RUBY_FL_SINGLETON;
+    for (i = 0; i <= T_MASK && known[i].name; i++) if (known[i].name == name && known[i].type) return known[i].type;
+    for (type = 1; type < T_MASK; type++) {
+        const char *near = root_type_name((int)type);
+        if (!near || strcmp(near, name)) continue;
+        if (i <= T_MASK) known[i].name = name, known[i].type = type;
+        return type;
+    }
+    return filled(object) ? T_DATA : T_OBJECT;
+}
+
 static struct view *
-half_open(word object, enum kind kind)
+half_open(word object)
 {
     struct view *view = half_find(object);
-    struct RBasic *basic;
     if (!view) {
-        word up = kind == KIND_CLASS ? side_up(object) : side_constant(KIND_NIL);
-        if (side_kind(up) == KIND_CLASS) {
+        word up = side_heir_p(object) ? side_up(object) : side_constant(KIND_NIL);
+        if (side_heir_p(up)) {
             int was = bare;
-            half_open(up, KIND_CLASS);
+            half_open(up);
             bare = 1;
             view = VIEW(root_half(up));
             bare = was;
@@ -721,9 +626,7 @@ half_open(word object, enum kind kind)
         else view = view_new(640);
         half_bind(view, object);
     }
-    basic = (struct RBasic *)BODY(view);
-    basic->flags = (basic->flags & ~(VALUE)(T_MASK | RUBY_FL_SINGLETON)) | (kind == KIND_MODULE ? T_MODULE : kind == KIND_INCLUDED ? T_ICLASS : T_CLASS) | (kind == KIND_SINGLE ? RUBY_FL_SINGLETON : 0) | (side_frozen(object) ? RUBY_FL_FREEZE : 0);
-    *(VALUE *)&basic->klass = klass_of(object);
+    half_stamp(view);
     return view;
 }
 
@@ -747,7 +650,7 @@ root_half_end(VALUE made, VALUE half)
 static void
 half_merge(word from, word into)
 {
-    struct view *view = half_open(from, KIND_CLASS), *old = half_find(into);
+    struct view *view = half_open(from), *old = half_find(into);
     half_drop(view);
     side_foreign_set(side_variable(from, side_intern("__half__", 8)), NULL);
     if (old) half_drop(old);
@@ -778,21 +681,14 @@ view_open(word object)
         bind(view = view_new(sizeof(struct RArray)), object, kind);
         list_open(view);
         break;
-      case KIND_TABLE:
-        bind(view = table_new(), object, kind);
-        table_open(view);
-        break;
-      case KIND_FLOAT: case KIND_INTEGER: case KIND_RATIO: case KIND_PLANE:
+      case KIND_FLOAT: case KIND_INTEGER:
         bind(view = number_view(object, kind), object, kind);
-        break;
-      case KIND_SPAN: case KIND_RECORD:
-        bind(view = record_view(object, kind), object, kind);
         break;
       default:
         view = view_new(sizeof(struct RBasic));
         view->size = sizeof(struct RBasic);
         bind(view, object, kind == KIND_FOREIGN ? KIND_OTHER : kind);
-        stamp(view, kind == KIND_CLASS ? T_CLASS : kind == KIND_SINGLE ? T_CLASS | RUBY_FL_SINGLETON : kind == KIND_MODULE ? T_MODULE : kind == KIND_INCLUDED ? T_ICLASS : kind == KIND_PLAIN ? T_OBJECT : T_DATA);
+        stamp(view, type_of(object));
         break;
     }
     return view;
@@ -801,24 +697,11 @@ view_open(word object)
 static void
 view_renew(struct view *view)
 {
-    if (view->busy) return;
     view->epoch = epoch;
     switch (view->kind) {
       case KIND_TEXT: text_open(view); break;
       case KIND_LIST: list_open(view); break;
-      case KIND_TABLE: table_open(view); break;
-      case KIND_RECORD: {
-        const word *words;
-        long count, i;
-        side_list(view->object, &words, &count);
-        for (i = 0; i < count && i < RSTRUCT_LEN(BODY(view)); i++) {
-            VALUE value = in(words[i]);
-            if (RSTRUCT_GET(BODY(view), i) != value) rb_struct_aset(BODY(view), LONG2FIX(i), value);
-            side_list(view->object, &words, &count);
-        }
-        break;
-      }
-      case KIND_SPAN: case KIND_FLOAT: case KIND_INTEGER: case KIND_RATIO: case KIND_PLANE: break;
+      case KIND_FLOAT: case KIND_INTEGER: break;
       default: stamp(view, ((struct RBasic *)BODY(view))->flags & (T_MASK | RUBY_FL_SINGLETON)); break;
     }
 }
@@ -829,10 +712,13 @@ view_close(struct view *view)
     switch (view->kind) {
       case KIND_TEXT: text_close(view); break;
       case KIND_LIST: list_close(view); break;
-      case KIND_TABLE: table_close(view); break;
-      case KIND_SPAN: case KIND_RECORD: record_close(view); break;
-      case KIND_FLOAT: case KIND_INTEGER: case KIND_RATIO: case KIND_PLANE: number_close(view); break;
-      default: if (((struct RBasic *)BODY(view))->flags & RUBY_FL_FREEZE) side_freeze(view->object); break;
+      case KIND_FLOAT: case KIND_INTEGER: number_close(view); break;
+      default: {
+        VALUE flags = ((struct RBasic *)BODY(view))->flags;
+        if (flags & RUBY_FL_FREEZE) side_freeze(view->object);
+        if (!view->lasts && flags >> RUBY_FL_USHIFT) ((struct RBasic *)BODY(half_open(view->object)))->flags |= flags;
+        break;
+      }
     }
     view->born = 0;
 }
@@ -849,19 +735,29 @@ root_view(VALUE v, size_t size)
         touch(view);
         return (void *)BODY(view);
     }
-    if (!view) {
-        enum kind kind = side_kind(v);
-        if (kind == KIND_CLASS || kind == KIND_SINGLE || kind == KIND_MODULE || kind == KIND_INCLUDED) {
-            view = half_open(v, kind);
-            if (size > view->size) absent("content");
-            touch(view);
-            await(view);
-            return (void *)BODY(view);
-        }
-        view = view_open(v);
+    if (!view && (size > sizeof(struct RBasic) || side_kind(v) == KIND_OTHER) && (view = half_find(v))) {
+        half_stamp(view);
+        touch(view);
+        await(view);
+        return (void *)BODY(view);
     }
+    if (!view) view = view_open(v);
     else if (view->epoch != epoch) view_renew(view);
-    if (size > view->size) absent("content");
+    if (size > view->size) absent_content(view->object);
+    await(view);
+    return (void *)BODY(view);
+}
+
+void *
+root_note(VALUE v, size_t size)
+{
+    struct view *view;
+    if (SPECIAL_CONST_P(v)) absent("content of a value without content");
+    if (loose(v)) return (void *)v;
+    if (ours(v)) return root_view(v, size);
+    view = half_open(v);
+    if (size > view->size) absent_content(view->object);
+    touch(view);
     await(view);
     return (void *)BODY(view);
 }
@@ -895,7 +791,7 @@ hold(word object)
     int held = gathering;
     if (!view) return;
     gathering = 1;
-    if (view->kind == KIND_CLASS) {
+    if (view->lasts) {
         const VALUE *words = (const VALUE *)BODY(view);
         size_t count = view->size / sizeof(VALUE), i;
         for (i = 2; i < count; i++) if (!SPECIAL_CONST_P(words[i])) rb_gc_impl_mark_maybe(NULL, words[i]);
@@ -913,7 +809,7 @@ addresses_hold(void)
     static word keeper;
     long i;
     int changed = 0;
-    if (!keeper) side_keep(keeper = side_make(KIND_PLAIN, side_constant(KIND_NIL)));
+    if (!keeper) side_keep(keeper = side_make(KIND_OTHER, side_constant(KIND_NIL)));
     for (i = 0; i < address_count; i++) {
         word v = addresses[i] && !SPECIAL_CONST_P(*addresses[i]) ? out(*addresses[i]) : side_constant(KIND_NIL);
         if (address_seen[i] == v) continue;
@@ -932,7 +828,7 @@ roots_hold(void)
     long base = gathered_count, count;
     if (!grown || starting) return;
     grown = 0;
-    if (!keeper) side_keep(keeper = side_make(KIND_PLAIN, side_constant(KIND_NIL)));
+    if (!keeper) side_keep(keeper = side_make(KIND_OTHER, side_constant(KIND_NIL)));
     gathering++;
     rb_gc_mark_roots(NULL, NULL);
     gathering--;
@@ -978,7 +874,7 @@ frame_leave(struct frame *frame, word kept)
         for (place = slot(view->object); *place != view; place = &(*place)->next) ;
         *place = view->next;
         if (view->kind == KIND_LIST && !(((struct RBasic *)raw)->flags & (RARRAY_EMBED_FLAG | RUBY_ELTS_SHARED))) side_release((void *)((struct RArray *)raw)->as.heap.ptr);
-        else if (view->kind == KIND_TABLE || view->kind == KIND_RECORD || view->kind == KIND_SPAN || view->kind == KIND_INTEGER) rb_gc_obj_free(NULL, raw);
+        else if (view->kind == KIND_INTEGER) rb_gc_obj_free(NULL, raw);
         view_free(view);
     }
     while ((scrap = frame->scraps)) {
@@ -995,7 +891,7 @@ void
 far_release(void *place)
 {
     struct view *view = place;
-    if (view->kind == KIND_CLASS) half_drop(view);
+    if (view->lasts) half_drop(view);
     else rb_gc_obj_free(NULL, BODY(view));
     view_free(view);
 }
@@ -1039,7 +935,7 @@ static int
 shown(word v)
 {
     enum kind kind = side_kind(v);
-    return kind >= KIND_TEXT && kind <= KIND_PLANE && !(kind == KIND_TABLE && side_table_ruled(v));
+    return kind >= KIND_TEXT && kind <= KIND_INTEGER;
 }
 
 static struct own *
@@ -1065,8 +961,8 @@ root_lent(void *body)
     return 0;
 }
 
-VALUE
-root_own(void *body, VALUE self, int argc, const VALUE *argv)
+static VALUE
+own_with(void *body, VALUE self, int argc, const VALUE *argv, word block)
 {
     word me = outward(self), *words = OUTWARD(argc, argv);
     struct own *entry = owner(body, me);
@@ -1076,8 +972,13 @@ root_own(void *body, VALUE self, int argc, const VALUE *argv)
     snprintf(text, sizeof(text), "__own_%p_%s", (void *)entry->home, side_spelling(entry->name, &length));
     name = side_intern(text, (long)strlen(text));
     if (!side_class_responds(entry->home, name)) side_alias(entry->home, name, entry->name);
-    return in(BACK(AWAY(side_send(me, name, argc, words, now->call ? now->call->given : side_constant(KIND_NIL), 0))));
+    return in(BACK(AWAY(side_send(me, name, argc, words, block, 0))));
 }
+
+static word given(void) { return now->call ? now->call->given : side_constant(KIND_NIL); }
+VALUE root_own(void *body, VALUE self, int argc, const VALUE *argv) { return own_with(body, self, argc, argv, given()); }
+int root_truth(void *body, VALUE self, int argc, const VALUE *argv) { return RTEST(own_with(body, self, argc, argv, side_constant(KIND_NIL))); }
+long root_count(void *body, VALUE self) { return NUM2LONG(own_with(body, self, 0, NULL, side_constant(KIND_NIL))); }
 
 static void
 define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access)
@@ -1146,7 +1047,7 @@ rb_attr(VALUE klass, ID name, int need_reader, int need_writer, int honour_visib
 static VALUE
 allocate_far(VALUE klass)
 {
-    return in(BACK(AWAY(side_make(KIND_PLAIN, outward(klass)))));
+    return in(BACK(AWAY(side_make(KIND_OTHER, outward(klass)))));
 }
 
 
@@ -1165,6 +1066,15 @@ rb_get_alloc_func(VALUE klass)
 
 static int filled(word v) { return rb_get_alloc_func(in(side_real_class(side_class_of(v)))) != allocate_far; }
 
+static uint32_t far_mark(void) { return side_intern("__far__", 7); }
+
+static word
+far_made(word klass)
+{
+    side_variable_set(klass, far_mark(), side_constant(KIND_TRUE));
+    return klass;
+}
+
 static int near_own(VALUE klass) { return starting && side_kind(side_variable(outward(klass), side_intern("__own__", 7))) == KIND_TRUE; }
 
 void
@@ -1172,7 +1082,7 @@ rb_define_alloc_func(VALUE klass, rb_alloc_func_t func)
 {
     if (near_own(klass) && side_class_filled(outward(klass))) return;
     side_variable_set(outward(klass), maker(), outward(ULONG2NUM((unsigned long)func)));
-    if (!near_own(klass)) side_class_bearing(outward(klass), 1);
+    if (!near_own(klass)) side_class_bearing(outward(klass), side_variable_p(outward(klass), far_mark()) ? 2 : 1);
 }
 
 void
@@ -1207,7 +1117,8 @@ class_at(VALUE outer, ID id, VALUE super, int module)
     uint32_t name = far_name(id);
     int held = side_constant_p(space, name, 1);
     made = BACK(AWAY(side_class_at(space, name, super ? outward(super) : nil, module)));
-    if (starting && held) side_variable_set(made, side_intern("__own__", 7), side_constant(KIND_TRUE));
+    if (!held) far_made(made);
+    else if (starting) side_variable_set(made, side_intern("__own__", 7), side_constant(KIND_TRUE));
     return in(made);
 }
 
@@ -1218,7 +1129,7 @@ VALUE (rb_define_module)(const char *name) { return class_at(0, rb_intern(name),
 VALUE (rb_define_module_under)(VALUE outer, const char *name) { return class_at(outer, rb_intern(name), 0, 1); }
 VALUE rb_define_module_id_under(VALUE outer, ID id) { return class_at(outer, id, 0, 1); }
 VALUE rb_define_class_id(ID id, VALUE super) { return rb_class_new(super ? super : rb_cObject); }
-VALUE rb_class_new(VALUE super) { return in(BACK(AWAY(side_class_new(outward(super), 0)))); }
+VALUE rb_class_new(VALUE super) { return in(BACK(AWAY(far_made(side_class_new(outward(super), 0))))); }
 VALUE rb_module_new(void) { return in(side_class_new(side_constant(KIND_NIL), 1)); }
 VALUE rb_singleton_class(VALUE obj) { return in(BACK(AWAY(side_single(outward(obj))))); }
 VALUE rb_class_get_superclass(VALUE klass) { word up = side_up(outward(klass)); return side_kind(up) == KIND_NIL ? Qfalse : in(up); }
@@ -1229,8 +1140,6 @@ void rb_include_module(VALUE klass, VALUE module) { if (!starting || !side_is_a(
 void rb_prepend_module(VALUE klass, VALUE module) { AWAY(side_include(outward(klass), outward(module), 1)); epoch++; }
 void rb_set_class_path_string(VALUE klass, VALUE outer, VALUE name) { side_path_set(outward(klass), outward(outer), far_name(rb_intern_str(name))); }
 VALUE rb_class_path(VALUE klass) { return in(side_path(outward(klass))); }
-
-static word given(void) { return now->call ? now->call->given : side_constant(KIND_NIL); }
 
 static VALUE
 called(VALUE recv, ID mid, int argc, const VALUE *argv, word block, int keywords)
@@ -1322,6 +1231,92 @@ static word
 block_new(rb_block_call_func_t body, VALUE extra)
 {
     return side_block((void *)body, outward(extra), now->call ? now->call->name : side_intern("", 0));
+}
+
+static VALUE
+missing(VALUE yielded, VALUE extra, int argc, const VALUE *argv, VALUE block)
+{
+    *(int *)(extra & ~(VALUE)1) = 1;
+    return Qnil;
+}
+
+VALUE
+root_present(void *body, VALUE self, int argc, const VALUE *argv)
+{
+    int lost __attribute__((aligned(8))) = 0;
+    VALUE result = own_with(body, self, argc, argv, block_new(missing, (VALUE)&lost | 1));
+    return lost ? Qundef : result;
+}
+
+struct walk {
+    int (*step)(VALUE, VALUE, VALUE);
+    VALUE data;
+    char *gone;
+    long at, room, count;
+    int over;
+} __attribute__((aligned(8)));
+
+static VALUE
+walk_step(VALUE yielded, VALUE extra, int argc, const VALUE *argv, VALUE block)
+{
+    struct walk *walk = (struct walk *)(extra & ~(VALUE)1);
+    const VALUE *pair = walk->over ? NULL : argc > 1 ? argv : rb_array_const_ptr((VALUE)root_view(yielded, 0));
+    long at = walk->at++;
+    int answer = walk->over ? ST_CONTINUE : walk->step(pair[0], pair[1], walk->data);
+    if (answer == ST_DELETE) {
+        if (at >= walk->room) {
+            walk->gone = realloc(walk->gone, at * 2 + 64);
+            memset(walk->gone + walk->room, 0, at * 2 + 64 - walk->room);
+            walk->room = at * 2 + 64;
+        }
+        walk->gone[at] = 1;
+        walk->count++;
+    }
+    if (answer == ST_STOP) walk->over = 1;
+    return Qnil;
+}
+
+static VALUE
+walk_gone(VALUE yielded, VALUE extra, int argc, const VALUE *argv, VALUE block)
+{
+    struct walk *walk = (struct walk *)(extra & ~(VALUE)1);
+    long at = walk->at++;
+    return TRUTH(at < walk->room && walk->gone[at]);
+}
+
+struct walked {
+    void *body;
+    VALUE self;
+    struct walk *walk;
+};
+
+static VALUE
+walk_body(VALUE data)
+{
+    struct walked *walked = (struct walked *)data;
+    return own_with(walked->body, walked->self, 0, NULL, block_new(walk_step, (VALUE)walked->walk | 1));
+}
+
+void
+root_walk(void *each, void *away, VALUE self, void *step, VALUE data)
+{
+    struct walk walk = {(int (*)(VALUE, VALUE, VALUE))step, data, NULL, 0, 0, 0, 0};
+    struct walked walked = {each, self, &walk};
+    int state;
+    rb_protect(walk_body, (VALUE)&walked, &state);
+    walk.at = 0;
+    if (walk.count) own_with(away, self, 0, NULL, block_new(walk_gone, (VALUE)&walk | 1));
+    free(walk.gone);
+    if (state) rb_jump_tag(state);
+}
+
+int root_near(VALUE v) { return !bare && !SPECIAL_CONST_P(v) && !loose(v) && side_kind(v) == KIND_OTHER; }
+
+VALUE
+root_member(VALUE v, long place)
+{
+    VALUE names = rb_struct_s_members(rb_obj_class(v));
+    return called(v, rb_sym2id(rb_array_const_ptr((VALUE)root_view(names, 0))[place]), 0, NULL, side_constant(KIND_NIL), 0);
 }
 
 VALUE rb_block_proc(void) { rb_need_block(); return in(given()); }
@@ -1450,6 +1445,9 @@ void rb_exc_raise(VALUE exc) { word v = outward(exc); settle(); side_raise(v); }
 void rb_exc_fatal(VALUE exc) { rb_exc_raise(exc); }
 VALUE rb_exc_new_str(VALUE klass, VALUE text) { return rb_class_new_instance(1, &text, klass); }
 
+void *rb_nogvl(void *(*body)(void *), void *data, rb_unblock_function_t *wake, void *wake_data, int flags) { return body(data); }
+void *rb_thread_call_with_gvl(void *(*body)(void *), void *data) { return body(data); }
+
 VALUE
 rb_protect(VALUE (*body)(VALUE), VALUE data, int *state)
 {
@@ -1565,7 +1563,7 @@ rb_const_set(VALUE space, ID name, VALUE val)
     word v = outward(space), held = outward(val);
     if (starting && side_constant_p(v, far_name(name), 1)) {
         word old = side_constant_get(v, far_name(name));
-        if (side_kind(old) == KIND_CLASS && side_kind(held) == KIND_CLASS && old != held) half_merge(held, old);
+        if (side_heir_p(old) && side_heir_p(held) && old != held) half_merge(held, old);
         return;
     }
     settle();
@@ -1611,16 +1609,24 @@ kind_for(VALUE type)
     switch (type) {
       case T_STRING: return KIND_TEXT;
       case T_ARRAY: return KIND_LIST;
-      case T_HASH: return KIND_TABLE;
-      case T_STRUCT: return KIND_RECORD;
       case T_FLOAT: return KIND_FLOAT;
       case T_BIGNUM: return KIND_INTEGER;
-      case T_RATIONAL: return KIND_RATIO;
-      case T_COMPLEX: return KIND_PLANE;
-      case T_OBJECT: return KIND_PLAIN;
+      case T_OBJECT: return KIND_OTHER;
       default: return KIND_FOREIGN;
     }
 }
+
+static void
+absent_making(VALUE klass)
+{
+    char text[200];
+    VALUE path = rb_class_path(klass);
+    snprintf(text, sizeof(text), "allocation of %s by C", StringValueCStr(path));
+    absent(text);
+}
+
+int root_makes(VALUE klass) { return !bare && !SPECIAL_CONST_P(klass) && !side_class_filled(outward(klass)); }
+VALUE root_make(VALUE klass) { return allocate_far(klass); }
 
 VALUE
 rb_gc_impl_new_obj(void *space, void *cache, VALUE klass, VALUE flags, bool barrier, size_t size, size_t *actual)
@@ -1636,7 +1642,7 @@ rb_gc_impl_new_obj(void *space, void *cache, VALUE klass, VALUE flags, bool barr
         bare = 0;
         return BODY(view);
     }
-    if ((flags & T_MASK) == T_CLASS || (flags & T_MASK) == T_MODULE || (flags & T_MASK) == T_ICLASS) absent("allocation of a class");
+    if (kind == KIND_FOREIGN && klass && !side_class_filled(outward(klass))) absent_making(klass);
     if (kind == KIND_FOREIGN) {
         if (adopting) side_foreign_set(object = adopting, view);
         else object = side_make_foreign(view, home);

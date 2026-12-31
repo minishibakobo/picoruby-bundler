@@ -4,9 +4,7 @@ class Half
   SUFFIX = "_half"
   ONLY = /\A[^{]*\{\s*return\s+(\w+)\s*\((.*)\)\s*;\s*\}\s*\z/m
 
-  def initialize(text, units, given, tags, types)
-    @tag = text[/^struct (\w+);/, 1]
-    @maker, @whole = text.scan(/^VALUE (\w+)\(/).flatten
+  def initialize(units, given, tags, types)
     @given = given
     @tags = tags
     @types = types
@@ -16,10 +14,15 @@ class Half
         @body[piece.name], @origin[piece.name], @static[piece.name] = piece.text, piece.origin.to_s, piece.text.match?(/\A[^{]*\bstatic\b/)
       end
     end
+    @maker = maker(units)
     @words = @body.transform_values { |body| body.scan(/[A-Za-z_]\w*/).uniq.select { |word| @body[word] || word == @maker } }
     near = @words.select { |_, words| words.include?(@maker) }.keys
     @makers = @words.keys.select { |name| reach(name).intersect?(near) }
+    @whole = whole
+    @tag = tag
   end
+
+  def narrowed = [@tag, *kept.keys].uniq
 
   def kept = @kept ||= parts.to_h { |tag| [tag, members(tag) & read] }.reject { |_, names| names.empty? }
 
@@ -71,6 +74,30 @@ class Half
   end
 
   private
+
+  def single(found, what)
+    found.uniq.size == 1 ? found.first : abort("the source of CRuby does not tell #{what}: #{found.uniq.join(" ")}")
+  end
+
+  def maker(units)
+    found = units.flat_map(&:pieces).select { |piece| piece.kind == :prototype && @given[piece.name] && piece.origin.to_s.match?(%r{(?:\A|/)gc/[^/]+\.h\z}) }
+    single(found.select { |piece| piece.text.match?(/\bVALUE\s+#{piece.name}\s*\([^)]*\bsize_t\s+\w/) }.map(&:name), "what allocates")
+  end
+
+  def whole
+    found = @given.keys.select do |name|
+      core = @body[name]&.[](ONLY, 1)
+      core && @body[core] && parameters(@body[name]) != ["void"] && makes?(reach(core)) && @body.any? { |other, text| other != name && !@given[other] && text[ONLY, 1] == core }
+    end
+    single(found, "what makes a class")
+  end
+
+  def tag
+    names = reach(@body[@whole][ONLY, 1])
+    body = names.select { |name| @words[name].any? { |word| @origin[word] != @origin[name] && @makers.include?(word) } }
+    found = body.flat_map { |name| @body[name].scan(/\bstruct\s+(\w+)/).flatten }.uniq
+    single(found.select { |tag| @tags[tag] && (found - [tag]).none? { |other| @tags[tag].match?(/\bstruct\s+#{other}\s+\w+\s*;/) } }, "the content of a class")
+  end
 
   def makes?(names) = names.any? { |name| name == @maker || @makers.include?(name) || (@words[name] || []).intersect?(@makers) }
 

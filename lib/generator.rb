@@ -33,13 +33,13 @@ class Generator
     core.write(File.join(@output, "engine", "core.so"))
     compiler = compiler(core, cruby, work)
     library.extend(cruby.extend(compiler))
-    Packages.new(@rubygems, @output, compiler).write
+    Packages.new(@rubygems, @output, compiler, work).write
     interpreter.write(core.asked)
   end
 
   def compiler(core, cruby, work)
     kept, file = %w[kept.json compiler].map { |name| File.join(work, name) }
-    File.write(kept, JSON.generate(core.half.kept))
+    File.write(kept, JSON.generate(kept: core.half.kept, noted: core.noted))
     script = File.join(__dir__, "generator", "extension.rb")
     File.write(file, "#!/bin/sh\nexec #{RbConfig.ruby} --disable-gems #{script} #{kept} gcc -ffile-prefix-map=#{cruby.root}=. -ffile-prefix-map=#{@output}=. -ffile-prefix-map=#{work}=. \"$@\" -g0\n")
     FileUtils.chmod(0o755, file)

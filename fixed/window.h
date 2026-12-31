@@ -6,6 +6,15 @@ struct RBasic;
 
 extern void absent(const char *) __attribute__((noreturn));
 extern void *root_view(unsigned long, unsigned long);
+extern void *root_note(unsigned long, unsigned long);
+extern int root_makes(unsigned long);
+extern unsigned long root_make(unsigned long);
+extern int root_truth(void *, unsigned long, int, const unsigned long *);
+extern long root_count(void *, unsigned long);
+extern unsigned long root_present(void *, unsigned long, int, const unsigned long *);
+extern void root_walk(void *, void *, unsigned long, void *, unsigned long);
+extern int root_near(unsigned long);
+extern unsigned long root_member(unsigned long, long);
 extern int root_owned(void *, unsigned long);
 extern unsigned long root_lent(void *);
 extern int root_told(void *, int, const unsigned long *);
