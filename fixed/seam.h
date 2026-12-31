@@ -58,6 +58,7 @@ uint32_t side_names(void);
 const char *side_spelling(uint32_t name, long *length);
 double side_real(word v);
 word side_real_new(double value);
+void side_real_set(word v, double value);
 
 word side_make(enum kind kind, word klass);
 word side_make_foreign(void *place, word klass);
@@ -115,6 +116,7 @@ int side_ended(word *error);
 void root_ended(void);
 void side_waits(const char *const *names);
 void side_titles(const char *const *names, const char *const *titles);
+#define STANDING 5
 void root_keep(uintptr_t *room);
 void root_back(const uintptr_t *room);
 void root_fresh(uintptr_t end);
@@ -122,7 +124,11 @@ void side_raise(word v) __attribute__((noreturn));
 void side_raise_named(const char *klass, const char *text) __attribute__((noreturn));
 void side_argument_count(long given, int least, int most) __attribute__((noreturn));
 void side_no_memory(void) __attribute__((noreturn));
-word side_error_new(void);
+word side_jump_new(void *to);
+int side_jump_p(word v);
+void *side_jump_to(word v);
+word side_jump_held(word v);
+word side_jump_of(word v);
 word side_top(void);
 
 void *side_allocate(size_t size);

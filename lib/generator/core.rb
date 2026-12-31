@@ -87,7 +87,8 @@ class Core
     @owners = owners
     makers = units.flat_map { |_, unit| unit.functions.flat_map { |piece| piece.text.scan(MAKER).flatten } }.uniq
     given_names = given.to_h { |name| [name, true] }
-    answer = Answer.new(units.map(&:last), owners, makers, Core.opened, @tags - closed - [base], Unit.preprocess(File.join(FIXED, "shapes.c"), flags), given_names, @native.methods, @picoruby.maker.named.keys.map { |name| "rb_c#{name}" })
+    summaries = Summaries.new(Crew.map(@cruby.files) { |_, file| Summary.taken(file, @cruby.flags) })
+    answer = Answer.new(units.map(&:last), owners, makers, Core.opened, @tags - closed - [base], Unit.preprocess(File.join(FIXED, "shapes.c"), flags), given_names, @native.methods, @picoruby.maker.named.keys.map { |name| "rb_c#{name}" }, summaries)
     @standers = standers(units, answer.standers)
     @types = types(units, answer.types)
     pass(units, answer)
@@ -765,6 +766,7 @@ class World
 
   def initialize(units, machine, root)
     @root = root
+    @arrays = arrays([*units, *machine])
     @tags = {}
     @types = {}
     [*units, *machine].each do |unit|
@@ -789,7 +791,7 @@ class World
     @keeper = held.map(&:first).max_by { |unit| held.count { |entry| entry.first.equal?(unit) } }
   end
 
-  def shut = @shut ||= @state.flat_map { |tag| members(tag).filter_map { |name, kind| kind if @written.include?(name) } }.uniq - @state
+  def shut = @shut ||= (@state.flat_map { |tag| members(tag).filter_map { |name, kind| kind if @written.include?(name) } }.uniq - @state).reject { |kind| landing?(kind) }
 
 
   def bearing = @bearing ||= /\b(?:#{@bearers.join("|")})\b/
@@ -936,12 +938,29 @@ class World
       const unsigned long root_locks = #{[*@locks, 0].join(" | ")};
       #{"extern void *context_of(void) __asm__(\"#{@context}\");" if @context}
       void *root_context(void) { return #{@context ? "context_of()" : 0}; }
+      void **root_chain(void) { #{chain(given, grounds)} }
+      void *root_ground(void) { return &the_#{grounds[0][1]}; }
+      long root_state(const char *word) { #{states(grounds.map(&:last))} absent(word); }
       __attribute__((visibility("default"))) void root_land(void) { #{"struct #{given} *place = context_of(); if (!place) return; #{grounds.map { |name, kind| "if (!place->#{name}) place->#{name} = &the_#{kind};" }.join(" ")}" if grounds.any?} }
     C
     "#{known(unit, kept, body)}\n#{body}"
   end
 
   private
+
+  def chain(given, grounds)
+    raise "the context #{given.inspect} has no one chain of landings: #{grounds.inspect}" unless grounds.size == 1
+
+    "return (void **)&((struct #{given} *)context_of())->#{grounds[0][0]};"
+  end
+
+  def states(kinds)
+    kind = kinds.filter_map { |tag| @tags[tag].to_s[/[{;]\s*enum\s+(\w+)\s+\w+\s*;/, 1] }.uniq
+    list = @units.flat_map(&:pieces).lazy.filter_map { |piece| piece.text[/\benum\s+#{kind[0]}\s*\{(.*?)\}/m, 1] }.first if kind.size == 1
+    raise "the states of a landing are not read: #{kinds.inspect}" unless list
+
+    list.scan(/\b(\w+_([A-Z]+))\b\s*(?:=|,|\z)/).map { |name, word| "if (!__builtin_strcmp(word, \"#{word}\")) return #{name};" }.join(" ")
+  end
 
   def known(unit, kept, body)
     held = unit.pieces.select { |piece| %i[function prototype].include?(piece.kind) }.group_by(&:name)
@@ -990,13 +1009,15 @@ class World
     text[/\bstruct\s+(\w+)\s*\*/, 1] || @types[text[/\b(\w+)\s*(?:const\s*)?\*/, 1]]
   end
 
+  def arrays(units)
+    types = units.flat_map(&:pieces).filter_map { |piece| piece.text if piece.kind == :type }.uniq
+    plain = types.filter_map { |text| text[/\Atypedef\b[^;{]*?\b(\w+)\s*\[\s*\d+\s*\]\s*;?\s*\z/, 1] }
+    plain |= types.filter_map { |text| text[/\Atypedef\s+(?:#{plain.join("|")})\s+(\w+)\s*;?\s*\z/, 1] } if plain.any?
+    plain.any? ? plain : raise("no place for a jump is read")
+  end
+
   def landing?(tag)
-    @arrays ||= begin
-      types = @units.flat_map(&:pieces).filter_map { |piece| piece.text if piece.kind == :type }.uniq
-      plain = types.filter_map { |text| text[/\Atypedef\b[^;{]*?\b(\w+)\s*\[\s*\d+\s*\]\s*;?\s*\z/, 1] }
-      plain | types.filter_map { |text| text[/\Atypedef\s+(?:#{plain.join("|")})\s+(\w+)\s*;?\s*\z/, 1] }
-    end
-    members(tag).any? { |_, kind| kind == tag } && @arrays.any? && @tags[tag].to_s.match?(/[{;]\s*(?:#{@arrays.join("|")})\s+\w+\s*;/)
+    members(tag).any? { |_, kind| kind == tag } && @tags[tag].to_s.match?(/[{;]\s*(?:#{@arrays.join("|")})\s+\w+\s*;/)
   end
 
   def members(tag)

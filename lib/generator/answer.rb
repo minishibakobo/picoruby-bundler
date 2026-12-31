@@ -1,4 +1,5 @@
 require_relative "unit"
+require_relative "telling"
 
 class Answer
   Fact = Struct.new(:name, :source, :text, :methods, :whole)
@@ -54,7 +55,8 @@ class Answer
 
   def self.plain(text) = text[/\{.*\z/m].scan(Unit::TOKEN).reject { |word| word.match?(/\A\s/) }.join(" ")
 
-  def initialize(units, owners, makers, opened, contents, shapes, given, methods, instants)
+  def initialize(units, owners, makers, opened, contents, shapes, given, methods, instants, summaries)
+    @summaries = summaries
     @instants = instants
     @kinds = contents
     @direct = methods.select(&:direct)
@@ -73,10 +75,7 @@ class Answer
     @standing, @standers = {}, []
     @methods = owners.keys.sort.flat_map { |name| @near.fetch(name, []) }
     regions
-    truths
-    outs
-    counts
-    absences
+    tellings
     walks
     makings
     fresh
@@ -87,8 +86,6 @@ class Answer
     typings
     values
     parts
-    marks
-    halves
     places
     searches
     loads
@@ -116,8 +113,6 @@ class Answer
     blocks
     ranges
     frameds
-    keeps
-    jumps
     reaches
     starts
     changes
@@ -246,68 +241,14 @@ class Answer
 
   def listed(words) = "#{words.size}, (const unsigned long[]){#{[*words, 0].join(", ")}}"
 
-  def asked(piece, target, list)
-    own, rest = self_of(piece)
-    return if @owners[piece.name] == -1 || list.first != own
-
-    places = names(target)
-    words = rest.map { |word| places[list.index(word) || (return)] }
-    extra = list.each_index.reject { |index| index.zero? || rest.include?(list[index]) }
-    [places.first, words, extra.map { |index| [places[index], list[index]] }]
-  end
-
-  def answered(kind)
-    @methods.each do |piece|
-      found = seen(kind, body(piece)) or next
-      target = callee(piece, found[:name]) or next
-      own, words, extra = asked(piece, target, Answer.split(found.names.include?("given") ? found[:given] : found[:self]))
-      yield piece, target, own, words, extra if own
-    end
-  end
-
-  def truths
-    @truths = {}
-    answered("whole_truth") do |piece, target, own, words, extra|
-      next if extra.size > 1 || extra.any? { |_, given| !given.match?(NONE) } || pointers(target, extra.map(&:first)).size != extra.size
-
-      @truths[target.name] ||= [piece, target, own, words, extra.first&.first]
-      add(target, "if (root_owned(#{Answer.label(piece.name)}, #{own})) return root_truth(#{Answer.label(piece.name)}, #{own}, #{listed(words)});", piece) if extra.empty?
-    end
+  def tellings
+    telling = @telling = Telling.new(@summaries, @owners, @given)
+    telling.halves
+    @marked = telling.marks
+    telling.facts { |method, name| callee(@near.fetch(method).first, name) }.each { |piece, text, methods| add(piece, text, *methods.map { |name| @near.fetch(name).first }) }
   end
 
   def pointers(piece, names) = Answer.parameters(piece.source).select { |name, item| names.include?(name) && item.include?("*") }
-
-  def outs
-    @methods.each do |piece|
-      found = seen("part_out", body(piece)) or next
-      truth, target, own, words, out = @truths[found[:name]]
-      next unless out && truth.origin == piece.origin && @owners[piece.name] != -1
-
-      place = "&#{found[:kept]}"
-      list = Answer.split(found[:given]).map { |item| item.delete(" ") }
-      mine, rest = self_of(piece)
-      next unless list.include?(place) && list - [place] == [mine, *rest] && rest.size == words.size
-
-      one, two = Answer.label(truth.name), Answer.label(piece.name)
-      add(target, "if (root_owned(#{one}, #{own}) && root_owned(#{two}, #{own})) { if (!root_truth(#{one}, #{own}, #{listed(words)})) return 0; if (#{out}) *#{out} = root_own(#{two}, #{own}, #{listed(words)}); return 1; }", truth, piece)
-    end
-  end
-
-  def counts
-    answered("whole_count") do |piece, target, own, _, extra|
-      next if extra.any? || @owners[piece.name] != 0
-
-      add(target, "if (root_owned(#{Answer.label(piece.name)}, #{own})) return root_count(#{Answer.label(piece.name)}, #{own});", piece)
-    end
-  end
-
-  def absences
-    answered("part_absence") do |piece, target, own, words, extra|
-      next if extra.any?
-
-      add(target, "if (root_owned(#{Answer.label(piece.name)}, #{own})) return root_present(#{Answer.label(piece.name)}, #{own}, #{listed(words)});", piece)
-    end
-  end
 
   def walks
     found = @methods.flat_map do |piece|
@@ -327,43 +268,11 @@ class Answer
     end
   end
 
-  def marks
-    @marked = []
-    answered("whole_mark") do |piece, target, own, words, extra|
-      next if words.any? || extra.size != 1 || !extra.first.last.match?(MARK) || @owners[target.name] || target.source.match?(@opened)
-
-      place, given = extra.first
-      given = settled(given) or next
-      @marked |= [piece.name]
-      sets(piece, target, extra.first.last)
-      label = Answer.label(piece.name)
-      fact = @facts[target.name] ||= Fact.new(target.name, target.source, +"", [])
-      fact.text << " if (__builtin_constant_p(#{place}) && #{place} == #{given} && root_owned(#{label}, #{own})) return root_truth(#{label}, #{own}, #{listed([])}) ? #{place} : 0;"
-      fact.methods << piece.name
-    end
-  end
-
   def settled(word)
     return word unless word.match?(/\A[A-Za-z_]\w*\z/)
 
     @settled ||= {}
     @settled[word] ||= @units.lazy.flat_map(&:pieces).filter_map { |piece| piece.text[/[{,]\s*#{word}\s*=\s*([^,{}]+?)\s*[,}]/, 1] if piece.kind != :function }.first
-  end
-
-  def sets(piece, target, given)
-    @methods.each do |item|
-      next unless @owners[item.name] == 0 && item.origin == piece.origin
-
-      name = calls(body(item)).find { |callee, list| list == [self_of(item).first, given] && callee != target.name }&.first or next
-      setter = callee(item, name) or next
-      own, place = names(setter)
-      next unless Unit.unadorned(setter.source[/\A[^{]*/]).match?(/\A[^(]*\bvoid\b/) && !setter.source.match?(@opened)
-
-      label = Answer.label(item.name)
-      fact = @facts[setter.name] ||= Fact.new(setter.name, setter.source, +"", [])
-      fact.text << " if (__builtin_constant_p(#{place}) && #{place} == #{settled(given)} && root_owned(#{label}, #{own})) { root_own(#{label}, #{own}, #{listed([])}); return; }"
-      fact.methods << item.name
-    end
   end
 
   def places
@@ -426,54 +335,17 @@ class Answer
   end
 
   def starts
-    @functions.each_value do |piece|
-      found = @given[piece.name] ? nil : seen("whole_started", body(piece))
-      next unless found && !piece.source.match?(/\A[^{]*\bstatic\b/)
+    @telling.starts(@near.keys).each do |name, method, parts|
+      piece = @near.fetch(name).first
+      next if piece.source.match?(/\A[^{]*\bstatic\b/)
 
-      list = Answer.split(found[:given])
-      other = @methods.find do |item|
-        own, rest = scanned(item)
-        given = item != piece && calls(body(item)).find { |name, items| name == found[:start] && items.first == own }&.last
-        given && given.size == list.size + 1 && rest.size >= list.size && list.each_index.all? { |index| given[index + 1].match?(/\b#{rest[index]}\b/) }
-      end
-      next unless other
-
-      label = Answer.label(other.name)
-      @facts[piece.name] ||= Fact.new(piece.name, piece.source, "if (root_lent(#{label})) return root_started(#{found[:class]}, #{listed(list)});", [other.name])
-    end
-  end
-
-  def jumps
-    @functions.each_value do |piece|
       own = names(piece)
-      next unless @given[piece.name] && own.size == 1 && Unit.unadorned(piece.source[/\A[^{]*/]).match?(/\A[^(]*\bvoid\b/)
-
-      name, list = calls(body(piece)[/[;}] (\w+ \([^;{}]*\)) ; \}\z/, 1].to_s).first
-      target = callee(piece, name) if name && list.size == 2 && list.last == own.first
-      next unless target && target.source.match?(/\bstatic\b/) && target.source.match?(/longjmp/) && names(target).size == 2
-
-      @facts[target.name] ||= Fact.new(target.name, target.source, "#{piece.name}(#{names(target).last});", [], true)
-    end
-  end
-
-  def keeps
-    marked, bare = %w[whole_kept_marked part_kept_bare].map do |kind|
-      @methods.filter_map { |piece| (found = seen(kind, body(piece))) && found[:self] == self_of(piece).first && [[piece.origin, found[:name], found[:flag]], piece, found] }.to_h { |key, *rest| [key, rest] }
-    end
-    marked.each do |key, (piece, found)|
-      other, = bare[key] || next
-      held, test = [found[:name], found[:test]].map { |name| callee(piece, name) }
-      flag = settled(found[:flag]) || found[:flag]
-      next unless held && test && !test.source.match?(@opened) && flag.match?(/\W/)
-
-      one, two = Answer.label(piece.name), Answer.label(other.name)
-      own = names(held).first
-      none = "(const unsigned long[]){0}"
-      add(held, "if (root_owned(#{one}, #{own}) && root_owned(#{two}, #{own})) { unsigned long kept = root_own(#{one}, #{own}, 0, #{none}); return kept != (unsigned long)RUBY_Qnil ? kept : root_own(#{two}, #{own}, 0, #{none}); }", piece, other)
-      own, place = names(test)
-      fact = @facts[test.name] ||= Fact.new(test.name, test.source, +"", [])
-      fact.text << " if (__builtin_constant_p(#{place}) && #{place} == #{flag} && root_owned(#{one}, #{own})) return root_own(#{one}, #{own}, 0, #{none}) != (unsigned long)RUBY_Qnil ? #{place} : 0;"
-      fact.methods << piece.name
+      label = Answer.label(method)
+      lines = parts.map do |home, list, tests|
+        guard = tests.map { |mark, place, value, yes| "#{"!" unless yes}(#{own[place]} #{mark} #{value})" }
+        "if (#{[*guard, "root_lent(#{label})"].join(" && ")}) return root_started(#{home}, #{listed(list.map { |item| item.is_a?(Integer) ? item : own[item[1]] })});"
+      end
+      @facts[name] ||= Fact.new(name, piece.source, lines.join(" "), [method])
     end
   end
 
@@ -1166,46 +1038,6 @@ class Answer
 
     calls(body(piece)).any? do |name, list|
       list.size == 4 && [own, key].each_with_index.all? { |word, place| list[place].delete("() ") == word } && list.last.match?(/\b#{value}\b/) && (inner = callee(piece, name)) && calls(body(inner)).any? { |word, _| word == table.name }
-    end
-  end
-
-  def halves
-    plain = @methods.select { |piece| [0, 1, -1].include?(@owners[piece.name]) }
-    plain.each do |first|
-      found = seen("whole_parted", body(first)) or next
-      near = callee(first, found[:name]) or next
-      second = plain.find { |piece| piece != first && @owners[piece.name] != 1 && (word = last(piece)) && body(piece).include?("; #{word} = #{found[:name]} ( #{self_of(piece).first} ) ;") } or next
-      one, two = Answer.label(first.name), Answer.label(second.name)
-      own, = names(near)
-      asked = "root_own(#{one}, #{own}, 0, (const unsigned long[]){0})"
-      @facts[near.name] ||= Fact.new(near.name, near.source, "if (root_owned(#{one}, #{own}) && root_owned(#{two}, #{own})) { VALUE part = #{asked}; return RB_NIL_P(part) ? root_own(#{two}, #{own}, 0, (const unsigned long[]){0}) : part; }", [first.name, second.name])
-      flag = settled(found[:flag])
-      @facts.each_value do |fact|
-        place, whom = fact.text.match(/\(__builtin_constant_p\((\w+)\) && \1 == [^&]* && root_owned\(\w+, (\w+)\)\) return root_truth\(/)&.captures
-        next if whom.nil? || fact.text.include?(one)
-
-        fact.text << " if (__builtin_constant_p(#{place}) && #{place} == #{flag} && root_owned(#{one}, #{whom})) return RB_NIL_P(root_own(#{one}, #{whom}, 0, (const unsigned long[]){0})) ? 0 : #{place};"
-        fact.methods << first.name
-      end
-      puts_in(plain, first)
-    end
-  end
-
-  def puts_in(plain, near)
-    plain.each do |piece|
-      next unless @owners[piece.name] == 1 && piece.origin == near.origin
-
-      own, given = names(piece)
-      text = surely(piece)
-      next if last(piece) != given || seen("part_put", text)
-
-      name, = nested(text).find { |inner, list| list.map { |item| item.delete_prefix("( VALUE ) ") } == [own, given] && (other = callee(piece, inner)) && result(other) == "VALUE" && last(other) == names(other).first }
-      next unless name
-
-      setter = callee(piece, name)
-      whom, word = names(setter)
-      label = Answer.label(piece.name)
-      @facts[setter.name] ||= Fact.new(setter.name, setter.source, "if (root_owned(#{label}, #{whom})) { root_own(#{label}, #{whom}, 1, (const unsigned long[]){#{word}, 0}); return #{whom}; }", [piece.name])
     end
   end
 

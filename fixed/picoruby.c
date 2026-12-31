@@ -149,6 +149,7 @@ side_spelling(uint32_t name, long *length)
 
 double side_real(word v) { return mrb_float(value(v)); }
 word side_real_new(double number) { return kept(mrb_float_value(mrb, number)); }
+void side_real_set(word v, double number) { mrb_rfloat_set(mrb_val_union(value(v)).fp, number); }
 
 static enum mrb_vtype
 type_for(struct RClass *klass)
@@ -594,7 +595,44 @@ void side_raise(word v) { mrb_exc_raise(mrb, value(v)); }
 void side_raise_named(const char *klass, const char *text) { mrb_raise(mrb, mrb_class_get(mrb, klass), text); }
 void side_argument_count(long given, int least, int most) { mrb_argnum_error(mrb, given, least, most); }
 void side_no_memory(void) { mrb_exc_raise(mrb, mrb_obj_value(mrb->nomem_err)); }
-word side_error_new(void) { return kept(mrb_obj_value(mrb_obj_alloc(mrb, MRB_TT_EXCEPTION, mrb->eException_class))); }
+int side_jump_p(word v) { return mrb_break_p(value(v)); }
+
+word
+side_jump_new(void *to)
+{
+    struct RBreak *made = (struct RBreak *)mrb_obj_alloc(mrb, MRB_TT_BREAK, NULL);
+    made->ci_break_index = 0;
+    mrb_break_value_set(made, mrb_nil_value());
+    kept(mrb_obj_value(made));
+    mrb_break_value_set(made, mrb_cptr_value(mrb, to));
+    return mrb_obj_value(made).w;
+}
+
+void *
+side_jump_to(word v)
+{
+    mrb_value to;
+    if (!side_jump_p(v)) return NULL;
+    to = mrb_break_value_get((struct RBreak *)mrb_ptr(value(v)));
+    return mrb_cptr_p(to) ? mrb_cptr(to) : NULL;
+}
+
+word
+side_jump_held(word v)
+{
+    mrb_value held = mrb_obj_value(mrb_obj_alloc(mrb, MRB_TT_EXCEPTION, mrb->eException_class));
+    kept(held);
+    mrb_iv_set(mrb, held, mrb_intern_lit(mrb, "__jump__"), value(v));
+    return held.w;
+}
+
+word
+side_jump_of(word v)
+{
+    mrb_value held = mrb_nil_value();
+    if (mrb_type(value(v)) == MRB_TT_EXCEPTION) held = mrb_iv_get(mrb, value(v), mrb_intern_lit(mrb, "__jump__"));
+    return mrb_nil_p(held) ? 0 : held.w;
+}
 word side_top(void) { return mrb_top_self(mrb).w; }
 
 void *side_allocate(size_t size) { return mrb_malloc_simple(mrb, size); }

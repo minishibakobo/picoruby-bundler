@@ -7,6 +7,7 @@
 #include "gc/gc_impl.h"
 #include <dlfcn.h>
 #include <locale.h>
+#include <setjmp.h>
 #include <stdio.h>
 #include <sys/mman.h>
 #include "seam.h"
@@ -16,7 +17,6 @@
 #define UNIT 64
 #define BODY(view) ((VALUE)((view) + 1))
 #define VIEW(body) ((struct view *)(body) - 1)
-#define RAISED 6
 #define COUNT(list) (sizeof(list) / sizeof(*(list)))
 #define TRUTH(v) ((v) ? Qtrue : Qfalse)
 
@@ -60,10 +60,7 @@ struct scrap {
 
 struct leap {
     struct leap *outer;
-    struct frame *frame;
-    word token;
     VALUE value;
-    VALUE tag;
 };
 
 
@@ -646,7 +643,10 @@ number_close(struct view *view)
         made = side_integer_new(bytes, length, sign < 0 ? -1 : 1);
         free(bytes);
     }
-    else made = side_real_new(RFLOAT_VALUE(raw));
+    else {
+        side_real_set(view->object, RFLOAT_VALUE(raw));
+        return;
+    }
     if (side_kind(made) == view->kind) side_become(view->object, made);
 }
 
@@ -1750,63 +1750,117 @@ root_counted(rb_block_call_func_t body, VALUE extra, int least, int most)
 
 VALUE rb_proc_new(rb_block_call_func_t body, VALUE extra) { return in(block_new(body, extra)); }
 
-struct trial {
-    VALUE (*body)(VALUE);
-    VALUE data, plain;
-};
-
 extern __attribute__((visibility("hidden"))) char __ehdr_start[], _end[];
 
 static int living(VALUE v) { return inside(v) || (!(v % sizeof(VALUE)) && !loose(v) && v - (VALUE)__ehdr_start >= (VALUE)(_end - __ehdr_start) && !side_dead(v)); }
 
+struct guard {
+    struct frame *frame;
+    struct leap *leap;
+    long side[58];
+};
+
+struct region {
+    struct guard guard;
+    int open, arriving;
+    void *place, *mark;
+};
+
+_Static_assert(sizeof(struct region) <= sizeof(long) * 64, "the generator gives a region 64 words");
+
+void *
+root_guard(void *room)
+{
+    struct guard *guard = room;
+    settle();
+    guard->frame = now;
+    guard->leap = leaps;
+    return side_guard(guard->side);
+}
+
 static word
-trial_body(void *data)
+unguard(struct guard *guard)
 {
-    struct trial *trial = data;
-    word result;
+    word error = side_unguard(guard->side);
+    now = guard->frame;
+    leaps = guard->leap;
+    return error;
+}
+
+void *
+root_region_begin(void *room, void *place)
+{
+    struct region *region = room;
+    *(struct region **)place = region;
+    region->place = place;
+    region->open = 1;
+    region->arriving = 0;
+    return region->mark = root_guard(room);
+}
+
+void
+root_region_end(void *room)
+{
+    struct region *region = room;
+    if (region->open) unguard(&region->guard);
+    region->open = 0;
+}
+
+int
+root_region(void *room, int jumped)
+{
+    struct region *region = room;
+    word error;
+    if (!jumped) return 0;
     epoch++;
-    result = trial->plain = trial->body(trial->data);
-    result = SPECIAL_CONST_P(result) || !living(result) ? side_constant(KIND_NIL) : outward(result);
+    if (!region->arriving) {
+        error = unguard(&region->guard);
+        root_guard(room);
+        if (side_jump_to(error) != region->place) {
+            region->arriving = 1;
+            rb_set_errinfo(in(side_jump_p(error) ? side_jump_held(error) : error));
+            rb_jump_tag(root_state(side_jump_p(error) ? "BREAK" : "RAISE"));
+        }
+    }
+    region->arriving = 0;
+    return 1;
+}
+
+void
+root_leap(void *place, long state)
+{
+    struct region *region = *(struct region **)place;
+    word error, held;
+    if (region && region->arriving) _longjmp(region->mark, 1);
+    error = outward(rb_errinfo());
+    if (state == root_state("BREAK") && (held = side_jump_of(error))) {
+        settle();
+        side_raise(held);
+    }
+    if (!region || state == root_state("RAISE")) rb_exc_raise(in(error));
     settle();
-    return result;
+    side_raise(side_jump_new(place));
 }
 
 static VALUE
-attempt(VALUE (*body)(VALUE), VALUE data, int *error)
+leap_over(VALUE (*body)(VALUE), VALUE data)
 {
-    struct trial trial = {body, data};
-    struct frame *frame = now;
-    struct leap *leap = leaps;
-    struct view *view, *before = now->views;
-    long count = now->touched_count;
-    word result = BACK(AWAY(side_protect(trial_body, &trial, error)));
-    now = frame;
-    leaps = leap;
-    for (view = now->views; view && view != before; view = view->line) side_shield(view->object);
-    for (; count < now->touched_count; count++) side_shield(now->touched[count]);
-    return *error || (!SPECIAL_CONST_P(trial.plain) && living(trial.plain)) ? in(result) : trial.plain;
-}
-
-NORETURN(static void leap_to(struct leap *leap, VALUE value));
-static void
-leap_to(struct leap *leap, VALUE value)
-{
-    leap->value = value;
-    settle();
-    side_raise(leap->token);
-}
-
-static VALUE
-leap_over(VALUE (*body)(VALUE), VALUE data, VALUE tag)
-{
-    struct leap leap = {leaps, now, side_error_new(), Qnil, tag};
-    int error;
-    VALUE result;
+    struct leap leap = {leaps};
+    struct guard guard;
+    VALUE result, held = rb_errinfo();
+    word error;
     leaps = &leap;
-    result = attempt(body, data, &error);
+    if (!root_mark(root_guard(&guard))) {
+        result = body(data);
+        unguard(&guard);
+        leaps = leap.outer;
+        return result;
+    }
+    error = unguard(&guard);
     leaps = leap.outer;
-    if (!error) return result;
-    if (out(result) != leap.token) side_raise(out(result));
+    epoch++;
+    if (side_jump_to(error) != &leap) side_raise(error);
+    rb_set_errinfo(held);
     return leap.value;
 }
 
@@ -1830,14 +1884,14 @@ VALUE
 rb_block_call_kw(VALUE obj, ID mid, int argc, const VALUE *argv, rb_block_call_func_t body, VALUE data, int kw)
 {
     struct sending sending = {obj, mid, argc, argv, body ? block_new(body, data) : given(), kw};
-    return leap_over(sending_body, (VALUE)&sending, Qundef);
+    return leap_over(sending_body, (VALUE)&sending);
 }
 
 VALUE
 root_sent(VALUE obj, ID mid, int argc, const VALUE *argv, rb_block_call_func_t body, int least, int most, VALUE data)
 {
     struct sending sending = {obj, mid, argc, argv, outward(root_counted(body, data, least, most)), 0};
-    return leap_over(sending_body, (VALUE)&sending, Qundef);
+    return leap_over(sending_body, (VALUE)&sending);
 }
 
 VALUE (rb_block_call)(VALUE obj, ID mid, int argc, const VALUE *argv, rb_block_call_func_t body, VALUE data) { return rb_block_call_kw(obj, mid, argc, argv, body, data, 0); }
@@ -1846,43 +1900,13 @@ void
 rb_iter_break_value(VALUE val)
 {
     struct leap *leap = leaps;
-    while (leap && !RB_UNDEF_P(leap->tag)) leap = leap->outer;
-    if (!leap) rb_raise(rb_eLocalJumpError, "break from proc-closure");
-    leap_to(leap, val);
+    if (!leap) absent("rb_iter_break_value");
+    leap->value = val;
+    settle();
+    side_raise(side_jump_new(leap));
 }
 
 void rb_iter_break(void) { rb_iter_break_value(Qnil); }
-
-struct catching {
-    rb_block_call_func_t body;
-    VALUE tag;
-    VALUE data;
-};
-
-static VALUE
-catching_body(VALUE data)
-{
-    struct catching *catching = (struct catching *)data;
-    return catching->body(catching->tag, catching->data, 1, &catching->tag, Qnil);
-}
-
-VALUE
-rb_catch_obj(VALUE tag, rb_block_call_func_t body, VALUE data)
-{
-    struct catching catching = {body, tag, data};
-    return leap_over(catching_body, (VALUE)&catching, tag);
-}
-
-void throw_far(VALUE tag, VALUE value) __attribute__((noreturn));
-
-void
-rb_throw_obj(VALUE tag, VALUE value)
-{
-    struct leap *leap = leaps;
-    while (leap && leap->tag != tag) leap = leap->outer;
-    if (leap) leap_to(leap, value);
-    throw_far(tag, value);
-}
 
 void
 rb_exc_raise(VALUE error)
@@ -1892,7 +1916,6 @@ rb_exc_raise(VALUE error)
     settle();
     side_raise(v);
 }
-void rb_exc_fatal(VALUE exc) { rb_exc_raise(exc); }
 VALUE rb_exc_new_str(VALUE klass, VALUE text) { return rb_class_new_instance(1, &text, klass); }
 
 struct started { VALUE (*body)(void *); void *data; };
@@ -1952,6 +1975,8 @@ root_keep(uintptr_t *room)
     room[0] = (uintptr_t)now;
     room[1] = (uintptr_t)leaps;
     room[2] = stack_end;
+    room[3] = (uintptr_t)*root_chain();
+    room[4] = ready ? outward(rb_errinfo()) : side_constant(KIND_NIL);
 }
 
 void
@@ -1960,7 +1985,9 @@ root_back(const uintptr_t *room)
     now = (struct frame *)room[0];
     leaps = (struct leap *)room[1];
     stack_end = room[2];
+    *root_chain() = (void *)room[3];
     epoch++;
+    if (ready) rb_set_errinfo(in(room[4]));
 }
 
 void
@@ -1969,7 +1996,9 @@ root_fresh(uintptr_t end)
     now = NULL;
     leaps = NULL;
     stack_end = end;
+    *root_chain() = root_ground();
     epoch++;
+    if (ready) rb_set_errinfo(Qnil);
 }
 
 static struct lead { int (*body)(void *, int); void *thread; int given; } lead;
@@ -2010,13 +2039,10 @@ root_lead(void *body, void *thread, int given, int *told)
 }
 
 static void
-strand_begin(
-void (*step)(void *), void *data, word end)
+strand_begin(void (*step)(void *), void *data, word end)
 {
     struct frame frame;
-    now = NULL;
-    leaps = NULL;
-    stack_end = end;
+    root_fresh(end);
     frame_enter(&frame, NULL);
     step(data);
     frame_leave(&frame, side_constant(KIND_NIL));
@@ -2029,17 +2055,13 @@ VALUE rb_fiber_alive_p(VALUE fiber) { return TRUTH(side_strand_alive(outward(fib
 VALUE
 rb_fiber_resume(VALUE fiber, int argc, const VALUE *argv)
 {
-    struct frame *frame = now;
-    struct leap *leap = leaps;
-    word end = stack_end, *words = ALLOCA_N(word, argc + 1), result;
+    uintptr_t room[STANDING];
+    word *words = ALLOCA_N(word, argc + 1), result;
     int i, failed;
     for (i = 0; i < argc; i++) words[i] = outward(argv[i]);
-    settle();
+    root_keep(room);
     result = side_strand_resume(outward(fiber), argc, words, strand_begin, &failed);
-    now = frame;
-    leaps = leap;
-    stack_end = end;
-    epoch++;
+    root_back(room);
     if (failed) side_raise(result);
     return in(BACK(result));
 }
@@ -2047,47 +2069,17 @@ rb_fiber_resume(VALUE fiber, int argc, const VALUE *argv)
 VALUE
 rb_fiber_yield(int argc, const VALUE *argv)
 {
-    struct frame *frame = now;
-    struct leap *leap = leaps;
-    word end = stack_end, *words = ALLOCA_N(word, argc + 1), result;
+    uintptr_t room[STANDING];
+    word *words = ALLOCA_N(word, argc + 1), result;
     int i;
     for (i = 0; i < argc; i++) words[i] = outward(argv[i]);
-    settle();
+    root_keep(room);
     result = side_strand_yield(argc, words);
-    now = frame;
-    leaps = leap;
-    stack_end = end;
-    epoch++;
+    root_back(room);
     return in(BACK(result));
 }
 
-static VALUE passing;
-static int passing_known;
-
-VALUE
-rb_protect(VALUE (*body)(VALUE), VALUE data, int *state)
-{
-    int error;
-    VALUE result = attempt(body, data, &error);
-    if (state) *state = error ? RAISED : 0;
-    if (error) {
-        if (!passing_known) rb_gc_register_address(&passing), passing_known = 1;
-        passing = rb_obj_is_kind_of(result, rb_eException) ? 0 : result;
-        if (!passing) rb_set_errinfo(result);
-    }
-    return error ? Qnil : result;
-}
-
 const VALUE root_none = Qundef;
-
-void
-rb_jump_tag(int state)
-{
-    VALUE held = passing;
-    passing = 0;
-    if (held) rb_exc_raise(held);
-    rb_exc_raise(rb_errinfo());
-}
 
 struct telling {
     void *body;
@@ -2109,44 +2101,6 @@ root_told(void *body, int argc, const VALUE *argv)
     int state;
     VALUE result = rb_protect(telling_body, (VALUE)&telling, &state);
     return state ? state : RTEST(result);
-}
-
-VALUE
-rb_ensure(VALUE (*body)(VALUE), VALUE data, VALUE (*last)(VALUE), VALUE last_data)
-{
-    int error;
-    VALUE result = attempt(body, data, &error);
-    last(last_data);
-    if (error) rb_exc_raise(result);
-    return result;
-}
-
-VALUE
-rb_vrescue2(VALUE (*body)(VALUE), VALUE data, VALUE (*other)(VALUE, VALUE), VALUE other_data, va_list args)
-{
-    int error;
-    VALUE result = attempt(body, data, &error), klass, held = rb_errinfo();
-    if (!error) return result;
-    while ((klass = va_arg(args, VALUE)) != 0) {
-        if (!side_is_a(out(result), outward(klass))) continue;
-        if (!other) return Qnil;
-        rb_set_errinfo(result);
-        result = other(other_data, result);
-        rb_set_errinfo(held);
-        return result;
-    }
-    rb_exc_raise(result);
-}
-
-VALUE
-(rb_rescue2)(VALUE (*body)(VALUE), VALUE data, VALUE (*other)(VALUE, VALUE), VALUE other_data, ...)
-{
-    va_list args;
-    VALUE result;
-    va_start(args, other_data);
-    result = rb_vrescue2(body, data, other, other_data, args);
-    va_end(args);
-    return result;
 }
 
 void rb_error_arity(int argc, int least, int most) { settle(); side_argument_count(argc, least, most); }
@@ -2551,7 +2505,7 @@ far_call(struct call *call)
     result = side_protect(call_body, call, &error);
     leaps = leap;
     frame_leave(&frame, result);
-    if (error && ready) rb_set_errinfo(held);
+    if (error && ready && !side_jump_to(result)) rb_set_errinfo(held);
     if (error) side_raise(result);
     return result;
 }
@@ -2644,29 +2598,11 @@ begin_body(void *data)
     return side_constant(KIND_NIL);
 }
 
-struct guard {
-    struct frame *frame;
-    struct leap *leap;
-    long side[58];
-};
-
-void *
-root_guard(void *room)
-{
-    struct guard *guard = room;
-    settle();
-    guard->frame = now;
-    guard->leap = leaps;
-    return side_guard(guard->side);
-}
-
 void
 root_unguard(void *room, const char *unit)
 {
     struct guard *guard = room;
-    word error = side_unguard(guard->side);
-    now = guard->frame;
-    leaps = guard->leap;
+    word error = unguard(guard);
     epoch++;
     if (side_kind(error) != KIND_NIL && !starting) side_raise(error);
     if (side_kind(error) != KIND_NIL && getenv("ROOT_NOTES")) {
@@ -2675,40 +2611,6 @@ root_unguard(void *room, const char *unit)
     }
 }
 
-struct region {
-    struct guard guard;
-    long open;
-};
-
-void *
-root_region_begin(void *room)
-{
-    ((struct region *)room)->open = 1;
-    return root_guard(room);
-}
-
-static word
-region_close(struct region *region)
-{
-    word error;
-    if (!region->open) return side_constant(KIND_NIL);
-    region->open = 0;
-    error = side_unguard(region->guard.side);
-    now = region->guard.frame;
-    leaps = region->guard.leap;
-    return error;
-}
-
-int
-root_region(void *room, int jumped)
-{
-    if (!jumped) return 0;
-    epoch++;
-    rb_set_errinfo(in(region_close(room)));
-    return RAISED;
-}
-
-void root_region_end(void *room) { region_close(room); }
 
 int
 root_try(void (*body)(void), const char *unit)

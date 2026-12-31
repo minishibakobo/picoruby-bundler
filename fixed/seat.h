@@ -10,7 +10,7 @@ struct seat {
     struct strand *strand;
     void (*wake)(void *);
     void *extra;
-    uintptr_t room[4];
+    uintptr_t room[STANDING];
     int capacity, index, line, away, back, woken;
     mrb_bool result;
 };

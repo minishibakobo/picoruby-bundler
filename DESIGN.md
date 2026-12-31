@@ -35,3 +35,5 @@ A step counts when a copy of the source with renamed fields, a changed text or a
 ## Reached
 
 - Step 1. Large Arrays are copied whole at each crossing again, so `bundle install` is slow again.
+- Step 2, written and not yet working. CRuby's own functions for protect, rescue, ensure and jump are converted, and the chain of landings is CRuby's. `fixed/` has two crossings: an error that lands in C and a jump that leaves C. The first conversion with it left these functions absent, because the structure of a landing was closed. That is corrected and not yet converted again.
+- Step 5, begun. `summary.rb` reads what the compiler of C says a function does on each path. `telling.rb` finds from it which method of PicoRuby answers for a C function. It replaces the forms for truth, count, absence, marks and halves. It is tried on ten files of CRuby by itself and not yet in a conversion.

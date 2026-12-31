@@ -35,12 +35,16 @@ extern void *root_guard(void *);
 extern void root_half_begin(unsigned long);
 extern unsigned long root_half_end(unsigned long, unsigned long);
 extern void root_unguard(void *, const char *);
-extern void *root_region_begin(void *);
+extern void *root_region_begin(void *, void *);
+extern void root_leap(void *, long) __attribute__((noreturn));
 extern unsigned long root_started(unsigned long, int, const unsigned long *);
 extern unsigned int root_index(void);
 extern void root_indexed(unsigned long, unsigned long, void *, int, unsigned int);
 extern int root_region(void *, int);
 extern void root_region_end(void *);
+extern void **root_chain(void);
+extern void *root_ground(void);
+extern long root_state(const char *);
 extern int root_mark(void *) __asm__("_setjmp") __attribute__((returns_twice));
 
 static inline __attribute__((always_inline)) unsigned long
