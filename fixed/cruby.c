@@ -588,7 +588,8 @@ static void
 half_stamp(struct view *view)
 {
     struct RBasic *basic = (struct RBasic *)BODY(view);
-    basic->flags = (basic->flags & ~(VALUE)(T_MASK | RUBY_FL_SINGLETON)) | type_of(view->object) | (side_frozen(view->object) ? RUBY_FL_FREEZE : 0);
+    if (side_heir_p(view->object) || !(basic->flags & T_MASK)) basic->flags = (basic->flags & ~(VALUE)(T_MASK | RUBY_FL_SINGLETON)) | type_of(view->object);
+    basic->flags = basic->flags | (side_frozen(view->object) ? RUBY_FL_FREEZE : 0);
     *(VALUE *)&basic->klass = klass_of(view->object);
 }
 
@@ -1833,6 +1834,17 @@ int root_asks(VALUE self) { return !bare && !loose(self) && (SPECIAL_CONST_P(sel
 VALUE root_ask(VALUE self, const char *name, int argc, const VALUE *argv) { return rb_funcallv(self, rb_intern(name), argc, argv); }
 VALUE root_make(VALUE klass) { return allocate_far(klass); }
 
+extern const struct root_stander { VALUE *place; const char *name; } root_standers[];
+
+static word
+stander(word home)
+{
+    int i;
+    for (i = 0; starting && root_standers[i].place; i++)
+        if (*root_standers[i].place && outward(*root_standers[i].place) == home) return BACK(AWAY(side_send(home, side_intern(root_standers[i].name, (long)strlen(root_standers[i].name)), 0, NULL, side_constant(KIND_NIL), 0)));
+    return 0;
+}
+
 VALUE
 rb_gc_impl_new_obj(void *space, void *cache, VALUE klass, VALUE flags, bool barrier, size_t size, size_t *actual)
 {
@@ -1848,6 +1860,11 @@ rb_gc_impl_new_obj(void *space, void *cache, VALUE klass, VALUE flags, bool barr
         return BODY(view);
     }
     probed = kind;
+    if (kind == KIND_FOREIGN && !adopting && klass && told(home) && (object = stander(home)) && !half_find(object)) {
+        half_bind(view, object);
+        side_keep(object);
+        return object;
+    }
     if (kind == KIND_FOREIGN && !adopting && klass && (told(home) || (!starting && !side_class_filled(home)))) absent_making(klass);
     if (kind == KIND_FOREIGN) {
         if (adopting) side_foreign_set(object = adopting, view);

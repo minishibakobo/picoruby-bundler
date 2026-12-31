@@ -72,7 +72,8 @@ class Core
     @owners = owners
     makers = units.flat_map { |_, unit| unit.functions.flat_map { |piece| piece.text.scan(MAKER).flatten } }.uniq
     given_names = given.to_h { |name| [name, true] }
-    answer = Answer.new(units.map(&:last), owners, makers, Core.opened, @tags - closed - [base], Unit.preprocess(File.join(FIXED, "shapes.c"), flags), given_names, @native.methods)
+    answer = Answer.new(units.map(&:last), owners, makers, Core.opened, @tags - closed - [base], Unit.preprocess(File.join(FIXED, "shapes.c"), flags), given_names, @native.methods, @picoruby.maker.named.keys.map { |name| "rb_c#{name}" })
+    @standers = standers(units, answer.standers)
     @facts = answer.facts
     @allocating = answer.allocating
     world.entry = Entry.new(units.map(&:last), world.told, given_names, world.tags, world.types) { |kind, text| answer.seen(kind, text) }.text
@@ -356,6 +357,12 @@ class Core
     end
   end
 
+  def standers(units, names)
+    units.flat_map { |_, unit| unit.functions }.flat_map do |piece|
+      piece.source.to_s.scan(/\(\s*\(?(\w+)\)?\s*,\s*(?:\w+\s*)?\(*\s*"(\w+)"\s*\)*\s*,\s*\(?(\w+)\)?\s*,\s*\(?\s*0\s*\)?\s*\)/).filter_map { |home, name, body| [home, name] if names.include?(body) }
+    end.uniq(&:first)
+  end
+
   def instants(units)
     fields = @picoruby.maker.named
     made = /\bstruct\s+(?:#{closed_tags.join("|")})\s*\*\s*(?:const\s+)?\(?\w+\)?\s*=\s*\(+\s*struct\s+(?:#{closed_tags.join("|")})\s*\*\s*\)[^;]*\brb_c(#{fields.keys.join("|")})\b/
@@ -364,7 +371,7 @@ class Core
         name = piece.source.to_s[made, 1] or next
         own, *more = Answer.parameters(piece.source)
         giver = @picoruby.maker.givers(@picoruby.flags)[[fields[name], own.last[/\A(.*?)\s*\b#{own.first}\z/m, 1].to_s.strip]] if own && more.empty?
-        next [object, piece.name] unless giver
+        next (@facts[piece.name] ? nil : [object, piece.name]) unless giver
 
         @facts[piece.name] = Answer::Fact.new(piece.name, piece.source, "extern unsigned long side_#{giver}(#{own.last}); return root_got(side_#{giver}(#{own.first}));", [], true)
         nil
@@ -407,7 +414,7 @@ class Core
       list = method.bodies.filter_map { |name| places[name] }
       called[method.home].each { |home| works[home] << list.all? { |key| reach.works?(key) && !(tag && reach.runs?(key, tag, members)) } }
     end
-    makes.select { |_, homes| homes.all? { |home| works[home].any? && works[home].all? } }.keys.sort
+    makes.select { |name, homes| places[name] && homes.all? { |home| works[home].any? && works[home].all? } }.keys.sort
   end
 
   def answer(unit)
@@ -580,6 +587,7 @@ class Core
       void *const *const root_allocating[] = { #{[*@allocating.map { |name| "&#{Answer.label(name)}" }, 0].join(", ")} };
       #{@whole.map { |name| "extern void *const #{Answer.label(name)};" }.join("\n")}
       void *const *const root_whole[] = { #{[*@whole.map { |name| "&#{Answer.label(name)}" }, 0].join(", ")} };
+      const struct root_stander { unsigned long *place; const char *name; } root_standers[] = { #{@standers.map { |home, name| "{&#{home}, \"#{name}\"}, " }.join}{0, 0} };
       void *const *const root_turned[] = { #{[*turns.map { |name| "&#{name}" }, 0].join(", ")} };
       void *const *const root_parted[] = { #{[*parts.map { |name| "&#{name}" }, 0].join(", ")} };
       void *const *const root_lacks[] = { #{[*lacks.map { |name| "&#{name}" }, 0].join(", ")} };

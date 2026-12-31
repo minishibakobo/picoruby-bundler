@@ -53,7 +53,8 @@ class Answer
 
   def self.plain(text) = text[/\{.*\z/m].scan(Unit::TOKEN).reject { |word| word.match?(/\A\s/) }.join(" ")
 
-  def initialize(units, owners, makers, opened, contents, shapes, given, methods)
+  def initialize(units, owners, makers, opened, contents, shapes, given, methods, instants)
+    @instants = instants
     @direct = methods.select(&:direct)
     @content = /\bstruct\s+(?:#{contents.join("|")})\b/
     @opened = /\bstruct\s+(?:#{opened.join("|")})\s*\*/
@@ -66,7 +67,7 @@ class Answer
     @bodies = {}.compare_by_identity
     @owners, @makers, @given = owners, makers, given
     @facts = {}
-    @standing = {}
+    @standing, @standers = {}, []
     @methods = owners.keys.sort.flat_map { |name| @near.fetch(name, []) }
     truths
     outs
@@ -75,6 +76,7 @@ class Answer
     walks
     makings
     fresh
+    values
     marks
     places
     searches
@@ -108,6 +110,8 @@ class Answer
       end.then { |told| told if told.is_a?(String) }
     end.uniq
   end
+
+  attr_reader :standers
 
   def standing?(piece) = @standing[[piece.origin.to_s, piece.name]]
 
@@ -406,6 +410,7 @@ class Answer
       next if @functions.each_value.any? { |other| body(other).include?("#{place}= ") }
 
       @standing[[item.origin.to_s, item.name]] = true
+      @standers << item.name
       label = Answer.label(item.name)
       @facts[piece.name] ||= Fact.new(piece.name, piece.source, "if (root_lent(#{label})) return root_own(#{label}, root_lent(#{label}), 0, (const unsigned long[]){0});", [item.name])
     end
@@ -624,6 +629,15 @@ class Answer
         end
         @facts[piece.name] ||= Fact.new(piece.name, piece.source, "if (root_asks(#{own})) return root_ask(#{own}, #{name}, #{given});", []) if result(piece) == "VALUE" && !@owners[piece.name]
       end
+    end
+  end
+
+  def values
+    @functions.each_value do |piece|
+      found = body(piece).match(/\b(?:_Bool|bool|int) (?<told>\w+) = \( (?:_Bool|bool|int) \) (?<given>\w+) ;.*\bif \( \k<told> \) (?<taken>\{(?:[^{}]|\g<taken>)*\}) else (?<left>\{(?:[^{}]|\g<left>)*\})/) or next
+      next unless names(piece).include?(found[:given]) && @instants.any? { |name| found[:taken].match?(/\) \w+ \( [^;]*\b#{name}\b/) } && @instants.none? { |name| found[:left].include?(name) }
+
+      @facts[piece.name] ||= Fact.new(piece.name, piece.source, "#{found[:given]} = 0;", [])
     end
   end
 
