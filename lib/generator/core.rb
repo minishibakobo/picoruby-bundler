@@ -93,7 +93,7 @@ class Core
     reach = Reach.new(functions, final, owners, @tags - Core.opened - [base], asked, keeps, given_names, away, @facts.select { |_, fact| fact.whole || fact.methods.empty? })
     @shut = reach.shut
     @whole = whole(units, reach)
-    units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :fails if piece.source && answer.standing?(piece) } }
+    units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :fails if piece.source && (answer.standing?(piece) || answer.reads?(piece)) } }
     world.locks = answer.locks
     world.specials = Specials.new(world.brief, @picoruby.compilers, functions.reject { |_, _, source| source.match?(/\A[^{]*\bstatic\b/) }.to_h { |_, name, source| [name, Unit.unadorned(source[/\A[^{]*/]).strip] }).text
     units = Crew.map(units) { |object, unit| [object, finish(object, unit, given, owners)] }

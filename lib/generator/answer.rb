@@ -645,6 +645,25 @@ class Answer
     end
   end
 
+  def reads?(piece)
+    own = self_of(piece).first
+    @owners[piece.name] && own && opening?(piece, names(piece).index(own))
+  end
+
+  def opening?(piece, place)
+    @opening ||= {}
+    key = [piece.origin.to_s, piece.name, place]
+    return @opening[key] if @opening.key?(key)
+
+    @opening[key] = false
+    return @opening[key] = true if place.zero? && @readers.include?(piece.name)
+
+    own = names(piece)[place] or return false
+    @opening[key] = calls(body(piece)).any? do |name, list|
+      list.each_index.any? { |index| list[index].delete("() ") == own && (other = callee(piece, name)) && opening?(other, index) }
+    end
+  end
+
   def typings
     @types = @makers.flat_map do |maker|
       @near.fetch(maker, []).filter_map do |piece|
@@ -652,10 +671,12 @@ class Answer
         type = rest.empty? && own && body(piece)[/\b(?:#{typed.join("|")}) \( #{own} ,[^;]*& ?(\w+) [,)]/, 1] and [maker, type]
       end
     end.uniq
+    @readers = []
     @functions.each_value do |piece|
       list = Answer.parameters(piece.source)
       next unless piece.source.match?(/\A[^{(]*\bvoid\s*\*\s*#{piece.name}\s*\(/) && list.size == 2 && list[0].last.match?(/\AVALUE\b/) && list[1].last.match?(/\brb_data_type_t\b/)
 
+      @readers |= [piece.name]
       given, type = list.map(&:first)
       @facts[piece.name] ||= Fact.new(piece.name, piece.source, "extern void *root_closed(unsigned long, const void *); if (root_asks(#{given})) { void *closed = root_closed(#{given}, #{type}); if (closed) return closed; }", [])
     end
