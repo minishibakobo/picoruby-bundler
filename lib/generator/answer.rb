@@ -61,6 +61,7 @@ class Answer
     @opened = /\bstruct\s+(?:#{opened.join("|")})\s*\*/
     @shapes = Answer.shapes(shapes)
     @empty = shapes.functions.select { |piece| piece.name.start_with?("empty_") && !piece.origin.to_s.end_with?(".h") }.map { |piece| Answer.plain(piece.text)[2..-3] }.uniq
+    @likes = shapes.functions.select { |piece| piece.name.start_with?("like_") }.to_h { |piece| [piece.name, kinds(piece)] }
     @functions = {}
     units.each { |unit| unit.functions.each { |piece| @functions[[piece.origin.to_s, piece.name]] ||= piece if piece.source } }
     @units = units
@@ -98,6 +99,7 @@ class Answer
     asked_variables
     shared
     letters
+    counted
     lifts
     entries
     asks
@@ -553,6 +555,17 @@ class Answer
 
       letter = names(target).first
       @facts[target.name] ||= Fact.new(target.name, target.source, "static int asked; int option = 0, kind = 0; if (!asked) { asked = 1; #{piece.name}(#{letter}, &option, &kind); asked = 0; if (option && kind >= 0 && kind != rb_ascii8bit_encindex() && kind != rb_utf8_encindex()) rb_raise(rb_eNotImpError, \"option %c of a pattern is not on PicoRuby\", #{letter}); if (option) return option; }", [])
+    end
+  end
+
+  def kinds(piece) = Answer.parameters(piece.source || piece.text).map { |name, text| text.sub(/\b#{name}\b\s*\z/, "").strip }
+
+  def counted
+    @functions.values.each do |piece|
+      next unless result(piece) == "VALUE" && kinds(piece) == @likes.fetch("like_counted")
+
+      list = names(piece).join(", ")
+      @facts[piece.name] ||= Fact.new(piece.name, piece.source, "extern VALUE root_counted(#{@likes.fetch("like_counted").join(", ")}); return root_counted(#{list});", [], true)
     end
   end
 

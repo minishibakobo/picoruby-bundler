@@ -1582,6 +1582,14 @@ root_member(VALUE v, long place)
 
 VALUE rb_block_proc(void) { rb_need_block(); return in(given()); }
 VALUE rb_obj_is_proc(VALUE v) { return TRUTH(side_block_p(outward(v))); }
+VALUE
+root_counted(rb_block_call_func_t body, VALUE extra, int least, int most)
+{
+    VALUE made = in(block_new(body, extra));
+    side_block_count(outward(made), least, most);
+    return made;
+}
+
 VALUE rb_proc_new(rb_block_call_func_t body, VALUE extra) { return in(block_new(body, extra)); }
 
 struct trial {
@@ -1907,6 +1915,7 @@ VALUE rb_const_get(VALUE space, ID name) { word v = outward(space); uint32_t far
 VALUE rb_const_get_at(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 1) ? rb_const_get(space, name) : in(BACK(AWAY(side_constant_missing(outward(space), far_name(name))))); }
 VALUE rb_const_get_from(VALUE space, ID name) { return rb_const_get(space, name); }
 int rb_const_defined(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 0); }
+
 int rb_const_defined_at(VALUE space, ID name) { return (ready || !starting) && side_constant_p(outward(space), far_name(name), 1); }
 int rb_const_defined_from(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 0); }
 
@@ -2356,12 +2365,14 @@ struct root_class {
 extern const struct root_class root_classes[];
 
 static void
-classes_set(void)
+classes_set(int first)
 {
     int i;
     for (i = 0; root_classes[i].place; i++) {
         uint32_t name = side_intern(root_classes[i].name, (long)strlen(root_classes[i].name));
-        if (side_constant_p(side_outermost(), name, 1)) *root_classes[i].place = side_constant_get(side_outermost(), name);
+        if (!side_constant_p(side_outermost(), name, 1)) continue;
+        *root_classes[i].place = side_constant_get(side_outermost(), name);
+        if (first) side_variable_set(*root_classes[i].place, side_intern("__own__", 7), side_constant(KIND_TRUE));
     }
 }
 
@@ -2435,11 +2446,11 @@ root_start(void *state)
     side_collect_stop(1);
     starting = 1;
     frame_enter(&frame, NULL);
-    classes_set();
+    classes_set(1);
     setlocale(LC_CTYPE, "");
     ruby_sysinit(&given_count, &given_words);
     for (i = 0; root_inits[i]; i++) root_try(root_inits[i], "Init");
-    classes_set();
+    classes_set(0);
     root_try(locale_meet, "locale");
     root_try(variables_meet, "variables");
     starting = 0;

@@ -215,3 +215,5 @@ part_alloc(void)
 {
     any_made = (*any_make)(any_klass);
 }
+
+VALUE like_counted(rb_block_call_func_t any_body, VALUE any_kept, int any_least, int any_most) { return any_kept; }

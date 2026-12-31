@@ -684,6 +684,8 @@ block_entry(mrb_state *state, mrb_value self)
 {
     struct call call = {0};
     mrb_value result;
+    mrb_int least = mrb_integer(mrb_proc_cfunc_env_get(mrb, 4)), most = mrb_integer(mrb_proc_cfunc_env_get(mrb, 5)), count = mrb_get_argc(mrb);
+    if (least >= 0 && (count < least || (most >= 0 && count > most))) mrb_argnum_error(mrb, count, (int)least, (int)most);
     call.home = mrb_nil_value().w;
     call.body = (void *)(uintptr_t)mrb_integer(mrb_proc_cfunc_env_get(mrb, 0));
     call.extra = mrb_proc_cfunc_env_get(mrb, 1).w;
@@ -726,12 +728,22 @@ side_forget(word klass, uint32_t name, int whole)
 word
 side_block(void *body, word extra, uint32_t name, word given)
 {
-    mrb_value env[4];
+    mrb_value env[6];
     env[0] = mrb_int_value(mrb, (mrb_int)(uintptr_t)body);
     env[1] = value(extra);
     env[2] = mrb_symbol_value(name);
     env[3] = value(given);
-    return kept(mrb_obj_value(mrb_proc_new_cfunc_with_env(mrb, block_entry, 4, env)));
+    env[4] = env[5] = mrb_int_value(mrb, -1);
+    return kept(mrb_obj_value(mrb_proc_new_cfunc_with_env(mrb, block_entry, 6, env)));
+}
+
+void
+side_block_count(word block, int least, int most)
+{
+    struct RProc *proc = mrb_proc_ptr(value(block));
+    MRB_PROC_ENV(proc)->stack[4] = mrb_int_value(mrb, least);
+    MRB_PROC_ENV(proc)->stack[5] = mrb_int_value(mrb, most);
+    proc->flags |= MRB_PROC_STRICT;
 }
 
 int side_block_p(word v) { return mrb_proc_p(value(v)); }
@@ -754,14 +766,26 @@ side_super(word home_word, word self, uint32_t name, long argc, const word *argv
     return side_send(self, other, argc, argv, block, keywords);
 }
 
+struct place { struct RClass *space; mrb_sym name; };
+
+static mrb_value
+place_read(mrb_state *state, void *room)
+{
+    struct place *place = room;
+    return mrb_const_get(mrb, mrb_obj_value(place->space), place->name);
+}
+
 word
 side_class_at(word outer, uint32_t name, word super, int module)
 {
     struct RClass *space = mrb_nil_p(value(outer)) ? mrb->object_class : KLASS(outer), *base, *made;
     if (mrb_const_defined_at(mrb, mrb_obj_value(space), name)) {
-        mrb_value held = mrb_const_get(mrb, mrb_obj_value(space), name);
-        if (mrb_class_p(held) || mrb_module_p(held)) return kept(held);
-        mrb_raisef(mrb, mrb_class_get(mrb, "TypeError"), "%n is not a %s", name, module ? "module" : "class");
+        struct place place = {space, name};
+        mrb_bool failed = FALSE;
+        mrb_value held = mrb_protect_error(mrb, place_read, &place, &failed);
+        if (!failed && (mrb_class_p(held) || mrb_module_p(held))) return kept(held);
+        if (failed && mrb_const_defined_at(mrb, mrb_obj_value(space), name)) mrb_exc_raise(mrb, held);
+        if (!failed) mrb_raisef(mrb, mrb_class_get(mrb, "TypeError"), "%n is not a %s", name, module ? "module" : "class");
     }
     base = mrb_nil_p(value(super)) ? mrb->object_class : KLASS(super);
     if (space == mrb->object_class) made = module ? mrb_define_module_id(mrb, name) : mrb_define_class_id(mrb, name, base);
@@ -948,6 +972,7 @@ void side_variable_copy(word target, word source) { mrb_iv_copy(mrb, value(targe
 word side_constant_missing(word space, uint32_t name) { return kept(mrb_const_missing(mrb, value(space), name)); }
 word side_constant_get(word space, uint32_t name) { return kept(mrb_const_get(mrb, value(space), name)); }
 int side_constant_p(word space, uint32_t name, int here) { return here ? mrb_const_defined_at(mrb, value(space), name) : mrb_const_defined(mrb, value(space), name); }
+
 void side_constant_set(word space, uint32_t name, word held) { mrb_const_set(mrb, value(space), name, value(held)); }
 void side_constant_remove(word space, uint32_t name) { mrb_const_remove(mrb, value(space), name); }
 word side_shared(word space, uint32_t name) { return kept(mrb_cv_get(mrb, value(space), name)); }

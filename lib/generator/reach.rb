@@ -126,7 +126,7 @@ class Reach
 
   def up(home) = @up[home] ||= [home].tap { |list| list << @ups[list.last] while @ups[list.last] && !list.include?(@ups[list.last]) }
 
-  def hides?(key, held) = hidden(key, held).any? { |name, sets| !sets && set[name] && !born[name] }
+  def hides?(key, held) = hidden(key, held).any? { |name, _| set[name] && !born[name] }
 
   def born
     @born ||= @near.keys.select { |key| @begins.include?(key.last) }.flat_map do |key|
