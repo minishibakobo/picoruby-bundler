@@ -82,6 +82,8 @@ static int starting, ready;
 static int grown;
 static word adopting;
 static int gathering;
+static word *held_roots;
+static long held_count, held_base = -1;
 static word *gathered;
 static long gathered_count, gathered_room;
 static VALUE **addresses;
@@ -579,7 +581,7 @@ list_guarded(struct view *view, long count)
     if (!sheet) return 0;
     if (sheet->dirty) sheet_send(sheet, RARRAY_LEN(BODY(view)));
     if (count <= sheet->room) {
-        sheet_shut(sheet, count);
+        sheet_turn(sheet, count);
         list_set(view, sheet->place, ary->as.heap.aux.capa > count ? ary->as.heap.aux.capa : sheet->room, count);
         return 1;
     }
@@ -1040,21 +1042,21 @@ static void
 roots_hold(void)
 {
     static word keeper;
-    static word *held;
-    static long held_count;
     long base = gathered_count, count;
     if (!grown || starting) return;
     grown = 0;
     if (!keeper) side_keep(keeper = side_make(KIND_OTHER, side_constant(KIND_NIL)));
     gathering++;
+    held_base = base;
     rb_gc_mark_roots(NULL, NULL);
+    held_base = -1;
     gathering--;
     count = gathered_count - base;
-    if (count != held_count || memcmp(held, gathered + base, count * sizeof(word))) {
-        held = realloc(held, (count + 1) * sizeof(word));
-        memcpy(held, gathered + base, count * sizeof(word));
+    if (count != held_count || memcmp(held_roots, gathered + base, count * sizeof(word))) {
+        held_roots = realloc(held_roots, (count + 1) * sizeof(word));
+        memcpy(held_roots, gathered + base, count * sizeof(word));
         held_count = count;
-        side_hold(keeper, held, count);
+        side_hold(keeper, held_roots, count);
     }
     gathered_count = base;
 }
@@ -1841,7 +1843,9 @@ struct trial {
     VALUE data, plain;
 };
 
-static int living(VALUE v) { return inside(v) || (!(v % sizeof(VALUE)) && !loose(v) && !side_dead(v)); }
+extern __attribute__((visibility("hidden"))) char __ehdr_start[], _end[];
+
+static int living(VALUE v) { return inside(v) || (!(v % sizeof(VALUE)) && !loose(v) && v - (VALUE)__ehdr_start >= (VALUE)(_end - __ehdr_start) && !side_dead(v)); }
 
 static word
 trial_body(void *data)
@@ -2531,7 +2535,14 @@ bodied(VALUE v)
     return find(object) == view || half_find(object) == view || (side_kind(object) == KIND_FOREIGN && side_foreign(object) == view);
 }
 
-void rb_gc_impl_mark_maybe(void *space, VALUE obj) { if (gathering && (inside(obj) ? bodied(obj) : find(obj) || living(obj))) gather_push(obj); }
+static int
+stays(VALUE v)
+{
+    long place = gathered_count - held_base;
+    return held_base >= 0 && place < held_count && held_roots[place] == v && !SPECIAL_CONST_P(v);
+}
+
+void rb_gc_impl_mark_maybe(void *space, VALUE obj) { if (gathering && (stays(obj) || (inside(obj) ? bodied(obj) : find(obj) || living(obj)))) gather_push(obj); }
 VALUE rb_gc_impl_location(void *space, VALUE obj) { return obj; }
 bool rb_gc_impl_object_moved_p(void *space, VALUE obj) { return false; }
 void rb_gc_impl_writebarrier(void *space, VALUE a, VALUE b) { if (!loose(a)) side_barrier(a); }

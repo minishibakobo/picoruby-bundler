@@ -1,12 +1,14 @@
 #define LEAF 4096
 #define SLOTS ((long)(LEAF / sizeof(VALUE)))
 #define LARGE (SLOTS * 2)
+#define FEW 4
+#define IDLE 8
 
 struct sheet {
     struct sheet *next;
-    VALUE *place;
-    word object;
-    long room, count, used, dirty;
+    VALUE *place, *sent;
+    word *seen, object;
+    long room, count, length, used, dirty, turn;
     long *turned;
     unsigned char *state;
 };
@@ -42,6 +44,8 @@ sheet_fill(struct sheet *sheet, long leaf)
     if (count > sheet->count) count = sheet->count;
     sheet_guard(sheet, leaf, 1, PROT_READ | PROT_WRITE);
     for (i = 0; i < SLOTS; i++) sheet->place[first + i] = first + i < count ? in(words[first + i]) : 0;
+    memcpy(sheet->sent + first, sheet->place + first, LEAF);
+    if (first < count) memcpy(sheet->seen + first, words + first, (first + SLOTS < count ? SLOTS : count - first) * sizeof(word));
 }
 
 static void
@@ -86,11 +90,21 @@ sheet_guards(VALUE *place, word object, long count, int kept)
     sheet->place = place;
     sheet->room = leaves * SLOTS;
     sheet->object = object;
-    sheet->count = count;
+    sheet->count = sheet->length = count;
+    sheet->turn = forward_count;
+    sheet->sent = malloc(leaves * LEAF);
+    sheet->seen = malloc(leaves * LEAF);
     sheet->state = malloc(leaves);
     memset(sheet->state, kept ? SEEN : SHUT, leaves);
     sheet->turned = malloc(leaves * sizeof(long));
-    if (kept) for (i = 0; i < leaves; i++) sheet->turned[sheet->used++] = i;
+    if (kept) {
+        const word *words;
+        long held;
+        side_list(object, &words, &held);
+        memcpy(sheet->seen, words, (held < count ? held : count) * sizeof(word));
+        memcpy(sheet->sent, place, count * sizeof(VALUE));
+        for (i = 0; i < leaves; i++) sheet->turned[sheet->used++] = i;
+    }
     sheet->next = sheets;
     sheets = sheet;
     if ((uintptr_t)place < sheet_first) sheet_first = (uintptr_t)place;
@@ -108,6 +122,8 @@ sheet_whole(struct sheet *sheet)
     sheet_guard(sheet, 0, leaves, PROT_READ | PROT_WRITE);
     for (place = &sheets; *place != sheet; place = &(*place)->next) ;
     *place = sheet->next;
+    free(sheet->sent);
+    free(sheet->seen);
     free(sheet->state);
     free(sheet->turned);
     free(sheet);
@@ -122,28 +138,73 @@ sheet_shut(struct sheet *sheet, long count)
         if (sheet->used <= 16) sheet_guard(sheet, sheet->turned[i], 1, PROT_NONE);
         sheet->state[sheet->turned[i]] = SHUT;
     }
-    sheet->used = 0;
-    sheet->count = count;
+    sheet->used = sheet->dirty = 0;
+    sheet->count = sheet->length = count;
+}
+
+static void
+sheet_turn(struct sheet *sheet, long count)
+{
+    const word *words;
+    long i, used = 0, dirty = 0, length, first, last;
+    int same = count == sheet->length;
+    if (sheet->used > FEW) {
+        sheet_shut(sheet, count);
+        return;
+    }
+    side_list(sheet->object, &words, &length);
+    if (length > count) length = count;
+    if (length > sheet->length) length = sheet->length;
+    for (i = 0; i < sheet->used; i++) {
+        long leaf = sheet->turned[i];
+        first = leaf * SLOTS;
+        last = first + SLOTS <= length ? first + SLOTS : same ? length : -1;
+        if (last > first && !memcmp(sheet->seen + first, words + first, (last - first) * sizeof(word))) {
+            if (sheet->state[leaf] >= DIRTY) dirty++;
+            sheet->turned[used++] = leaf;
+            continue;
+        }
+        sheet_guard(sheet, leaf, 1, PROT_NONE);
+        sheet->state[leaf] = SHUT;
+    }
+    sheet->used = used;
+    sheet->dirty = dirty;
+    sheet->count = sheet->length = count;
 }
 
 static void
 sheet_send(struct sheet *sheet, long count)
 {
-    word words[SLOTS];
-    long i, n, first, last;
-    side_list_length(sheet->object, count);
-    sheet->dirty = 0;
+    long i, n, first, last, low, high, old = sheet->length;
+    if (count != old) side_list_length(sheet->object, count);
+    sheet->length = count;
     for (i = 0; i < sheet->used; i++) {
         long leaf = sheet->turned[i];
-        if (sheet->state[leaf] != DIRTY) continue;
+        if (sheet->state[leaf] < DIRTY) continue;
         first = leaf * SLOTS;
         last = first + SLOTS < count ? first + SLOTS : count;
-        for (n = first; n < last; n++) words[n - first] = outward(sheet->place[n]);
-        if (last > first) side_list_put(sheet->object, first, words, last - first);
+        low = last;
+        high = first;
+        for (n = first; n < last; n++) {
+            VALUE v = sheet->place[n];
+            if (n < old && v == sheet->sent[n] && !inside(v) && forward_count == sheet->turn) continue;
+            sheet->sent[n] = v;
+            sheet->seen[n] = outward(v);
+            if (n < low) low = n;
+            high = n + 1;
+        }
+        if (high > low) {
+            side_list_put(sheet->object, low, sheet->seen + low, high - low);
+            sheet->state[leaf] = DIRTY;
+        }
+        else sheet->state[leaf]++;
+        if (sheet->used <= FEW && sheet->state[leaf] < DIRTY + IDLE) continue;
         sheet_guard(sheet, leaf, 1, PROT_READ);
         sheet->state[leaf] = SEEN;
+        sheet->dirty--;
     }
-    if (count > sheet->count) sheet->count = count;
+    sheet->count = count;
+    sheet->turn = forward_count;
 }
 
 static void *
@@ -161,7 +222,8 @@ sheet_spare(word object, long count)
         *place = sheet->next;
         spare_count--;
         sheet->object = object;
-        sheet->count = count;
+        sheet->count = sheet->length = count;
+        sheet->turn = forward_count;
         sheet->next = sheets;
         return sheets = sheet;
     }
