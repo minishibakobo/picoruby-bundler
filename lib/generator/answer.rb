@@ -80,6 +80,7 @@ class Answer
     handings
     pairs
     unmade
+    flagged
     typings
     values
     marks
@@ -791,6 +792,23 @@ class Answer
 
       @twice << piece.name
       @facts[piece.name] = Fact.new(piece.name, piece.source, "extern int root_unmade(unsigned long); if (root_unmade(#{own}) && root_owned((void *)#{piece.name}, #{own})) return root_own((void *)#{piece.name}, #{own}, 0, (const unsigned long[]){0});", [])
+    end
+  end
+
+  def flagged
+    flag = @shapes.fetch("part_flagged")
+    setters = @methods.select { |piece| @owners[piece.name] == 0 && last(piece) == names(piece).first }.filter_map do |piece|
+      found = body(piece).match(/(?:#{flag.source}) (?:\w+ \( \w+ \) ; )*return \w+ ; \}\z/)
+      [found[:flag], piece] if found && found[:kept] == names(piece).first
+    end
+    setters = setters.group_by(&:first).select { |_, list| list.size == 1 }.transform_values { |list| list.first.last }
+    @functions.each_value do |piece|
+      found = body(piece).match(/\A\{ VALUE (?<made>\w+) = (?<maker>\w+ \( [^();]* \)) ; (?:#{flag.source})/) or next
+      setter = setters[found[:flag]]
+      next unless setter && found[:kept] == found[:made] && last(piece) == found[:made]
+
+      label = Answer.label(setter.name)
+      @facts[piece.name] ||= Fact.new(piece.name, piece.source, "{ VALUE made = #{found[:maker]}; if (root_owned(#{label}, made)) return root_own(#{label}, made, 0, (const unsigned long[]){0}); }", [setter.name])
     end
   end
 

@@ -117,6 +117,11 @@ VALUE part_kept_bare(void)
     return any_kept;
 }
 
+void part_flagged(void)
+{
+    FL_SET_RAW(any_kept, any_flag);
+}
+
 VALUE part_again(void)
 {
     any_kept = rb_obj_alloc(rb_obj_class(any_self));

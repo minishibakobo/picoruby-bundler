@@ -633,6 +633,7 @@ end
 
 class World
   BRIEF = 1000
+  RECORD = /\A\{ struct (\w+) \w+ ;/
   Accessor = Struct.new(:name, :text, :tag, :function)
 
   attr_reader :wanted, :tags, :types, :told, :brief, :entered
@@ -695,7 +696,57 @@ class World
 
     names = Answer.parameters(piece.text).map(&:first)
     name, = piece.text.to_enum(:scan, /\breturn\s+(\w+)\s*\(([^()]*)\)\s*;/).map { $~.captures }.find { |other, list| given[other] && names.any? && Answer.split(list) == names }
-    piece.text = "#{piece.text[/\A[^{]*/]}{ return #{name}(#{names.join(", ")}); }" if name
+    return piece.text = "#{piece.text[/\A[^{]*/]}{ return #{name}(#{names.join(", ")}); }" if name
+    return if names.empty? || piece.text.match?(/\A[^{]*\bstatic\b/) || piece.text.size >= BRIEF
+
+    name, list = alike(piece.text, given)
+    piece.text = "#{piece.text[/\A[^{]*/]}{ return #{name}(#{list.join(", ")}); }" if name
+  end
+
+  def alike(text, given)
+    body = Answer.plain(text)
+    return unless body.match?(RECORD) && spare?(body)
+
+    @roads ||= @brief.filter_map { |name, other| [name, Answer.parameters(other).map(&:first), unfolded(other)] if given[name] && Answer.plain(other).match?(RECORD) }
+    seen = uses(body)
+    @roads.each do |name, names, road|
+      next unless road[RECORD, 1] == body[RECORD, 1] && ending(road) == ending(body)
+
+      parts = uses(road)
+      next unless parts.keys.select { |place| place.first == :set } == seen.keys.select { |place| place.first == :set }
+
+      list = names.map { |word| parts.select { |_, value| bared(value) == word }.keys.map { |place| seen[place] && bared(seen[place]) }.uniq }
+      return [name, list.map(&:first)] if list.all? { |found| found.size == 1 && found.first }
+    end
+    nil
+  end
+
+  def spare?(body)
+    steps = body[2..-3].split(/(?<=;) /)
+    steps.pop.start_with?("return ") && steps.all? { |step| step.match?(/\A(?:struct \w+ (?:\* )?\w+(?: = [^;]*)? ;|\w+ \. \w+ = [^;]* ;|(?:if \( [^()]* \) )?\w+ -> \w+ \| = [^;]* ;)\z/) }
+  end
+
+  def unfolded(text)
+    body = Answer.plain(text)
+    name, list = Answer.calls(body[/\breturn (.*)\z/, 1].to_s).first
+    inner = name && @brief[name] or return body
+    told = Answer.plain(inner)[/\A\{ (return [^;]* ;) \}\z/, 1] or return body
+    names = Answer.parameters(inner).map(&:first)
+    body.sub(/\breturn .*\z/) { "#{told.gsub(/\b(?:#{names.join("|")})\b/) { |word| list[names.index(word)] }} }" }
+  end
+
+  def bared(value) = value.sub(/\A(?:\( void \* \) )?/, "")
+
+  def ending(body) = Answer.calls(body[/\breturn (.*)\z/, 1].to_s).first&.then { |name, list| [name, list.first(2)] }
+
+  def uses(body)
+    found = body.scan(/\b\w+ \. (\w+) = ([^;]*) ;/).to_h { |field, value| [[:set, field], value] }
+    left = Answer.calls(body)
+    while (name, list = left.shift)
+      list.each_with_index { |value, at| found[[name, at]] ||= value }
+      left.concat(Answer.calls(list.join(" , ")))
+    end
+    found
   end
 
   def find(units, lost)
