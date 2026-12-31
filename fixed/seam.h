@@ -38,6 +38,9 @@ struct call {
     int native;
     long argc;
     const word *argv;
+    void *carried;
+    size_t place;
+    int changed;
 };
 
 void side_begin(void *state);

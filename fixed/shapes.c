@@ -117,6 +117,11 @@ VALUE part_kept_bare(void)
     return any_kept;
 }
 
+VALUE part_again(void)
+{
+    any_kept = rb_obj_alloc(rb_obj_class(any_self));
+}
+
 VALUE part_fresh(void)
 {
     struct any_kind *(any_object) = (struct any_kind *)any_fresh(list_context, (any_class), (any_type), sizeof(struct any_kind));

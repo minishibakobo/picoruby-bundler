@@ -37,7 +37,7 @@ class Casts
   def initialize(tags, noted, hidden = [])
     @hidden = hidden.to_h { |name| [name, true] }
     @noted = noted.to_h { |name| [name, true] }
-    @beyond = /\A\s*\+\s*(?:sizeof|__builtin_offsetof)\s*\(\s*(?:struct\s+)?(?:#{tags.join("|")})\b/
+    @beyond = /\A\s*\+\s*(?<past>(?:sizeof|__builtin_offsetof)\s*(?<round>\(\s*(?:struct\s+)?(?:#{tags.join("|")})\b(?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)))/
     @passed = /(\b(?:struct\s+)?(?:#{tags.join("|")})\s*\*)(\s*(?:(?:const|restrict|__restrict)\s+)*\w+\s*=\s*)\(\s*(?:const\s+)?void\s*(?:const\s*)?\*\s*\)/
     @open = /\A\(\s*(?:(?:const|volatile)\s+)*(?:struct\s+)?(#{tags.join("|")})\s*(?:const\s*)?\*\s*(?:(?:const|restrict|__restrict)\s*)*\)\z/
   end
@@ -67,11 +67,11 @@ class Casts
     last = pair(place, to)
     inner = @words[place..last].join
     kind = inner.match(@open)
-    if inner.match?(BYTES) && (stop = operand(last + 1, to)) && @values[@words[(last + 1)...stop].join.strip]
-      return ["(#{inner}root_view(#{@words[(last + 1)...stop].join}, 0))", stop]
+    if inner.match?(BYTES) && (stop = operand(last + 1, to)) && @values[@words[(last + 1)...stop].join.delete("() ")]
+      return ["(#{inner}root_view(#{@words[(last + 1)...stop].join}, sizeof(struct #{Core.base}) + 1))", stop]
     end
-    if inner[1..-2].match?(KIND) && !inner.include?("*") && (stop = operand(last + 1, to)) && @values[@words[(last + 1)...stop].join.strip] && @words[stop...to].join.match?(@beyond)
-      return ["(#{inner}root_view(#{@words[(last + 1)...stop].join}, 0))", stop]
+    if inner[1..-2].match?(KIND) && !inner.include?("*") && (stop = operand(last + 1, to)) && @values[@words[(last + 1)...stop].join.delete("() ")] && (past = @words[stop...to].join[@beyond, :past])
+      return ["(#{inner}root_view(#{@words[(last + 1)...stop].join}, #{past} + 1))", stop]
     end
     if (kind || inner.match?(/\A\(\s*VALUE\s*\)\z/)) && (stop = operand(last + 1, to))
       body = sequence(last + 1, stop)

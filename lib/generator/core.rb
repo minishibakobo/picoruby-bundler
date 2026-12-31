@@ -99,6 +99,7 @@ class Core
     _, members = running(units)
     @runners = members ? units.flat_map { |_, unit| unit.functions.filter_map { |piece| piece.name if piece.source && owners[piece.name] && answer.runner?(piece, members) } }.uniq.select { |name| pieces.keys.count { |_, other| other == name } == 1 }.sort : []
     units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :fails if piece.source && (answer.standing?(piece) || answer.reads?(piece) || (answer.hands[piece.name] && !@whole.include?(answer.hands[piece.name]))) } }
+    units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :opens if piece.source && answer.twice.include?(piece.name) } }
     world.locks = answer.locks
     world.specials = Specials.new(world.brief, @picoruby.compilers, functions.reject { |_, _, source| source.match?(/\A[^{]*\bstatic\b/) }.to_h { |_, name, source| [name, Unit.unadorned(source[/\A[^{]*/]).strip] }).text
     units = Crew.map(units) { |object, unit| [object, finish(object, unit, given, owners)] }
@@ -187,6 +188,8 @@ class Core
     unit.whole { |piece| start?(piece) }
     unit.soften
     unit.trim(flags_plain)
+    kept = unit.functions.to_h { |piece| [piece.name, piece] }
+    @facts.each_value { |fact| warn("the rule for #{fact.name} in #{object} does not compile") if ruled[fact.name] && !kept[fact.name]&.text.to_s.include?(fact.text) }
     save(object, unit)
     unit
   end
@@ -250,6 +253,7 @@ class Core
     unit.pieces.each { |piece| extern(piece) if %i[function prototype].include?(piece.kind) && given[piece.name] && piece.origin != PRELUDE }
     lend(unit, owners)
     answer(unit)
+    ruled = unit.functions.select { |piece| (fact = @facts[piece.name]) && piece.text.include?(fact.text) }.to_h { |piece| [piece.name, true] }
     literal(unit, given)
     own(unit, owners)
     lack(object, unit, owners)
@@ -707,6 +711,11 @@ class World
     @plain.reject! { |piece| @wanted.any? { |item| item.name == piece.name } }
   end
 
+  def carried(tag)
+    found = @units.flat_map(&:pieces).lazy.filter_map { |piece| piece.text.match(/\bstruct\s+#{tag}\s*\{[^{}]*\brb_block_call_func_t\s+(?<body>\w+)\s*;\s*const\s+void\s*\*\s*(?<data>\w+)\s*;/) if piece.kind == :tag }.first
+    "root_carried(sizeof(struct #{tag}), __builtin_offsetof(struct #{tag}, #{found[:body]}), __builtin_offsetof(struct #{tag}, #{found[:data]}))" if found
+  end
+
   def text
     unit = @units.max_by { |item| item.pieces.count { |piece| %i[tag type].include?(piece.kind) } }
     kept = unit.pieces.reject { |piece| @plain.any? { |own| own.name == piece.name } || %i[function prototype gone].include?(piece.kind) || (piece.kind == :variable && !piece.origin.to_s.end_with?(".h")) }
@@ -714,8 +723,9 @@ class World
     kinds |= kinds.flat_map { |tag| members(tag).filter_map(&:last) }.select { |tag| @tags[tag] && !shut.include?(tag) && between?(tag, kinds) }
     links = kinds.flat_map { |tag| members(tag).select { |_, kind| kinds.include?(kind) }.map { |name, kind| "the_#{tag}.#{name} = &the_#{kind};" } }
     body = <<~C
+      extern void *root_carried(unsigned long, unsigned long, unsigned long);
       #{kinds.map { |tag| "static struct #{tag} the_#{tag};" }.join("\n")}
-      #{@wanted.map { |item| item.function ? "struct #{item.tag} *#{item.name}(void) { return &the_#{item.tag}; }" : "#{"__thread " if item.text.match?(/\b(?:_Thread_local|__thread)\b/)}struct #{item.tag} *#{item.name} = &the_#{item.tag};" }.join("\n")}
+      #{@wanted.map { |item| item.function ? "struct #{item.tag} *#{item.name}(void) { return #{carried(item.tag) || "&the_#{item.tag}"}; }" : "#{"__thread " if item.text.match?(/\b(?:_Thread_local|__thread)\b/)}struct #{item.tag} *#{item.name} = &the_#{item.tag};" }.join("\n")}
       #{@plain.map { |piece| plain(piece.text) }.join("\n")}
       static void __attribute__((constructor)) join(void) { #{links.join(" ")} }
       #{@entry}

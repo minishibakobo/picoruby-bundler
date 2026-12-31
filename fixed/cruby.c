@@ -1195,6 +1195,20 @@ far_body(void *func)
 
 static uint32_t far_maker(void) { return side_intern("__far_maker__", 13); }
 
+void *
+root_carried(size_t size, size_t body, size_t data)
+{
+    struct call *call = now->call;
+    if (!call || !call->block) absent("what a block of C carries");
+    if (!call->carried) {
+        call->carried = calloc(1, size);
+        call->place = data;
+        *(void **)((char *)call->carried + body) = call->body;
+        *(VALUE *)((char *)call->carried + data) = in(call->extra);
+    }
+    return call->carried;
+}
+
 rb_alloc_func_t
 rb_get_alloc_func(VALUE klass)
 {
@@ -1896,6 +1910,7 @@ root_handed(void *body, VALUE self, VALUE name, int argc, const VALUE *argv, voi
     return in(BACK(AWAY(side_send(me, own_name(entry), argc + 1, words, block, keywords))));
 }
 
+int root_unmade(VALUE self) { return root_asks(self) && !rb_get_alloc_func(rb_obj_class(self)); }
 extern const void *const *const root_types[];
 
 void *
@@ -2020,6 +2035,12 @@ call_body(void *data)
     else if (call->arity == -1) result = ((VALUE (*)(int, const VALUE *, VALUE))call->body)(argc, argv, self);
     else if (call->arity == -2) result = ((VALUE (*)(VALUE, VALUE))call->body)(self, rb_ary_new_from_values(argc, argv));
     else result = ((VALUE (*)(VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE))body)(self, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], argv[8], argv[9], argv[10], argv[11], argv[12], argv[13], argv[14]);
+    if (call->carried) {
+        call->extra = outward(*(VALUE *)((char *)call->carried + call->place));
+        call->changed = 1;
+        free(call->carried);
+        call->carried = NULL;
+    }
     return outward(result);
 }
 

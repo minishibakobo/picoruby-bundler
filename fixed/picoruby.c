@@ -639,6 +639,7 @@ static mrb_value
 block_entry(mrb_state *state, mrb_value self)
 {
     struct call call = {0};
+    mrb_value result;
     call.home = mrb_nil_value().w;
     call.body = (void *)(uintptr_t)mrb_integer(mrb_proc_cfunc_env_get(mrb, 0));
     call.extra = mrb_proc_cfunc_env_get(mrb, 1).w;
@@ -646,7 +647,13 @@ block_entry(mrb_state *state, mrb_value self)
     call.outer = mrb_proc_cfunc_env_get(mrb, 3).w;
     call.block = 1;
     call.arity = -1;
-    return enter(&call, self);
+    result = enter(&call, self);
+    if (call.changed) {
+        struct REnv *env = MRB_PROC_ENV(mrb->c->ci->proc);
+        env->stack[1] = value(call.extra);
+        mrb_write_barrier(mrb, (struct RBasic *)env);
+    }
+    return result;
 }
 
 void
