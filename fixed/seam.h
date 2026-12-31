@@ -115,6 +115,8 @@ void side_forked(void);
 int side_lead(void (*body)(word *error), word *error);
 int side_ended(word *error);
 void root_ended(void);
+int root_unable(word klass, void *body);
+int root_near_own(word klass);
 void side_waits(const char *const *names);
 void side_titles(const char *const *names, const char *const *titles);
 void root_keep(uintptr_t *room);

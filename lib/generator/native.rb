@@ -84,8 +84,10 @@ class Native
 
   def text(file)
     source = File.read(path(file), encoding: "UTF-8")
-    @source, @file, @edits = source, file, []
-    visit(Ruby::Prism.parse(source).value, nil, false)
+    @source, @file, @edits, @asked = source, file, [], {}
+    tree = Ruby::Prism.parse(source).value
+    ask(tree, nil)
+    visit(tree, nil, false)
     source = source.b
     @edits.each_with_index.sort_by { |edit, index| [-edit.from, -edit.upto, index] }.each { |edit, _| source[edit.from...edit.upto] = edit.text.b }
     source.force_encoding(Encoding::UTF_8)
@@ -122,7 +124,35 @@ class Native
 
   def guard(node, name, single)
     edit(node.location.start_offset, node.location.start_offset, "(")
-    edit(node.location.end_offset, node.location.end_offset, ") unless #{DOOR}.__held(self, #{name.to_sym.inspect}, #{single})")
+    edit(node.location.end_offset, node.location.end_offset, ") unless #{DOOR}.__held(self, #{[name.to_sym, single, *@asked.fetch(node.location.start_offset, [[], []])].map(&:inspect).join(", ")})")
+  end
+
+  def ask(node, home)
+    case node
+    when Ruby::Prism::ClassNode then home = { all: [], one: {} }
+    when Ruby::Prism::ModuleNode then home = { one: {} }
+    when Ruby::Prism::DefNode
+      return unless home
+
+      own = labels(node)
+      home[:one][node.name.to_s] = own
+      home[:all]&.concat(own)
+      @asked[node.location.start_offset] = [own, home[:all] || []]
+      return
+    when Ruby::Prism::AliasMethodNode
+      @asked[node.location.start_offset] = [home[:one].fetch(node.old_name.unescaped, []), home[:all] || []] if home && node.old_name.is_a?(Ruby::Prism::SymbolNode)
+      return
+    end
+    node.compact_child_nodes.each { |child| ask(child, home) }
+  end
+
+  def labels(node)
+    rows = @rows.fetch(@file, {})
+    calls(node).filter_map do |call|
+      name = named(call) or next
+      name = "_bi#{@source.byteslice(0, call.location.start_offset).b.count("\n") + 1}" if name.match?(INLINE)
+      Native.label(@file, name).to_sym if rows[name]
+    end.uniq
   end
 
   def define(node, held)

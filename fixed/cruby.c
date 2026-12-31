@@ -1292,6 +1292,12 @@ running(word home, void *body)
     return 0;
 }
 
+int
+root_unable(word klass, void *body)
+{
+    return listed(root_turned, body) || listed(root_parted, body) || listed(root_lacks, body) || running(klass, body) || makes_far(body);
+}
+
 static void
 define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access)
 {
@@ -1448,6 +1454,7 @@ far_made(word klass)
 }
 
 static int near_own(VALUE klass) { return starting && side_kind(side_variable(outward(klass), side_intern("__own__", 7))) == KIND_TRUE; }
+int root_near_own(word klass) { return side_kind(side_variable(klass, side_intern("__own__", 7))) == KIND_TRUE && !taken(klass); }
 
 static enum kind probed;
 static int probing;
