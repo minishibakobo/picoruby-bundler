@@ -428,6 +428,20 @@ borrowed(const void *place)
     return dladdr(place, &info) != 0;
 }
 
+static int
+handed(struct view *view, const char *place)
+{
+    struct frame *frame;
+    struct view *other;
+    for (frame = now; frame; frame = frame->below) {
+        for (other = frame->views; other; other = other->line) {
+            struct RString *str = (struct RString *)BODY(other);
+            if (other != view && other->kind == KIND_TEXT && (str->basic.flags & RSTRING_NOEMBED) && str->as.heap.ptr == place) return 1;
+        }
+    }
+    return 0;
+}
+
 static void
 text_close(struct view *view)
 {
@@ -450,7 +464,7 @@ text_close(struct view *view)
         side_text_adopt(view->object, &bytes);
     }
     else if (given || view->born || (!heap && view->freed) || held.reading != bytes.reading || held.length != bytes.length || (bytes.length && memcmp(held.place, bytes.place, bytes.length))) {
-        if (!heap && !held.inside && held.place && !view->freed) side_release(held.place);
+        if (!heap && !held.inside && held.place && !view->freed && !handed(view, held.place)) side_release(held.place);
         side_text_copy(view->object, &bytes);
     }
     marks_close(view);
@@ -2128,7 +2142,7 @@ rb_const_set(VALUE space, ID name, VALUE val)
 VALUE
 rb_const_remove(VALUE space, ID name)
 {
-    VALUE held = rb_const_get(space, name);
+    VALUE held = side_constant_late(outward(space), far_name(name)) ? Qnil : rb_const_get(space, name);
     side_constant_remove(outward(space), far_name(name));
     return held;
 }

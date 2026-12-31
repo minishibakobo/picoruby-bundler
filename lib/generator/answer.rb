@@ -122,6 +122,7 @@ class Answer
     changes
     alikes
     traces
+    fills
   end
 
   def allocating
@@ -617,6 +618,30 @@ class Answer
 
       @facts[piece.name] ||= Fact.new(piece.name, piece.source, "extern int root_known(void); return root_known();", [], true)
     end
+  end
+
+  def fills
+    @facts.values.select { |fact| fact.text.include?("root_own(") && fact.text.include?(", made, 1, &") }.each do |fact|
+      copy = @near.fetch(fact.name).first
+      found = seen("whole_copy", body(copy)) or next
+      filled = callee(copy, found[:name])
+      one, two = names(filled)
+      next if @facts[filled.name] || last(filled) != one
+
+      whole = @near.fetch(fact.methods.first).first
+      own, given = names(whole)
+      more = calls(body(whole)).select { |name, list| name != filled.name && [own, given].all? { |word| list.any? { |item| item.match?(/\b#{word}\b/) } } }.filter_map { |name, _| callee(whole, name) }
+      label = Answer.label(whole.name)
+      undone = more.map { |step| undo(step, one) }
+      next abort("the source of CRuby does not show how to take back what #{whole.name} copies besides the table") if undone.any?(&:nil?)
+
+      @facts[filled.name] = Fact.new(filled.name, filled.source, "if (root_owned(#{label}, #{one})) { root_own(#{label}, #{one}, 1, (const unsigned long[]){#{two}, 0}); #{undone.join(" ")} return #{one}; }", [whole.name])
+    end
+  end
+
+  def undo(step, own)
+    setter = calls(body(step)).filter_map { |name, _| callee(step, name)&.then { |piece| @facts[piece.name] } }.find { |fact| fact.text.match?(/\Aif \(root_owned\(\w+, (\w+)\)\) \{ root_own\(\w+, \1, 1, [^;]*; return \1; \}\z/) }
+    "#{setter.name}(#{own}, RUBY_Qnil);" if setter
   end
 
   def alikes

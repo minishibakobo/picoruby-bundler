@@ -173,6 +173,7 @@ word side_constant_missing(word space, uint32_t name);
 word side_constant_get(word space, uint32_t name);
 int side_constant_p(word space, uint32_t name, int here);
 void side_constant_set(word space, uint32_t name, word value);
+int side_constant_late(word space, uint32_t name);
 void side_constant_remove(word space, uint32_t name);
 word side_shared(word space, uint32_t name);
 int side_shared_p(word space, uint32_t name);
