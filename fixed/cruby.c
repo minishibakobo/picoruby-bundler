@@ -1188,6 +1188,7 @@ far_made(word klass)
 static int near_own(VALUE klass) { return starting && side_kind(side_variable(outward(klass), side_intern("__own__", 7))) == KIND_TRUE; }
 
 static enum kind probed;
+static int probing;
 
 static void
 take(word klass)
@@ -1203,7 +1204,9 @@ foreign_maker(VALUE klass, rb_alloc_func_t func)
 {
     if (!listed(root_whole, (void *)func)) return 0;
     probed = KIND_NIL;
+    probing = 1;
     func(klass);
+    probing = 0;
     return probed == KIND_FOREIGN;
 }
 
@@ -1279,6 +1282,7 @@ rb_backref_set(VALUE v)
 
 VALUE rb_lastline_get(void) { return in(side_scoped(SCOPED_LINE)); }
 VALUE root_got(unsigned long object) { return in(object); }
+int ruby_stack_check(void) { side_stack_check(); return 0; }
 void root_lift(int count) { side_lift(count > 0 ? count + 1 : count - 1); }
 void rb_lastline_set(VALUE v) { side_scoped_set(SCOPED_LINE, outward(v)); }
 
@@ -1834,14 +1838,14 @@ int root_asks(VALUE self) { return !bare && !loose(self) && (SPECIAL_CONST_P(sel
 VALUE root_ask(VALUE self, const char *name, int argc, const VALUE *argv) { return rb_funcallv(self, rb_intern(name), argc, argv); }
 VALUE root_make(VALUE klass) { return allocate_far(klass); }
 
-extern const struct root_stander { VALUE *place; const char *name; } root_standers[];
+extern const struct root_stander { VALUE *const *place; const char *name; } root_standers[];
 
 static word
 stander(word home)
 {
     int i;
     for (i = 0; starting && root_standers[i].place; i++)
-        if (*root_standers[i].place && outward(*root_standers[i].place) == home) return BACK(AWAY(side_send(home, side_intern(root_standers[i].name, (long)strlen(root_standers[i].name)), 0, NULL, side_constant(KIND_NIL), 0)));
+        if (**root_standers[i].place && outward(**root_standers[i].place) == home) return BACK(AWAY(side_send(home, side_intern(root_standers[i].name, (long)strlen(root_standers[i].name)), 0, NULL, side_constant(KIND_NIL), 0)));
     return 0;
 }
 
@@ -1865,7 +1869,7 @@ rb_gc_impl_new_obj(void *space, void *cache, VALUE klass, VALUE flags, bool barr
         side_keep(object);
         return object;
     }
-    if (kind == KIND_FOREIGN && !adopting && klass && (told(home) || (!starting && !side_class_filled(home)))) absent_making(klass);
+    if (kind == KIND_FOREIGN && !adopting && klass && (told(home) || (!probing && !side_class_filled(home)))) absent_making(klass);
     if (kind == KIND_FOREIGN) {
         if (adopting) side_foreign_set(object = adopting, view);
         else object = side_make_foreign(view, home);
@@ -1883,6 +1887,13 @@ rb_gc_impl_new_obj(void *space, void *cache, VALUE klass, VALUE flags, bool barr
     grown = 1;
     if (starting) side_keep(object);
     return object;
+}
+
+void
+rb_gc_impl_copy_attributes(void *space, VALUE into, VALUE from)
+{
+    if (!SPECIAL_CONST_P(from) && ((struct RBasic *)root_view(from, sizeof(struct RBasic)))->flags & RUBY_FL_FINALIZE) absent("copy of a finalizer");
+    if (!SPECIAL_CONST_P(into) && ours(into)) touch(foreign(into));
 }
 
 size_t rb_gc_impl_obj_slot_size(VALUE obj) { return VIEW(root_view(obj, 0))->size; }
@@ -1979,6 +1990,7 @@ yielded(VALUE name)
 
 static VALUE variable_read(VALUE name) { return rb_gv_get(rb_id2name(SYM2ID(name))); }
 static VALUE variable_write(VALUE name, VALUE v) { return rb_gv_set(rb_id2name(SYM2ID(name)), v); }
+static int variable_taken(uint32_t name) { return taken(side_real_class(side_class_of(side_global(name)))); }
 static VALUE variable_give(VALUE name) { return variable_write(name, in(side_global(far_name(SYM2ID(name))))); }
 
 static void
@@ -1996,7 +2008,7 @@ variables_meet(void)
         strayed = 0;
         rb_protect(variable_read, name, &error);
         if (strayed) continue;
-        if (!error && !yielded(name) && RTEST(rb_ary_includes(in(held), name))) rb_protect(variable_give, name, &error);
+        if (!error && !yielded(name) && !variable_taken(far) && RTEST(rb_ary_includes(in(held), name))) rb_protect(variable_give, name, &error);
         if (error) rb_set_errinfo(Qnil);
         else side_global_bind(far, (void *)variable_read, (void *)variable_write);
     }

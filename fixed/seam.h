@@ -121,6 +121,7 @@ word side_class_at(word outer, uint32_t name, word super, int module);
 word side_class_new(word super, int module);
 int side_class_made(word klass);
 void side_lift(int count);
+void side_stack_check(void);
 int side_foreign_p(word v);
 void side_class_take(word klass);
 int side_singleton_p(word klass);

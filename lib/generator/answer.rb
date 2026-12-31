@@ -111,6 +111,16 @@ class Answer
     end.uniq
   end
 
+  def checks
+    told = @functions.each_value.filter_map do |piece|
+      found = body(piece).match(/\A\{ return (?<name>\w+) \( (?<list>.*) \) ; \}\z/) or next
+      list = Answer.split(found[:list])
+      [piece, [found[:name], list.drop(1)]] if list.size > 1
+    end
+    ends = told.filter_map { |piece, key| [key, piece.name] if @given[piece.name] && names(piece).empty? }.to_h
+    told.filter_map { |piece, key| [piece.name, ends[key]] if ends[key] && names(piece).size == 1 }.to_h
+  end
+
   attr_reader :standers
 
   def standing?(piece) = @standing[[piece.origin.to_s, piece.name]]

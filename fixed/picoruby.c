@@ -221,6 +221,7 @@ side_lift(int count)
     mrb->c->ci -= count;
 }
 
+void side_stack_check(void) { mrb_c_stack_check(mrb); }
 word side_scoped(enum scoped which) { return mrb_vm_svar_get(mrb, which == SCOPED_LINE ? MRB_SVAR_LASTLINE : MRB_SVAR_BACKREF).w; }
 void side_scoped_set(enum scoped which, word v) { mrb_vm_svar_set(mrb, which == SCOPED_LINE ? MRB_SVAR_LASTLINE : MRB_SVAR_BACKREF, value(v)); }
 

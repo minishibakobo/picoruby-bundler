@@ -79,7 +79,7 @@ class Core
     world.entry = Entry.new(units.map(&:last), world.told, given_names, world.tags, world.types) { |kind, text| answer.seen(kind, text) }.text
     world.context = @native.context
     world.caught = Caught.new(world.brief, given_names, lost) { |kind, text| answer.seen(kind, text) }.text
-    world.twins = Twin.new(world.brief, given_names, lost, world.entered) { |kind, text| answer.seen(kind, text) }.text
+    world.twins = Twin.new(world.brief, given_names, lost, world.entered, answer.checks) { |kind, text| answer.seen(kind, text) }.text
     made = [world.caught, world.twins].join("\n").scan(/^(?!static\b)[\w *]*?\b(\w+)\s*\([^{};]*\)\s*\{/).flatten
     functions = units.flat_map { |object, unit| unit.functions.select(&:source).map { |piece| [object, piece.name, piece.source] } }
     final = units.flat_map { |_, unit| unit.pieces.filter_map { |piece| piece.name if %i[prototype function].include?(piece.kind) && (piece.source || piece.text)[/\A[^{;]*/].match?(/\b_*[Nn]oreturn_*\b/) } }.uniq
@@ -358,9 +358,16 @@ class Core
   end
 
   def standers(units, names)
-    units.flat_map { |_, unit| unit.functions }.flat_map do |piece|
-      piece.source.to_s.scan(/\(\s*\(?(\w+)\)?\s*,\s*(?:\w+\s*)?\(*\s*"(\w+)"\s*\)*\s*,\s*\(?(\w+)\)?\s*,\s*\(?\s*0\s*\)?\s*\)/).filter_map { |home, name, body| [home, name] if names.include?(body) }
-    end.uniq(&:first)
+    found = units.flat_map do |_, unit|
+      unit.functions.flat_map do |piece|
+        piece.source.to_s.scan(/\(\s*\(?(\w+)\)?\s*,\s*(?:\w+\s*)?\(*\s*"(\w+)"\s*\)*\s*,\s*\(?(\w+)\)?\s*,\s*\(?\s*0\s*\)?\s*\)/).filter_map { |home, name, body| [home, name, unit, piece.origin] if names.include?(body) }
+      end
+    end
+    found.uniq(&:first).map do |home, name, unit, origin|
+      label = "root_stands_#{home}"
+      unit.pieces << Unit::Piece.new("unsigned long *const #{label} = (unsigned long *)&#{home};", :variable, label, origin)
+      [label, name]
+    end
   end
 
   def instants(units)
@@ -587,7 +594,8 @@ class Core
       void *const *const root_allocating[] = { #{[*@allocating.map { |name| "&#{Answer.label(name)}" }, 0].join(", ")} };
       #{@whole.map { |name| "extern void *const #{Answer.label(name)};" }.join("\n")}
       void *const *const root_whole[] = { #{[*@whole.map { |name| "&#{Answer.label(name)}" }, 0].join(", ")} };
-      const struct root_stander { unsigned long *place; const char *name; } root_standers[] = { #{@standers.map { |home, name| "{&#{home}, \"#{name}\"}, " }.join}{0, 0} };
+      #{@standers.map { |label, _| "extern unsigned long *const #{label};" }.join("\n")}
+      const struct root_stander { unsigned long *const *place; const char *name; } root_standers[] = { #{@standers.map { |label, name| "{&#{label}, \"#{name}\"}, " }.join}{0, 0} };
       void *const *const root_turned[] = { #{[*turns.map { |name| "&#{name}" }, 0].join(", ")} };
       void *const *const root_parted[] = { #{[*parts.map { |name| "&#{name}" }, 0].join(", ")} };
       void *const *const root_lacks[] = { #{[*lacks.map { |name| "&#{name}" }, 0].join(", ")} };

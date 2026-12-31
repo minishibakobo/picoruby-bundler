@@ -11,13 +11,15 @@ class Twin
 
   ENTERED = /"([^"]+)"\s*\)*\s*,\s*\(*\s*(\w+)\s*\)*\s*,\s*\(*\s*-1\s*\)/
 
-  def initialize(told, given, lost, entered)
+  def initialize(told, given, lost, entered, checks = {})
+    @checks = checks
     @told, @entered = told, entered
     @given = given
     kinds = told.select { |name, _| given[name] }.group_by { |_, source| Answer.parameters(source).size }
     @text = (lost & told.keys).sort.filter_map do |name|
       first, *rest = Answer.parameters(told[name]).map(&:first)
       framed = yield("whole_framed", Answer.plain(told[name])) and next "#{told[name][/\A[^{]*/]}{ return (*#{framed[:body]})(#{framed[:given]}); }"
+      checked = rest.empty? && first.nil? && checked(name) and next "#{told[name][/\A[^{]*/]}{ #{checked}(); }"
       carried = carried(name) and next carried
       asked = asked(name) and next "#{told[name][/\A[^{]*/]}#{asked}"
       aside = aside(told[name]) and next "#{told[name][/\A[^{]*/]}#{aside}"
@@ -46,6 +48,16 @@ class Twin
       list.zip(found.last).drop(3).all? { |one, two| one == two || (one.match?(/\A\d+\z/) && Answer.calls(two).any? { |_, given| given.empty? }) }
     end
     "{ return rb_funcall_passing_block(#{own[2]}, rb_intern(#{method.last.dump}), #{own[0]}, #{own[1]}); }" if method
+  end
+
+  def checked(name, depth = 3)
+    return unless told[name][/\A[^{]*/].match?(/\bvoid\s+#{name}\s*\(/)
+
+    list = Answer.calls(squeezed(told[name])).select { |inner, given| given.size == 1 && given.first.match?(/\A\w+\z/) && inner != name }.map(&:first)
+    list.each do |inner|
+        same = @checks[inner] || (depth > 0 && told[inner] && checked(inner, depth - 1)) and return same
+    end
+    nil
   end
 
   def carried(name)
