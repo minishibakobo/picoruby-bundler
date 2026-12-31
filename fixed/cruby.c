@@ -72,7 +72,7 @@ static struct view *spare[1025];
 static char *edge;
 static unsigned long epoch = 1;
 static int bare;
-static int starting;
+static int starting, ready;
 static int grown;
 static word adopting;
 static int gathering;
@@ -137,7 +137,7 @@ static void
 names_meet(void)
 {
     static uint32_t met;
-    if (starting) return;
+    if (starting && !ready) return;
     while (met < side_names()) {
         long length;
         const char *text = side_spelling(++met, &length);
@@ -1628,7 +1628,7 @@ VALUE rb_const_get(VALUE space, ID name) { word v = outward(space); uint32_t far
 VALUE rb_const_get_at(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 1) ? rb_const_get(space, name) : in(BACK(AWAY(side_constant_missing(outward(space), far_name(name))))); }
 VALUE rb_const_get_from(VALUE space, ID name) { return rb_const_get(space, name); }
 int rb_const_defined(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 0); }
-int rb_const_defined_at(VALUE space, ID name) { return !starting && side_constant_p(outward(space), far_name(name), 1); }
+int rb_const_defined_at(VALUE space, ID name) { return (ready || !starting) && side_constant_p(outward(space), far_name(name), 1); }
 int rb_const_defined_from(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 0); }
 
 void
@@ -1958,5 +1958,6 @@ root_start(void *state)
     frame_leave(&frame, side_constant(KIND_NIL));
     side_zone_close();
     starting = 0;
+    ready = 1;
     side_collect_stop(0);
 }
