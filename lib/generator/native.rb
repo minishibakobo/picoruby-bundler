@@ -73,8 +73,9 @@ class Native
   end
 
   def ordered(functions)
+    idle = functions.select { |piece| piece.text.match?(/\A[^{]*\{\s*\}\s*\z/) }.map(&:name)
     calls = functions.map { |piece| piece.text.scan(/void\s+(\w+)\s*\(\s*void\s*\)\s*;\s*\1\s*\(\s*\)\s*;/).flatten }
-    calls.map { |list| list.filter_map { |name| known(name) } }.max_by(&:size).to_a.uniq
+    calls.map { |list| (list - idle).filter_map { |name| known(name) } }.max_by(&:size).to_a.uniq
   end
 
   def known(name) = (name.split("_").each_index.map { |index| name.split("_").drop(index).join("_") }.find { |part| @rows[part] || rows?(part) })
