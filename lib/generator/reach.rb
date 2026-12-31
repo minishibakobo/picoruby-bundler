@@ -31,6 +31,18 @@ class Reach
     @stuck[key] = steps.any? { |name, _| @lost[name] && !near?(key, name) || (other = find(key, name)) && other != key && !settled?(name) && (@lost[other] || stuck?(other)) }
   end
 
+  def runs?(key, tag, words, known = {})
+    return false if known[key]
+
+    known[key] = true
+    text = body(key)
+    return true if text.match?(/\b\w+ ?- ?> ?(?:#{words.join("|")})\b/) && held(key, tag)
+
+    calls(plain(text)).any? { |name, list| (other = find(key, name)) && list.any? { |item| (word = item.strip) == held(key, tag) || (inner = word[/\A(\w+) ?\(/, 1]) && @near.key?(near = find(key, inner)) && @near[near][/\A[^{]*/].match?(/(?:#{tag.source})\s*\*\s*#{inner}\b/) } && runs?(other, tag, words, known) }
+  end
+
+  def held(key, tag) = @near[key][/\A[^{]*/][/(?:#{tag.source})\s*\*\s*(\w+)/, 1]
+
   def works?(key) = !@near.key?(key) || !(kind(key).then { |kind| kind && kind != :opens } || stuck?(key))
 
   def shut

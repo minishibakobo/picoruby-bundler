@@ -58,9 +58,9 @@ A class has one kind of content, and its owner is either PicoRuby or CRuby. One 
 
 1. PicoRuby owns a class when its VM or the C inside it makes an object of the class without `new` of Ruby. Of CRuby's methods, it takes only those that work on such a value. For the others the method of PicoRuby stays, and when there is none, the call raises an error that says its name.
 2. Otherwise CRuby owns the class whole, when its allocator and all of its methods work.
-3. Otherwise the class raises an error that says its name.
+3. Otherwise PicoRuby owns it when it has the class itself, as with a class whose methods ask which thread runs, which only PicoRuby knows. When it has none, making an object raises an error that says the name of the class.
 
-- Whether PicoRuby makes an object is read in the source of PicoRuby. Whether a method of CRuby reaches what only CRuby's VM has is asked only for 2 and for the choice of methods in 1. It never makes PicoRuby the owner.
+- Whether PicoRuby makes an object is read in the source of PicoRuby. Whether a method of CRuby reaches what only CRuby's VM has is asked only for 2 and for the choice of methods in 1 and 3. It never takes a class of 1 away from PicoRuby.
 - The owner belongs to the whole tree of classes that share an allocator, subclasses made later included.
 - When C calls the allocator of a class that PicoRuby owns, it asks `new` of PicoRuby. There is no second class, hidden class or stand-in.
 - Constants and globals such as the standard streams are what the converted `Init_*` assigns.

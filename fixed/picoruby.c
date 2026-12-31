@@ -211,6 +211,16 @@ side_become(word target, word source)
     mrb_write_barrier(mrb, to);
 }
 
+
+void
+side_lift(int count)
+{
+    static mrb_bool held;
+    if (count > 0) held = mrb->gc.disabled;
+    mrb->gc.disabled = count > 0 ? TRUE : held;
+    mrb->c->ci -= count;
+}
+
 word side_scoped(enum scoped which) { return mrb_vm_svar_get(mrb, which == SCOPED_LINE ? MRB_SVAR_LASTLINE : MRB_SVAR_BACKREF).w; }
 void side_scoped_set(enum scoped which, word v) { mrb_vm_svar_set(mrb, which == SCOPED_LINE ? MRB_SVAR_LASTLINE : MRB_SVAR_BACKREF, value(v)); }
 
@@ -666,13 +676,22 @@ side_class_at(word outer, uint32_t name, word super, int module)
     return klass_word(made);
 }
 
-word
-side_class_hidden(void)
+int
+side_class_made(word klass)
 {
-    static struct RClass *hidden;
-    if (!hidden) mrb_gc_register(mrb, mrb_obj_value(hidden = mrb_class_new(mrb, mrb->object_class)));
-    return klass_word(hidden);
+    static const size_t places[] = { MADE_PLACES };
+    static const enum mrb_vtype types[] = { MADE_TYPES };
+    struct RClass *home;
+    size_t i;
+    for (home = KLASS(klass); home && home != mrb->object_class; home = home->super)
+        for (i = 0; i < sizeof(places) / sizeof(*places); i++) if (*(struct RClass **)((char *)mrb + places[i]) == home) return 1;
+    for (i = 0; i < sizeof(types) / sizeof(*types); i++) if (MRB_INSTANCE_TT(KLASS(klass)) == types[i]) return 1;
+    return KLASS(klass) == mrb->object_class;
 }
+
+MADE_CALLS
+
+int side_foreign_p(word v) { return mrb_type(value(v)) == MRB_TT_CDATA && DATA_TYPE(value(v)) == &foreign_type; }
 
 static int
 method_note(mrb_state *state, mrb_sym name, mrb_method_t method, void *list)

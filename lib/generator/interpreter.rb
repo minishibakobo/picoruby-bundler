@@ -1,4 +1,5 @@
 require "etc"
+require_relative "maker"
 require "open3"
 require "shellwords"
 require "timeout"
@@ -27,6 +28,8 @@ class Interpreter
   def flags
     @given ||= Shellwords.split(File.read(@flags)).map { |word| word.match?(/\A-I[^\/]/) ? "-I#{File.expand_path(word[2..], @tree)}" : word } + ["-I#{File.join(@tree, "build", "host", "include")}"]
   end
+
+  def maker = @maker ||= Maker.new(@source)
 
   def scripts = Dir.glob(File.join(@source, "mrbgems", "**", "mrblib", "**", "*.rb")).sort
 

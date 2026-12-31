@@ -1,4 +1,5 @@
 require "fileutils"
+require_relative "maker"
 require_relative "answer"
 require_relative "casts"
 require_relative "caught"
@@ -71,7 +72,7 @@ class Core
     @owners = owners
     makers = units.flat_map { |_, unit| unit.functions.flat_map { |piece| piece.text.scan(MAKER).flatten } }.uniq
     given_names = given.to_h { |name| [name, true] }
-    answer = Answer.new(units.map(&:last), owners, makers, Core.opened, @tags - closed - [base], Unit.preprocess(File.join(FIXED, "shapes.c"), flags), given_names)
+    answer = Answer.new(units.map(&:last), owners, makers, Core.opened, @tags - closed - [base], Unit.preprocess(File.join(FIXED, "shapes.c"), flags), given_names, @native.methods)
     @facts = answer.facts
     @allocating = answer.allocating
     world.entry = Entry.new(units.map(&:last), world.told, given_names, world.tags, world.types) { |kind, text| answer.seen(kind, text) }.text
@@ -86,7 +87,7 @@ class Core
     keeps = side.scan(/^VALUE (\w+)\(VALUE \w+, ID \w+[^)]*\)\s*\{[^\n]*\bside_variable/).flatten
     keeps |= side.scan(/^VALUE (\w+)\(VALUE (\w+), ID (\w+)\) \{ return (\w+)\(\2, \3\);/).filter_map { |name, _, _, inner| name if keeps.include?(inner) }
     gone = units.flat_map { |object, unit| unit.functions.select { |piece| piece.source && blank?(piece) && !@facts[piece.name]&.whole }.flat_map { |piece| [[object, piece.name], (piece.name unless piece.source.match?(/\A[^{]*\bstatic\b/))].compact } }
-    away = [*missing(lost - given - made), *gone].to_h { |name| [name, true] }
+    away = [*missing(lost - given - made), *gone, *instants(units)].to_h { |name| [name, true] }
     reach = Reach.new(functions, final, owners, @tags - Core.opened - [base], asked, keeps, given_names, away, @facts.select { |_, fact| fact.whole || fact.methods.empty? })
     @shut = reach.shut
     @whole = whole(units, reach)
@@ -101,7 +102,10 @@ class Core
 
   def fixed
     %w[cruby ordinary].each { |name| system(*flags, *%w[-w -g -O1 -fPIC -c -o], place("#{name}.o"), File.join(FIXED, "#{name}.c"), exception: true) }
-    system(*@picoruby.flags, "-I#{FIXED}", *%w[-w -g -O1 -fPIC -c -o], place("picoruby.o"), File.join(FIXED, "picoruby.c"), exception: true)
+    places, types = @picoruby.maker.made
+    gives = @picoruby.maker.givers(@picoruby.flags).map { |(_, kind), name| "word side_#{name}(#{kind} given) { return kept(#{name}(mrb, given)); }" }.uniq
+    File.write(place("made.h"), "#define MADE_PLACES #{places.map { |name| "offsetof(mrb_state, #{name})" }.join(", ")}\n#define MADE_TYPES #{types.join(", ")}\n#define MADE_CALLS #{gives.join(" ")}\n")
+    system(*@picoruby.flags, "-I#{FIXED}", "-include", place("made.h"), *%w[-w -g -O1 -fPIC -c -o], place("picoruby.o"), File.join(FIXED, "picoruby.c"), exception: true)
   end
 
   def names_given
@@ -352,13 +356,44 @@ class Core
     end
   end
 
+  def instants(units)
+    fields = @picoruby.maker.named
+    made = /\bstruct\s+(?:#{closed_tags.join("|")})\s*\*\s*(?:const\s+)?\(?\w+\)?\s*=\s*\(+\s*struct\s+(?:#{closed_tags.join("|")})\s*\*\s*\)[^;]*\brb_c(#{fields.keys.join("|")})\b/
+    units.flat_map do |object, unit|
+      unit.functions.filter_map do |piece|
+        name = piece.source.to_s[made, 1] or next
+        own, *more = Answer.parameters(piece.source)
+        giver = @picoruby.maker.givers(@picoruby.flags)[[fields[name], own.last[/\A(.*?)\s*\b#{own.first}\z/m, 1].to_s.strip]] if own && more.empty?
+        next [object, piece.name] unless giver
+
+        @facts[piece.name] = Answer::Fact.new(piece.name, piece.source, "extern unsigned long side_#{giver}(#{own.last}); return root_got(side_#{giver}(#{own.first}));", [], true)
+        nil
+      end
+    end.uniq
+  end
+
+  def closed_tags = @tags - Core.opened - [base]
+
+  def running(units)
+    kind = units.flat_map { |_, unit| unit.functions }.lazy.filter_map { |piece| piece.source.to_s[/\A[^{]*\b(\w+)\s*\*\s*#{@native.context}\s*\(\s*void\s*\)/, 1] }.first or return
+    pieces = units.flat_map { |_, unit| unit.pieces.select { |piece| %i[type tag].include?(piece.kind) } }
+    tag = pieces.lazy.filter_map { |piece| piece.text[/\Atypedef\s+struct\s+(\w+)[^;{]*(?:\{.*\})?\s*#{kind}\s*;/m, 1] }.first
+    members = pieces.lazy.filter_map { |piece| piece.text[/\bstruct\s+#{tag}\s*\{(.*)\}/m, 1] }.first.to_s.scan(/\b(?:struct\s+\w+|\w+_t)\s*\*\s*(\w+)\s*;/).flatten
+    return unless tag && members.any?
+
+    members |= units.flat_map { |_, unit| unit.functions }.filter_map { |piece| piece.source.to_s[/\A[^{]*\b(?:struct\s+#{tag}|#{kind})\s*\*\s*\w+\s*\)\s*\{[^{}]*\breturn\s+\w+\s*->\s*(\w+)\s*;\s*\}\s*\z/, 1] }
+    [/\b(?:struct\s+#{tag}|#{kind})/, members]
+  end
+
   def whole(units, reach)
-    makes, works = {}, Hash.new { |all, name| all[name] = [] }
+    makes, works, called = {}, Hash.new { |all, name| all[name] = [] }, Hash.new { |all, name| all[name] = [] }
+    tag, members = running(units)
     units.each do |object, unit|
       unit.functions.each do |piece|
         next unless piece.source
 
         piece.source.scan(/\brb_define_alloc_func\s*\(\s*(\w+)\s*,\s*(\w+)\s*\)/) { (makes[$2] ||= []) << $1 }
+        piece.source.scan(/\b(\w+)\s*=\s*\w+\s*\([^;]*?"([A-Z]\w*)"[^;]*;/) { called[$2] |= [$1] }
         piece.source.split(";").each do |step|
           next if step.include?("_singleton_")
 
@@ -366,6 +401,11 @@ class Core
           works[home] << reach.works?([object, name]) if home && @owners[name]
         end
       end
+    end
+    places = units.flat_map { |object, unit| unit.functions.select(&:source).map { |piece| [piece.name, [object, piece.name]] } }.to_h
+    @native.methods.each do |method|
+      list = method.bodies.filter_map { |name| places[name] }
+      called[method.home].each { |home| works[home] << list.all? { |key| reach.works?(key) && !(tag && reach.runs?(key, tag, members)) } }
     end
     makes.select { |_, homes| homes.all? { |home| works[home].any? && works[home].all? } }.keys.sort
   end

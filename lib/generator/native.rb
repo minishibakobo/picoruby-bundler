@@ -9,6 +9,7 @@ class Native
   DOOR = "$__core"
 
   Edit = Struct.new(:from, :upto, :text)
+  Method = Struct.new(:home, :name, :bodies, :direct)
 
   def self.label(file, name) = "#{file}/#{name}"
 
@@ -39,6 +40,23 @@ class Native
     @order = ordered(functions)
     @receiver, @opening = callers
     @order.reject! { |file| @rows.fetch(file, {}).any? && @starts[file] && lost[@starts[file]] }
+  end
+
+  def methods = @methods ||= @rows.keys.flat_map { |file| found(file, Prism.parse_file(path(file)).value, nil, false) }
+
+  def found(file, node, home, single)
+    case node
+    when Prism::ClassNode, Prism::ModuleNode then home = node.constant_path.slice.split("::").last
+    when Prism::SingletonClassNode then single = true
+    when Prism::DefNode
+      @source, @file = File.read(path(file), encoding: "UTF-8"), file
+      rows = calls(node).filter_map { |call| (name = named(call)) && [@rows[file][name.match?(INLINE) ? "_bi#{@source.byteslice(0, call.location.start_offset).b.count("\n") + 1}" : name], call] }.select(&:first)
+      last = node.body.is_a?(Prism::StatementsNode) ? node.body.body.reject { |item| item.is_a?(Prism::CallNode) && named(item) == "attr!" } : []
+      words = node.parameters ? [*node.parameters.requireds, *node.parameters.optionals].map { |item| item.name.to_s } : []
+      direct = rows.size == 1 && last.size == 1 && last.first.equal?(rows.first.last) && (words.empty? || rows.first.last.arguments&.arguments.to_a.map(&:slice) == words) && !node.parameters&.keywords&.any?
+      return [Method.new(home, [node.name.to_s, single || !node.receiver.nil?], rows.map(&:first).uniq, direct)]
+    end
+    node.compact_child_nodes.flat_map { |child| found(file, child, home, single) }
   end
 
   def texts = @order.map { |file| [file, text(file)] }

@@ -1052,18 +1052,6 @@ makes_far(void *body)
     return 0;
 }
 
-static uint32_t told_mark(void) { return side_intern("__told__", 8); }
-
-static int
-told(word klass)
-{
-    word none = side_constant(KIND_NIL);
-    for (; klass != none && side_up(klass) != none; klass = side_up(klass)) if (side_variable_p(klass, told_mark())) return 1;
-    return 0;
-}
-
-static struct own allocating;
-
 static uint32_t taken_mark(void) { return side_intern("__taken__", 9); }
 
 static int
@@ -1073,6 +1061,19 @@ taken(word klass)
     for (; klass != none; klass = side_up(klass)) if (side_variable_p(klass, taken_mark())) return 1;
     return 0;
 }
+
+static uint32_t told_mark(void) { return side_intern("__told__", 8); }
+
+static int
+told(word klass)
+{
+    word none = side_constant(KIND_NIL);
+    if (taken(klass)) return 0;
+    for (; klass != none && side_up(klass) != none; klass = side_up(klass)) if (side_variable_p(klass, told_mark())) return 1;
+    return 0;
+}
+
+static struct own allocating;
 
 static void
 define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access)
@@ -1208,7 +1209,7 @@ foreign_maker(VALUE klass, rb_alloc_func_t func)
 void
 rb_define_alloc_func(VALUE klass, rb_alloc_func_t func)
 {
-    if (near_own(klass) && foreign_maker(klass, func)) take(outward(klass));
+    if (near_own(klass) && !side_class_made(outward(klass)) && foreign_maker(klass, func)) take(outward(klass));
     if (near_own(klass)) side_variable_set(outward(klass), told_mark(), side_constant(KIND_TRUE));
     if (near_own(klass) && side_class_filled(outward(klass))) return;
     side_variable_set(outward(klass), maker(), outward(ULONG2NUM((unsigned long)func)));
@@ -1224,11 +1225,30 @@ rb_undef_alloc_func(VALUE klass)
     if (!near_own(klass)) side_class_bearing(outward(klass), 0);
 }
 
+static void
+absent_making(VALUE klass)
+{
+    char text[200];
+    VALUE path = rb_class_path(klass);
+    snprintf(text, sizeof(text), "allocation of %s by C", StringValueCStr(path));
+    absent(text);
+}
+
+static void
+absent_owner(VALUE klass)
+{
+    char text[200];
+    VALUE path = rb_class_path(klass);
+    snprintf(text, sizeof(text), "content of %s for C", StringValueCStr(path));
+    absent(text);
+}
+
 static struct view *
 adopt(word v)
 {
     rb_alloc_func_t make = rb_get_alloc_func(in(side_real_class(side_class_of(v))));
     word held = adopting;
+    if (told(side_real_class(side_class_of(v)))) absent_owner(in(side_real_class(side_class_of(v))));
     if (!make) absent("allocator");
     adopting = v;
     make(in(side_real_class(side_class_of(v))));
@@ -1257,6 +1277,8 @@ rb_backref_set(VALUE v)
 }
 
 VALUE rb_lastline_get(void) { return in(side_scoped(SCOPED_LINE)); }
+VALUE root_got(unsigned long object) { return in(object); }
+void root_lift(int count) { side_lift(count > 0 ? count + 1 : count - 1); }
 void rb_lastline_set(VALUE v) { side_scoped_set(SCOPED_LINE, outward(v)); }
 
 static VALUE
@@ -1804,16 +1826,11 @@ kind_for(VALUE type)
     }
 }
 
-static void
-absent_making(VALUE klass)
-{
-    char text[200];
-    VALUE path = rb_class_path(klass);
-    snprintf(text, sizeof(text), "allocation of %s by C", StringValueCStr(path));
-    absent(text);
-}
 
-int root_makes(VALUE klass) { return !bare && !SPECIAL_CONST_P(klass) && !side_class_filled(outward(klass)); }
+int root_makes(VALUE klass) { return !bare && !SPECIAL_CONST_P(klass) && (!side_class_filled(outward(klass)) || told(outward(klass))); }
+VALUE root_new(VALUE klass) { return rb_class_new_instance(0, NULL, klass); }
+int root_asks(VALUE self) { return !bare && !loose(self) && (SPECIAL_CONST_P(self) || !side_foreign_p(outward(self))) && told(side_real_class(side_class_of(outward(self)))); }
+VALUE root_ask(VALUE self, const char *name, int argc, const VALUE *argv) { return rb_funcallv(self, rb_intern(name), argc, argv); }
 VALUE root_make(VALUE klass) { return allocate_far(klass); }
 
 VALUE
@@ -1831,8 +1848,7 @@ rb_gc_impl_new_obj(void *space, void *cache, VALUE klass, VALUE flags, bool barr
         return BODY(view);
     }
     probed = kind;
-    if (kind == KIND_FOREIGN && !adopting && klass && !side_class_filled(home) && !starting) absent_making(klass);
-    if (kind == KIND_FOREIGN && !adopting && klass && (told(home) || !side_class_filled(home))) home = side_class_hidden();
+    if (kind == KIND_FOREIGN && !adopting && klass && (told(home) || (!starting && !side_class_filled(home)))) absent_making(klass);
     if (kind == KIND_FOREIGN) {
         if (adopting) side_foreign_set(object = adopting, view);
         else object = side_make_foreign(view, home);

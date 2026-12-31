@@ -53,7 +53,8 @@ class Answer
 
   def self.plain(text) = text[/\{.*\z/m].scan(Unit::TOKEN).reject { |word| word.match?(/\A\s/) }.join(" ")
 
-  def initialize(units, owners, makers, opened, contents, shapes, given)
+  def initialize(units, owners, makers, opened, contents, shapes, given, methods)
+    @direct = methods.select(&:direct)
     @content = /\bstruct\s+(?:#{contents.join("|")})\b/
     @opened = /\bstruct\s+(?:#{opened.join("|")})\s*\*/
     @shapes = Answer.shapes(shapes)
@@ -73,6 +74,7 @@ class Answer
     absences
     walks
     makings
+    fresh
     marks
     places
     searches
@@ -81,7 +83,9 @@ class Answer
     unsets
     standings
     forwards
+    lifts
     entries
+    asks
     tolds
     blocks
     ranges
@@ -424,6 +428,23 @@ class Answer
     end
   end
 
+  def lifts
+    ends = @functions.each_value.select { |piece| @given[piece.name] }.filter_map { |piece| (word = ending(piece, names(piece))) && [[word, names(piece).size, result(piece)], piece.name] }.to_h
+    @functions.each_value do |piece|
+      *own, last = Answer.parameters(piece.source)
+      next if own.empty? || @given[piece.name] || !last.last.match?(/\A(?:unsigned )?int\b/) || !body(piece).match?(/\bfor \( [^;]*;[^;]*< #{last.first} ;/)
+
+      other = result(piece) == "void" && ends[[ending(piece, own.map(&:first)), own.size, "void"]] or next
+      @facts[piece.name] ||= Fact.new(piece.name, piece.source, "root_lift((int)#{last.first}); #{other}(#{own.map(&:first).join(", ")}); root_lift(-(int)#{last.first}); return;", [], true)
+    end
+  end
+
+  def ending(piece, own)
+    _, list = calls(body(piece)[/[^;{}]*; \}\z/].to_s).first
+    list = list.to_a.last(own.size + 1)
+    list.first if own.any? && list.size == own.size + 1 && list.drop(1) == own && list.first.match?(/\A\w+\z/)
+  end
+
   def entries
     @functions.each_value do |piece|
       found = body(piece).match(/\A\{ (?:const )?(?<type>\w+) \* (?<held>\w+) = (?<look>\w+) \( (?<home>\w+) , (?<name>\w+) \) ; if \( ! \k<held> \) return (?<none>\w+) ; return (?<tell>\w+) \( \k<held> \) ; \}\z/) or next
@@ -566,6 +587,42 @@ class Answer
         next unless last(other).match?(/\b(?:#{made.map(&:name).join("|")}) \( #{list.first.first}\b/)
 
         add(other, "if (root_makes(#{list.first.first})) return root_make(#{list.first.first});")
+      end
+    end
+  end
+
+  def fresh
+    @makers.each do |maker|
+      @near.fetch(maker, []).each do |piece|
+        own, *rest = names(piece)
+        next if own.nil? || rest.any? || !body(piece).match?(/\b(?:#{typed.join("|")}) \( #{own} ,/)
+
+        @facts[maker] ||= Fact.new(maker, piece.source, "if (root_makes(#{own})) return root_new(#{own});", [])
+      end
+    end
+  end
+
+  def asks
+    @direct.each do |method|
+      next if method.name.last
+
+      @near.fetch(method.bodies.first, []).each do |piece|
+        _, own, *rest = names(piece)
+        next unless own
+
+        given = "#{rest.size}, #{rest.empty? ? "0" : "(const unsigned long[]){#{rest.join(", ")}}"}"
+        name = method.name.first.dump
+        text = body(piece)
+        held = text.match(/\A\{ (?<type>(?:const )?struct \w+) (?<args>\w+) = \{ (?<list>[^{}]*) \} ; (?:return )?(?<inner>\w+) \( & \k<args>(?<more>(?: , \w+)*) \) ; (?:return #{own} ; )?\}\z/)
+        place = held && held[:list][/\. (\w+) = #{own}(?= ,|\z)/, 1]
+        other = place && callee(piece, held[:inner])
+        if other && rest.empty?
+          words = names(other)
+          guard = words.drop(1).zip(held[:more].split(" , ").reject(&:empty?)).map { |word, value| " && #{word} == #{value}" }.join
+          call = "root_ask(#{words.first}->#{place}, #{name}, 0, 0)"
+          @facts[other.name] ||= Fact.new(other.name, other.source, "if (root_asks(#{words.first}->#{place})#{guard}) #{result(other) == "void" ? "{ #{call}; return; }" : "return #{call};"}", [])
+        end
+        @facts[piece.name] ||= Fact.new(piece.name, piece.source, "if (root_asks(#{own})) return root_ask(#{own}, #{name}, #{given});", []) if result(piece) == "VALUE" && !@owners[piece.name]
       end
     end
   end
