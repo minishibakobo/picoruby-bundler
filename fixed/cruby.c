@@ -1586,8 +1586,10 @@ VALUE rb_proc_new(rb_block_call_func_t body, VALUE extra) { return in(block_new(
 
 struct trial {
     VALUE (*body)(VALUE);
-    VALUE data;
+    VALUE data, plain;
 };
+
+static int living(VALUE v) { return inside(v) || (!(v % sizeof(VALUE)) && !loose(v) && !side_dead(v)); }
 
 static word
 trial_body(void *data)
@@ -1595,7 +1597,8 @@ trial_body(void *data)
     struct trial *trial = data;
     word result;
     epoch++;
-    result = outward(trial->body(trial->data));
+    result = trial->plain = trial->body(trial->data);
+    result = SPECIAL_CONST_P(result) || !living(result) ? side_constant(KIND_NIL) : outward(result);
     settle();
     return result;
 }
@@ -1613,7 +1616,7 @@ attempt(VALUE (*body)(VALUE), VALUE data, int *error)
     leaps = leap;
     for (view = now->views; view && view != before; view = view->line) side_shield(view->object);
     for (; count < now->touched_count; count++) side_shield(now->touched[count]);
-    return in(result);
+    return *error || (!SPECIAL_CONST_P(trial.plain) && living(trial.plain)) ? in(result) : trial.plain;
 }
 
 NORETURN(static void leap_to(struct leap *leap, VALUE value));
@@ -1719,6 +1722,57 @@ VALUE rb_exc_new_str(VALUE klass, VALUE text) { return rb_class_new_instance(1, 
 
 void *rb_nogvl(void *(*body)(void *), void *data, rb_unblock_function_t *wake, void *wake_data, int flags) { return body(data); }
 void *rb_thread_call_with_gvl(void *(*body)(void *), void *data) { return body(data); }
+
+static void
+strand_begin(void (*step)(void *), void *data, word end)
+{
+    struct frame frame;
+    now = NULL;
+    leaps = NULL;
+    stack_end = end;
+    frame_enter(&frame, NULL);
+    step(data);
+    frame_leave(&frame, side_constant(KIND_NIL));
+}
+
+VALUE rb_fiber_new(rb_block_call_func_t func, VALUE data) { return in(BACK(AWAY(side_strand_new(side_block((void *)func, outward(data), 0, side_constant(KIND_NIL)))))); }
+VALUE rb_fiber_current(void) { return in(side_strand_now()); }
+VALUE rb_fiber_alive_p(VALUE fiber) { return TRUTH(side_strand_alive(outward(fiber))); }
+
+VALUE
+rb_fiber_resume(VALUE fiber, int argc, const VALUE *argv)
+{
+    struct frame *frame = now;
+    struct leap *leap = leaps;
+    word end = stack_end, *words = ALLOCA_N(word, argc + 1), result;
+    int i, failed;
+    for (i = 0; i < argc; i++) words[i] = outward(argv[i]);
+    settle();
+    result = side_strand_resume(outward(fiber), argc, words, strand_begin, &failed);
+    now = frame;
+    leaps = leap;
+    stack_end = end;
+    epoch++;
+    if (failed) side_raise(result);
+    return in(BACK(result));
+}
+
+VALUE
+rb_fiber_yield(int argc, const VALUE *argv)
+{
+    struct frame *frame = now;
+    struct leap *leap = leaps;
+    word end = stack_end, *words = ALLOCA_N(word, argc + 1), result;
+    int i;
+    for (i = 0; i < argc; i++) words[i] = outward(argv[i]);
+    settle();
+    result = side_strand_yield(argc, words);
+    now = frame;
+    leaps = leap;
+    stack_end = end;
+    epoch++;
+    return in(BACK(result));
+}
 
 static VALUE passing;
 static int passing_known;
@@ -2068,7 +2122,7 @@ void rb_gc_impl_adjust_memory_usage(void *space, ssize_t change) { side_weight(c
 void rb_gc_impl_mark(void *space, VALUE obj) { if (gathering) gather_push(obj); }
 void rb_gc_impl_mark_and_pin(void *space, VALUE obj) { if (gathering) gather_push(obj); }
 void rb_gc_impl_mark_and_move(void *space, VALUE *place) { if (gathering) gather_push(*place); }
-void rb_gc_impl_mark_maybe(void *space, VALUE obj) { if (gathering && (inside(obj) || find(obj) || (!(obj % sizeof(VALUE)) && !loose(obj) && !side_dead(obj)))) gather_push(obj); }
+void rb_gc_impl_mark_maybe(void *space, VALUE obj) { if (gathering && (find(obj) || living(obj))) gather_push(obj); }
 VALUE rb_gc_impl_location(void *space, VALUE obj) { return obj; }
 bool rb_gc_impl_object_moved_p(void *space, VALUE obj) { return false; }
 void rb_gc_impl_writebarrier(void *space, VALUE a, VALUE b) { if (!loose(a)) side_barrier(a); }

@@ -20,6 +20,7 @@
 #include <string.h>
 #include "seam.h"
 #include <stdio.h>
+#include <ucontext.h>
 #include <unistd.h>
 
 #define LIST(words) ((const mrb_value *)(words))
@@ -1014,4 +1015,183 @@ side_global_bind(uint32_t name, void *read, void *write)
     if (i == 256) mrb_raisef(mrb, mrb_class_get(mrb, "NotImplementedError"), "more than 256 global variables of C: %n", name);
     bounds[i] = (struct bound){ name, read, write };
     mrb_gv_define_virtual(mrb, name, pairs[i].read, pairs[i].write);
+}
+
+#define STRAND_ROOM ((size_t)1 << 22)
+
+struct strand {
+    ucontext_t here, back;
+    char *stack;
+    mrb_value fiber, given, told;
+    void (*begin)(void (*)(void *), void *, word);
+    struct strand *outer;
+    struct mrb_jmpbuf *jmp;
+    struct RBasic **arena;
+    int capacity, index, ended, failed;
+};
+
+static struct strand *strand;
+
+static void
+strand_free(mrb_state *state, void *data)
+{
+    struct strand *held = data;
+    if (held->stack) munmap(held->stack, STRAND_ROOM);
+    mrb_free(state, held->arena);
+    mrb_free(state, held);
+}
+
+static const struct mrb_data_type strand_type = {"strand", strand_free};
+
+static struct strand *
+strand_of(mrb_value fiber)
+{
+    mrb_value held = mrb_iv_get(mrb, fiber, mrb_intern_lit(mrb, "__strand__"));
+    return mrb_nil_p(held) ? NULL : DATA_PTR(held);
+}
+
+word
+side_strand_new(word body)
+{
+    static mrb_value wrap;
+    mrb_value fiber, inner, given = value(body);
+    struct RData *data;
+    struct strand *made;
+    if (!mrb_test(wrap)) {
+        wrap = mrb_load_string(mrb, "->(held) { ->(*given) { held.call(*given) } }");
+        mrb_gc_register(mrb, wrap);
+    }
+    inner = mrb_funcall_argv(mrb, wrap, mrb_intern_lit(mrb, "call"), 1, &given);
+    fiber = mrb_funcall_with_block(mrb, mrb_obj_value(mrb_class_get(mrb, "Fiber")), mrb_intern_lit(mrb, "new"), 0, NULL, inner);
+    data = mrb_data_object_alloc(mrb, mrb->object_class, NULL, &strand_type);
+    made = mrb_calloc(mrb, 1, sizeof(*made));
+    data->data = made;
+    made->fiber = fiber;
+    made->given = made->told = mrb_nil_value();
+    mrb_iv_set(mrb, fiber, mrb_intern_lit(mrb, "__strand__"), mrb_obj_value(data));
+    return kept(fiber);
+}
+
+static void
+strand_turn(struct strand *held, const char *name)
+{
+    mrb_gc *gc = &mrb->gc;
+    mrb_value list = mrb_ary_new_capa(mrb, gc->arena_idx);
+    struct RBasic **arena;
+    int i, capacity, index;
+    for (i = 0; i < gc->arena_idx; i++) if (gc->arena[i]) mrb_ary_push(mrb, list, mrb_obj_value(gc->arena[i]));
+    mrb_iv_set(mrb, held->fiber, mrb_intern_cstr(mrb, name), list);
+    arena = gc->arena, capacity = gc->arena_capa, index = gc->arena_idx;
+    gc->arena = held->arena, gc->arena_capa = held->capacity, gc->arena_idx = held->index;
+    held->arena = arena, held->capacity = capacity, held->index = index;
+}
+
+static mrb_value
+strand_first(mrb_state *state, void *data)
+{
+    struct strand *held = data;
+    return mrb_fiber_resume(state, held->fiber, RARRAY_LEN(held->given), RARRAY_PTR(held->given));
+}
+
+static void
+strand_step(void *data)
+{
+    struct strand *held = data;
+    mrb_bool failed;
+    held->told = mrb_protect_error(mrb, strand_first, held, &failed);
+    held->failed = failed;
+}
+
+static void
+strand_run(void)
+{
+    struct strand *held = strand;
+    held->begin(strand_step, held, (word)held->stack + STRAND_ROOM);
+    held->ended = 1;
+    swapcontext(&held->here, &held->back);
+}
+
+word
+side_strand_resume(word fiber, int argc, const word *argv, void (*begin)(void (*)(void *), void *, word), int *failed)
+{
+    struct strand *held = strand_of(value(fiber));
+    struct mrb_jmpbuf *jmp = mrb->jmp;
+    struct mrb_context *context = mrb->c, *inner;
+    mrb_value told;
+    if (!held) {
+        *failed = 0;
+        return kept(mrb_fiber_resume(mrb, value(fiber), argc, LIST(argv)));
+    }
+    if (held->ended) mrb_raise(mrb, mrb_class_get(mrb, "FiberError"), "attempt to resume a terminated fiber");
+    held->given = mrb_ary_new_from_values(mrb, argc, LIST(argv));
+    mrb_iv_set(mrb, held->fiber, mrb_intern_lit(mrb, "__given__"), held->given);
+    held->outer = strand;
+    held->failed = 0;
+    strand = held;
+    if (!held->stack) {
+        held->stack = mmap(NULL, STRAND_ROOM, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_STACK, -1, 0);
+        if (held->stack == MAP_FAILED) {
+            held->stack = NULL;
+            strand = held->outer;
+            mrb_raise(mrb, mrb_class_get(mrb, "FiberError"), "no room for a fiber");
+        }
+        held->begin = begin;
+        held->capacity = 256;
+        held->arena = mrb_calloc(mrb, held->capacity, sizeof(*held->arena));
+        strand_turn(held, "__outer__");
+        getcontext(&held->here);
+        held->here.uc_stack.ss_sp = held->stack;
+        held->here.uc_stack.ss_size = STRAND_ROOM;
+        held->here.uc_link = NULL;
+        makecontext(&held->here, strand_run, 0);
+    }
+    else {
+        strand_turn(held, "__outer__");
+        inner = ((struct RFiber *)mrb_ptr(held->fiber))->cxt;
+        inner->prev = context;
+        context->status = MRB_FIBER_RESUMED;
+        inner->status = MRB_FIBER_RUNNING;
+        mrb->c = inner;
+        mrb->jmp = held->jmp;
+    }
+    swapcontext(&held->back, &held->here);
+    strand = held->outer;
+    mrb->c = context;
+    context->status = MRB_FIBER_RUNNING;
+    mrb->jmp = jmp;
+    strand_turn(held, "__arena__");
+    told = held->told;
+    if (held->ended) {
+        munmap(held->stack, STRAND_ROOM);
+        held->stack = NULL;
+        mrb_free(mrb, held->arena);
+        held->arena = NULL;
+    }
+    *failed = held->failed;
+    return kept(told);
+}
+
+word
+side_strand_yield(int argc, const word *argv)
+{
+    struct strand *held = strand;
+    struct mrb_context *context = mrb->c;
+    if (!held || context != ((struct RFiber *)mrb_ptr(held->fiber))->cxt) mrb_raise(mrb, mrb_class_get(mrb, "FiberError"), "can't yield from root fiber");
+    held->told = argc == 0 ? mrb_nil_value() : argc == 1 ? value(argv[0]) : mrb_ary_new_from_values(mrb, argc, LIST(argv));
+    mrb_iv_set(mrb, held->fiber, mrb_intern_lit(mrb, "__told__"), held->told);
+    held->jmp = mrb->jmp;
+    context->status = MRB_FIBER_SUSPENDED;
+    context->prev = NULL;
+    mrb_write_barrier(mrb, mrb_basic_ptr(held->fiber));
+    swapcontext(&held->here, &held->back);
+    return kept(RARRAY_LEN(held->given) == 1 ? RARRAY_PTR(held->given)[0] : RARRAY_LEN(held->given) ? held->given : mrb_nil_value());
+}
+
+word side_strand_now(void) { return kept(mrb_funcall_argv(mrb, mrb_obj_value(mrb_class_get(mrb, "Fiber")), mrb_intern_lit(mrb, "current"), 0, NULL)); }
+
+int
+side_strand_alive(word fiber)
+{
+    struct strand *held = strand_of(value(fiber));
+    return held ? !held->ended : mrb_test(mrb_fiber_alive_p(mrb, value(fiber)));
 }
