@@ -76,6 +76,7 @@ class Answer
     walks
     makings
     fresh
+    typings
     values
     marks
     places
@@ -121,7 +122,7 @@ class Answer
     told.filter_map { |piece, key| [piece.name, ends[key]] if ends[key] && names(piece).size == 1 }.to_h
   end
 
-  attr_reader :standers
+  attr_reader :standers, :types
 
   def standing?(piece) = @standing[[piece.origin.to_s, piece.name]]
 
@@ -427,6 +428,7 @@ class Answer
   end
 
   def forwards
+    roads = {}
     @functions.each_value do |piece|
       next unless @given[piece.name] && !names(piece).empty? && !piece.source.match?(/\A[^{]*\bstatic\b/)
 
@@ -438,9 +440,10 @@ class Answer
 
         guard = names(other).drop(own.size).zip(list.drop(own.size)).map { |word, value| "#{word} == #{value}" }.join(" && ")
         call = "#{piece.name}(#{names(other).first(own.size).join(", ")});"
-        @facts[name] ||= Fact.new(name, other.source, result(piece) == "void" ? "if (#{guard}) { #{call} return; }" : "if (#{guard}) return #{call}", [])
+        (roads[other] ||= []) << (result(piece) == "void" ? "if (#{guard}) { #{call} return; }" : "if (#{guard}) return #{call}")
       end
     end
+    roads.each { |other, texts| @facts[other.name] ||= Fact.new(other.name, other.source, texts.uniq.join(" "), []) }
   end
 
   def lifts
@@ -639,6 +642,22 @@ class Answer
         end
         @facts[piece.name] ||= Fact.new(piece.name, piece.source, "if (root_asks(#{own})) return root_ask(#{own}, #{name}, #{given});", []) if result(piece) == "VALUE" && !@owners[piece.name]
       end
+    end
+  end
+
+  def typings
+    @types = @makers.flat_map do |maker|
+      @near.fetch(maker, []).filter_map do |piece|
+        own, *rest = names(piece)
+        type = rest.empty? && own && body(piece)[/\b(?:#{typed.join("|")}) \( #{own} ,[^;]*& ?(\w+) [,)]/, 1] and [maker, type]
+      end
+    end.uniq
+    @functions.each_value do |piece|
+      list = Answer.parameters(piece.source)
+      next unless piece.source.match?(/\A[^{(]*\bvoid\s*\*\s*#{piece.name}\s*\(/) && list.size == 2 && list[0].last.match?(/\AVALUE\b/) && list[1].last.match?(/\brb_data_type_t\b/)
+
+      given, type = list.map(&:first)
+      @facts[piece.name] ||= Fact.new(piece.name, piece.source, "extern void *root_closed(unsigned long, const void *); if (root_asks(#{given})) { void *closed = root_closed(#{given}, #{type}); if (closed) return closed; }", [])
     end
   end
 

@@ -38,12 +38,13 @@ class Casts
     @hidden = hidden.to_h { |name| [name, true] }
     @noted = noted.to_h { |name| [name, true] }
     @beyond = /\A\s*\+\s*(?:sizeof|__builtin_offsetof)\s*\(\s*(?:struct\s+)?(?:#{tags.join("|")})\b/
+    @passed = /(\b(?:struct\s+)?(?:#{tags.join("|")})\s*\*)(\s*(?:(?:const|restrict|__restrict)\s+)*\w+\s*=\s*)\(\s*(?:const\s+)?void\s*(?:const\s*)?\*\s*\)/
     @open = /\A\(\s*(?:(?:const|volatile)\s+)*(?:struct\s+)?(#{tags.join("|")})\s*(?:const\s*)?\*\s*(?:(?:const|restrict|__restrict)\s*)*\)\z/
   end
 
   def rewrite(text, values = {})
     @values = values
-    @words = text.scan(Unit::TOKEN)
+    @words = text.gsub(@passed) { "#{$1}#{$2}(#{$1})" }.scan(Unit::TOKEN)
     sequence(0, @words.size)
   end
 

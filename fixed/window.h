@@ -20,7 +20,6 @@ extern const unsigned long root_none;
 extern void root_native(const char *, void *, int);
 extern unsigned long root_local(int);
 extern void root_lift(int);
-extern unsigned long root_got(unsigned long);
 extern void root_load(unsigned long);
 extern unsigned long root_last(void);
 extern unsigned long root_variable(unsigned long);

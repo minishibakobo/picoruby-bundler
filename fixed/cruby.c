@@ -1160,12 +1160,35 @@ allocate_far(VALUE klass)
     return in(BACK(AWAY(side_send(outward(klass), own_name(&allocating), 0, NULL, side_constant(KIND_NIL), 0))));
 }
 
+static void *far_makers[128];
+static int far_maker_count;
+#define FAR(n) static VALUE far_##n(VALUE klass) { return allocate_far(klass); }
+#define FARS(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9)
+#define TENS(X, t) X(t##0) X(t##1) X(t##2) X(t##3) X(t##4) X(t##5) X(t##6) X(t##7) X(t##8) X(t##9)
+#define ALL(X) FARS(X) TENS(X, 1) TENS(X, 2) TENS(X, 3) TENS(X, 4) TENS(X, 5) TENS(X, 6) TENS(X, 7) TENS(X, 8) TENS(X, 9)
+ALL(FAR)
+#define FAR_NAME(n) far_##n,
+static const rb_alloc_func_t far_bodies[] = { ALL(FAR_NAME) };
+
+static rb_alloc_func_t
+far_body(void *func)
+{
+    int i;
+    for (i = 0; i < far_maker_count && far_makers[i] != func; i++) ;
+    if (i == (int)(sizeof(far_bodies) / sizeof(*far_bodies))) absent("one more allocator");
+    if (i == far_maker_count) far_makers[far_maker_count++] = func;
+    return far_bodies[i];
+}
+
+static uint32_t far_maker(void) { return side_intern("__far_maker__", 13); }
+
 rb_alloc_func_t
 rb_get_alloc_func(VALUE klass)
 {
     word home, none = side_constant(KIND_NIL);
     for (home = outward(klass); home != none; home = side_up(home)) {
         word made;
+        if (side_variable_p(home, far_maker())) return far_body((void *)NUM2ULONG(in(side_variable(home, far_maker()))));
         if (!side_variable_p(home, maker())) continue;
         made = side_variable(home, maker());
         if (side_kind(made) == KIND_FALSE) return NULL;
@@ -1215,9 +1238,12 @@ rb_define_alloc_func(VALUE klass, rb_alloc_func_t func)
 {
     if (near_own(klass) && !side_class_made(outward(klass)) && foreign_maker(klass, func)) take(outward(klass));
     if (near_own(klass)) side_variable_set(outward(klass), told_mark(), side_constant(KIND_TRUE));
-    if (near_own(klass) && side_class_filled(outward(klass))) return;
+    if (near_own(klass)) {
+        side_variable_set(outward(klass), far_maker(), outward(ULONG2NUM((unsigned long)func)));
+        return;
+    }
     side_variable_set(outward(klass), maker(), outward(ULONG2NUM((unsigned long)func)));
-    if (!near_own(klass)) side_class_bearing(outward(klass), side_variable_p(outward(klass), far_mark()) ? 2 : 1);
+    side_class_bearing(outward(klass), side_variable_p(outward(klass), far_mark()) ? 2 : 1);
 }
 
 void
@@ -1281,7 +1307,6 @@ rb_backref_set(VALUE v)
 }
 
 VALUE rb_lastline_get(void) { return in(side_scoped(SCOPED_LINE)); }
-VALUE root_got(unsigned long object) { return in(object); }
 int ruby_stack_check(void) { side_stack_check(); return 0; }
 void root_lift(int count) { side_lift(count > 0 ? count + 1 : count - 1); }
 void rb_lastline_set(VALUE v) { side_scoped_set(SCOPED_LINE, outward(v)); }
@@ -1834,7 +1859,18 @@ kind_for(VALUE type)
 
 int root_makes(VALUE klass) { return !bare && !SPECIAL_CONST_P(klass) && (!side_class_filled(outward(klass)) || told(outward(klass))); }
 VALUE root_new(VALUE klass) { return rb_class_new_instance(0, NULL, klass); }
-int root_asks(VALUE self) { return !bare && !loose(self) && (SPECIAL_CONST_P(self) || !side_foreign_p(outward(self))) && told(side_real_class(side_class_of(outward(self)))); }
+int root_asks(VALUE self) { return !bare && !(now->call && now->call->native && now->call->self == outward(self)) && !loose(self) && (SPECIAL_CONST_P(self) || !side_foreign_p(outward(self))) && told(side_real_class(side_class_of(outward(self)))); }
+extern const void *const *const root_types[];
+
+void *
+root_closed(VALUE self, const void *type)
+{
+    int i;
+    for (i = 0; root_types[i]; i++)
+        if (root_types[i][0] == type && *(const VALUE *)root_types[i][1] && RTEST(rb_obj_is_kind_of(self, *(const VALUE *)root_types[i][1]))) return side_closed(rb_class2name(*(const VALUE *)root_types[i][1]));
+    return NULL;
+}
+
 VALUE root_ask(VALUE self, const char *name, int argc, const VALUE *argv) { return rb_funcallv(self, rb_intern(name), argc, argv); }
 VALUE root_make(VALUE klass) { return allocate_far(klass); }
 

@@ -74,6 +74,7 @@ class Core
     given_names = given.to_h { |name| [name, true] }
     answer = Answer.new(units.map(&:last), owners, makers, Core.opened, @tags - closed - [base], Unit.preprocess(File.join(FIXED, "shapes.c"), flags), given_names, @native.methods, @picoruby.maker.named.keys.map { |name| "rb_c#{name}" })
     @standers = standers(units, answer.standers)
+    @types = types(units, answer.types)
     @facts = answer.facts
     @allocating = answer.allocating
     world.entry = Entry.new(units.map(&:last), world.told, given_names, world.tags, world.types) { |kind, text| answer.seen(kind, text) }.text
@@ -104,8 +105,7 @@ class Core
   def fixed
     %w[cruby ordinary].each { |name| system(*flags, *%w[-w -g -O1 -fPIC -c -o], place("#{name}.o"), File.join(FIXED, "#{name}.c"), exception: true) }
     places, types = @picoruby.maker.made
-    gives = @picoruby.maker.givers(@picoruby.flags).map { |(_, kind), name| "word side_#{name}(#{kind} given) { return kept(#{name}(mrb, given)); }" }.uniq
-    File.write(place("made.h"), "#define MADE_PLACES #{places.map { |name| "offsetof(mrb_state, #{name})" }.join(", ")}\n#define MADE_TYPES #{types.join(", ")}\n#define MADE_CALLS #{gives.join(" ")}\n")
+    File.write(place("made.h"), "#define MADE_PLACES #{places.map { |name| "offsetof(mrb_state, #{name})" }.join(", ")}\n#define MADE_TYPES #{types.join(", ")}\n")
     system(*@picoruby.flags, "-I#{FIXED}", "-include", place("made.h"), *%w[-w -g -O1 -fPIC -c -o], place("picoruby.o"), File.join(FIXED, "picoruby.c"), exception: true)
   end
 
@@ -370,6 +370,21 @@ class Core
     end
   end
 
+  def types(units, list)
+    units.flat_map do |_, unit|
+      unit.functions.flat_map do |piece|
+        piece.source.to_s.scan(/\brb_define_alloc_func\s*\(\s*(\w+)\s*,\s*(\w+)\s*\)/).filter_map do |home, maker|
+          type = list.assoc(maker)&.last or next
+          next unless unit.pieces.any? { |item| item.kind == :variable && item.name == type } && units.any? { |_, other| other.pieces.any? { |item| item.kind == :variable && item.text[/\A[^={]*/].match?(/\b#{home}\b/) } }
+
+          label = "root_typed_#{type}"
+          unit.pieces << Unit::Piece.new("const void *const #{label}[] = { &#{type}, &#{home} };", :variable, label, piece.origin)
+          label
+        end
+      end
+    end.uniq
+  end
+
   def instants(units)
     fields = @picoruby.maker.named
     made = /\bstruct\s+(?:#{closed_tags.join("|")})\s*\*\s*(?:const\s+)?\(?\w+\)?\s*=\s*\(+\s*struct\s+(?:#{closed_tags.join("|")})\s*\*\s*\)[^;]*\brb_c(#{fields.keys.join("|")})\b/
@@ -378,10 +393,7 @@ class Core
         name = piece.source.to_s[made, 1] or next
         own, *more = Answer.parameters(piece.source)
         giver = @picoruby.maker.givers(@picoruby.flags)[[fields[name], own.last[/\A(.*?)\s*\b#{own.first}\z/m, 1].to_s.strip]] if own && more.empty?
-        next (@facts[piece.name] ? nil : [object, piece.name]) unless giver
-
-        @facts[piece.name] = Answer::Fact.new(piece.name, piece.source, "extern unsigned long side_#{giver}(#{own.last}); return root_got(side_#{giver}(#{own.first}));", [], true)
-        nil
+        [object, piece.name] unless giver || @facts[piece.name]
       end
     end.uniq
   end
@@ -595,6 +607,8 @@ class Core
       #{@whole.map { |name| "extern void *const #{Answer.label(name)};" }.join("\n")}
       void *const *const root_whole[] = { #{[*@whole.map { |name| "&#{Answer.label(name)}" }, 0].join(", ")} };
       #{@standers.map { |label, _| "extern unsigned long *const #{label};" }.join("\n")}
+      #{@types.map { |label| "extern const void *const #{label}[];" }.join("\n")}
+      const void *const *const root_types[] = { #{[*@types, 0].join(", ")} };
       const struct root_stander { unsigned long *const *place; const char *name; } root_standers[] = { #{@standers.map { |label, name| "{&#{label}, \"#{name}\"}, " }.join}{0, 0} };
       void *const *const root_turned[] = { #{[*turns.map { |name| "&#{name}" }, 0].join(", ")} };
       void *const *const root_parted[] = { #{[*parts.map { |name| "&#{name}" }, 0].join(", ")} };

@@ -2,6 +2,8 @@
 #include <mruby/array.h>
 #include <mruby/class.h>
 #include <mruby/compile.h>
+#include <sys/mman.h>
+#include <signal.h>
 #include <mruby/data.h>
 #include <mruby/error.h>
 #include <mruby/gc.h>
@@ -219,6 +221,45 @@ side_lift(int count)
     if (count > 0) held = mrb->gc.disabled;
     mrb->gc.disabled = count > 0 ? TRUE : held;
     mrb->c->ci -= count;
+}
+
+#define CLOSED_SIZE (1 << 16)
+#define CLOSED_COUNT 256
+static struct { const char *name; char text[128]; } closed[CLOSED_COUNT];
+static char *closed_place;
+static struct sigaction closed_before;
+
+static void
+closed_touched(int number, siginfo_t *info, void *context)
+{
+    char *at = info->si_addr;
+    if (closed_place && at >= closed_place && at < closed_place + (size_t)CLOSED_SIZE * CLOSED_COUNT) {
+        char text[200];
+        snprintf(text, sizeof(text), "content of %s for C is not on PicoRuby", closed[(at - closed_place) / CLOSED_SIZE].text);
+        side_raise_named("NotImplementedError", text);
+    }
+    sigaction(number, &closed_before, NULL);
+}
+
+void *
+side_closed(const char *name)
+{
+    int i;
+    if (!closed_place) {
+        struct sigaction action = {0};
+        closed_place = mmap(NULL, (size_t)CLOSED_SIZE * CLOSED_COUNT, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        if (closed_place == MAP_FAILED) mrb_raise(mrb, E_RUNTIME_ERROR, "no room for closed content");
+        action.sa_sigaction = closed_touched;
+        action.sa_flags = SA_SIGINFO | SA_NODEFER;
+        sigaction(SIGSEGV, &action, &closed_before);
+    }
+    for (i = 0; i < CLOSED_COUNT && closed[i].name && strcmp(closed[i].text, name); i++) ;
+    if (i == CLOSED_COUNT) mrb_raise(mrb, E_RUNTIME_ERROR, "no room for closed content");
+    if (!closed[i].name) {
+        snprintf(closed[i].text, sizeof(closed[i].text), "%s", name);
+        closed[i].name = closed[i].text;
+    }
+    return closed_place + (size_t)i * CLOSED_SIZE;
 }
 
 void side_stack_check(void) { mrb_c_stack_check(mrb); }
@@ -689,8 +730,6 @@ side_class_made(word klass)
     for (i = 0; i < sizeof(types) / sizeof(*types); i++) if (MRB_INSTANCE_TT(KLASS(klass)) == types[i]) return 1;
     return KLASS(klass) == mrb->object_class;
 }
-
-MADE_CALLS
 
 int side_foreign_p(word v) { return mrb_type(value(v)) == MRB_TT_CDATA && DATA_TYPE(value(v)) == &foreign_type; }
 
