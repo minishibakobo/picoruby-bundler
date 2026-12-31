@@ -107,7 +107,6 @@ side_kind(word v)
     }
 }
 
-
 const char *
 side_type(word v)
 {
@@ -232,16 +231,6 @@ side_become(word target, word source)
     from->tt = MRB_TT_OBJECT;
     from->flags = 0;
     mrb_write_barrier(mrb, to);
-}
-
-
-void
-side_lift(int count)
-{
-    static mrb_bool held;
-    if (count > 0) held = mrb->gc.disabled;
-    mrb->gc.disabled = count > 0 ? TRUE : held;
-    mrb->c->ci -= count;
 }
 
 #define CLOSED_SIZE (1 << 16)
@@ -557,7 +546,6 @@ side_unguard(void *room)
     return error.w;
 }
 
-
 static void (*finishing)(void);
 static int final_status;
 
@@ -674,21 +662,6 @@ side_native(word klass, uint32_t name)
 }
 
 static mrb_value method_entry(mrb_state *state, mrb_value self);
-
-int
-side_method(word klass, uint32_t name, void **body, word *home)
-{
-    struct RClass *place = KLASS(klass);
-    mrb_method_t method = mrb_method_search_vm(mrb, &place, name);
-    if (MRB_METHOD_UNDEF_P(method)) return 0;
-    *home = klass_word(place->tt == MRB_TT_ICLASS ? place->c : place);
-    *body = NULL;
-    if (MRB_METHOD_PROC_P(method)) {
-        struct RProc *proc = (struct RProc *)MRB_METHOD_PROC(method);
-        if (MRB_PROC_CFUNC_P(proc) && MRB_PROC_CFUNC(proc) == method_entry) *body = (void *)(uintptr_t)mrb_integer(MRB_PROC_ENV(proc)->stack[0]);
-    }
-    return 1;
-}
 
 static struct native { struct native *next; mrb_sym name; void *body; int argc; } *natives[256];
 static struct RObject *unset;
@@ -966,15 +939,6 @@ side_block(void *body, word extra, uint32_t name, word given)
     return kept(mrb_obj_value(mrb_proc_new_cfunc_with_env(mrb, block_entry, 6, env)));
 }
 
-void
-side_block_count(word block, int least, int most)
-{
-    struct RProc *proc = mrb_proc_ptr(value(block));
-    MRB_PROC_ENV(proc)->stack[4] = mrb_int_value(mrb, least);
-    MRB_PROC_ENV(proc)->stack[5] = mrb_int_value(mrb, most);
-    proc->flags |= MRB_PROC_STRICT;
-}
-
 int side_block_p(word v) { return mrb_proc_p(value(v)); }
 
 word
@@ -1101,20 +1065,6 @@ side_class_put(word object, word klass)
     return 1;
 }
 
-word
-side_script(void)
-{
-    mrb_callinfo *ci;
-    for (ci = mrb->c->ci; ci >= mrb->c->cibase; ci--) {
-        const struct mrb_irep *irep;
-        const char *file;
-        if (!ci->proc || MRB_PROC_CFUNC_P(ci->proc) || !(irep = ci->proc->body.irep) || !ci->pc) continue;
-        file = mrb_debug_get_filename(mrb, irep, ci->pc > irep->iseq ? ci->pc - irep->iseq - 1 : 0);
-        return file && strncmp(file, "(eval", 5) ? kept(mrb_str_new_cstr(mrb, file)) : mrb_nil_value().w;
-    }
-    return mrb_nil_value().w;
-}
-
 word side_real_class(word klass) { return klass_word(mrb_class_real(KLASS(klass))); }
 
 word
@@ -1190,7 +1140,6 @@ side_variable_set(word v, uint32_t name, word held)
     mrb_iv_set(mrb, value(v), name, value(held));
     object->frozen = frozen;
 }
-word side_variable_remove(word v, uint32_t name) { return kept(mrb_iv_remove(mrb, value(v), name)); }
 
 struct walking {
     int (*step)(uint32_t, word, void *);
@@ -1223,43 +1172,6 @@ void side_constant_remove(word space, uint32_t name) { mrb_const_remove(mrb, val
 word side_shared(word space, uint32_t name) { return kept(mrb_cv_get(mrb, value(space), name)); }
 int side_shared_p(word space, uint32_t name) { return mrb_cv_defined(mrb, value(space), name); }
 void side_shared_set(word space, uint32_t name, word held) { mrb_cv_set(mrb, value(space), name, value(held)); }
-static int
-script_read(FILE *file, struct script *script)
-{
-    size_t room = 0, part;
-    do {
-        if (script->length + 65 > room) script->text = realloc(script->text, room = room * 2 + 65536);
-        part = fread(script->text + script->length, 1, room - script->length - 64, file);
-        script->length += part;
-    } while (part);
-    return !ferror(file) && !(script->length >= 4 && !memcmp(script->text, "RITE", 4));
-}
-
-void
-side_load(const char *path)
-{
-    mrb_ccontext *context = mrb_ccontext_new(mrb);
-    FILE *file = fopen(path, "rb");
-    struct script script = {0};
-    struct RObject *error;
-    mrb_ccontext_filename(mrb, context, path);
-    context->capture_errors = TRUE;
-    if (!file) mrb_sys_fail(mrb, path);
-    if (script_read(file, &script)) {
-        script_turn(mrb, &script);
-        mrb_load_nstring_cxt(mrb, script.text, script.length, context);
-    }
-    else {
-        rewind(file);
-        mrb_load_detect_file_cxt(mrb, file, context);
-    }
-    free(script.text);
-    fclose(file);
-    mrb_ccontext_free(mrb, context);
-    error = mrb->exc;
-    mrb->exc = NULL;
-    if (error) mrb_exc_raise(mrb, mrb_obj_value(error));
-}
 
 word side_global(uint32_t name) { return kept(mrb_gv_get(mrb, name)); }
 word side_globals(void) { return kept(mrb_f_global_variables(mrb, mrb_top_self(mrb))); }

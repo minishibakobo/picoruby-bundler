@@ -2,7 +2,6 @@ require "fileutils"
 require_relative "maker"
 require_relative "answer"
 require_relative "casts"
-require_relative "caught"
 require_relative "region"
 require_relative "indexed"
 require_relative "titles"
@@ -13,7 +12,6 @@ require_relative "reach"
 require_relative "idle"
 require_relative "reads"
 require_relative "crew"
-require_relative "entry"
 require_relative "half"
 require_relative "frameless"
 require_relative "native"
@@ -96,14 +94,11 @@ class Core
     @allocating = answer.allocating
     @inner = answer.inner
     answer.homes = @picoruby.maker.made.first.map { |name| name.delete_suffix("_class") }
-    world.entry = Entry.new(units.map(&:last), world.told, given_names, world.tags, world.types) { |kind, text| answer.seen(kind, text) }.text
     world.context = @native.context
-    world.caught = Caught.new(world.brief, given_names, lost) { |kind, text| answer.seen(kind, text) }.text
-    world.spread = spread(world.brief, lost, answer.likes.fetch("like_sent")) { |kind, text| answer.seen(kind, text) }
     world.twins = Twin.new(world.brief, given_names, lost, world.entered, answer.checks) { |kind, text| answer.seen(kind, text) }.text
     world.shown = @offered.filter_map { |name| world.brief[name]&.[](/\A[^{]*/)&.then { |head| "#{head.strip} __attribute__((visibility(\"default\")));" } }.join("\n")
-    world.relays = relays(units, world, given, [world.caught, world.twins, world.spread].join("\n"))
-    made = [world.caught, world.twins, world.spread, world.relays].join("\n").scan(/^(?!static\b)[\w *]*?\b(\w+)\s*\([^{};]*\)\s*\{/).flatten
+    world.relays = relays(units, world, given, world.twins)
+    made = [world.twins, world.relays].join("\n").scan(/^(?!static\b)[\w *]*?\b(\w+)\s*\([^{};]*\)\s*\{/).flatten
     functions = units.flat_map { |object, unit| unit.functions.select(&:source).map { |piece| [object, piece.name, piece.source] } }
     final = units.flat_map { |_, unit| unit.pieces.filter_map { |piece| piece.name if %i[prototype function].include?(piece.kind) && (piece.source || piece.text)[/\A[^{;]*/].match?(/\b_*[Nn]oreturn_*\b/) } }.uniq
     side = File.read(File.join(FIXED, "cruby.c"))
@@ -124,9 +119,7 @@ class Core
     @whole = whole(units, reach)
     _, members = running(units)
     @runners = members ? units.flat_map { |_, unit| unit.functions.filter_map { |piece| piece.name if piece.source && owners[piece.name] && answer.runner?(piece, members) } }.uniq.select { |name| pieces.keys.count { |_, other| other == name } == 1 }.sort : []
-    units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :fails if piece.source && (answer.standing?(piece) || answer.reads?(piece) || (owners[piece.name] && answer.waits?(piece)) || reach.lost?([object, piece.name]) || reach.vain?([object, piece.name]) ||  (answer.hands[piece.name] && !@whole.include?(answer.hands[piece.name]))) } }
-    units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :opens if piece.source && answer.twice.include?(piece.name) } }
-    world.locks = answer.locks
+    units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :fails if piece.source && (answer.standing?(piece) || answer.reads?(piece) || (owners[piece.name] && answer.waits?(piece)) || reach.lost?([object, piece.name]) || reach.vain?([object, piece.name])) } }
     world.specials = Specials.new(world.brief, @picoruby.compilers, functions.reject { |_, _, source| source.match?(/\A[^{]*\bstatic\b/) }.to_h { |_, name, source| [name, Unit.unadorned(source[/\A[^{]*/]).strip] }).text
     units = Crew.map(units) { |object, unit| [object, finish(object, unit, given, owners)] }
     link(units, world, path)
@@ -328,17 +321,6 @@ class Core
 
       asked = Answer.calls(text[/\{.*/m]).map(&:first).reject { |inner| inner.match?(PLAIN) }
       text if asked.any? && asked.all? { |inner| known[inner] }
-    end.join("\n")
-  end
-
-  def spread(brief, lost, sent)
-    brief.filter_map do |name, text|
-      own, *rest = Answer.parameters(text).map(&:first)
-      if lost.include?(name) && Answer.parameters(text).map { |word, kind| kind.sub(/\b#{word}\b\s*\z/, "").strip } == sent
-        next "extern VALUE root_sent(#{sent.join(", ")}); #{text[/\A[^{]*/]}{ return root_sent(#{[own, *rest].join(", ")}); }"
-      end
-      inner = brief[text[/\{\s*return\s+(\w+)\s*\([^;]*,\s*#{own}\s*\)\s*;\s*\}\s*\z/, 1]] if own && rest.empty? && lost.include?(name)
-      "extern VALUE root_spread(VALUE); #{text[/\A[^{]*/]}{ return root_spread(#{own}); }" if inner && yield("part_forced", inner)
     end.join("\n")
   end
 
@@ -759,10 +741,10 @@ class World
 
   SPACE = /\brb_[cm][A-Z]\w*\s*=\s*\(*\w+\s*\([^;"]*"([A-Z]\w*)"[^;"]*;/
 
-  attr_accessor :spread, :relays, :shown
+  attr_accessor :relays, :shown
   attr_reader :wanted, :tags, :types, :told, :brief, :entered
-  attr_writer :entry, :context, :specials, :locks
-  attr_accessor :caught, :twins, :titles
+  attr_writer :context, :specials
+  attr_accessor :twins, :titles
 
   def initialize(units, machine, root)
     @root = root
@@ -792,7 +774,6 @@ class World
   end
 
   def shut = @shut ||= (@state.flat_map { |tag| members(tag).filter_map { |name, kind| kind if @written.include?(name) } }.uniq - @state).reject { |kind| landing?(kind) }
-
 
   def bearing = @bearing ||= /\b(?:#{@bearers.join("|")})\b/
 
@@ -836,7 +817,6 @@ class World
       return piece.text = Answer.calls(left[/\{.*/m]).map(&:first).uniq.select { |inner| @inner.include?(inner) }.reduce(left) { |line, inner| line.gsub(/\b#{inner}\s*(?<round>\((?:[^()]|\g<round>)*\))/, "(absent(#{inner.dump}), 0)") }
     end
     names = Answer.parameters(piece.text).map(&:first)
-    return piece.text = "#{piece.text[/\A[^{]*/]}{ extern VALUE root_path(void); return root_path(); }" if names.empty? && piece.text.match?(/\A[^{]*\bVALUE\b/) && yield("part_placed", piece.text)
     name, = piece.text.to_enum(:scan, /\breturn\s+(\w+)\s*\(([^()]*)\)\s*;/).map { $~.captures }.find { |other, list| given[other] && names.any? && Answer.split(list) == names }
     return piece.text = "#{piece.text[/\A[^{]*/]}{ return #{name}(#{names.join(", ")}); }" if name
     return if names.empty? || piece.text.match?(/\A[^{]*\bstatic\b/) || piece.text.size >= BRIEF
@@ -928,14 +908,10 @@ class World
       #{@plain.map { |piece| plain(piece.text) }.join("\n")}
       static void __attribute__((constructor)) join(void) { #{links.join(" ")} }
       #{@shown}
-      #{@entry}
-      #{@caught}
-      #{@spread}
       #{@relays}
       const char *const root_spaces[] = { #{[*@spaces.map(&:dump), 0].join(", ")} };
       #{@twins}
       #{@specials}
-      const unsigned long root_locks = #{[*@locks, 0].join(" | ")};
       #{"extern void *context_of(void) __asm__(\"#{@context}\");" if @context}
       void *root_context(void) { return #{@context ? "context_of()" : 0}; }
       void **root_chain(void) { #{chain(given, grounds)} }

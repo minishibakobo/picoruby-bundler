@@ -479,20 +479,6 @@ side_ended(word *error)
     return 1;
 }
 
-int
-side_lead(void (*body)(word *), word *error)
-{
-    mrb_task *task = child ? child : chief, *here = mrb_task_running(mrb);
-    struct RObject *held;
-    if (!chosen || !task || !here || here == task || !seated || !task_lives(task) || mrb->task.scheduler_lock) return 0;
-    hooks_ready();
-    due = body;
-    task_turn(here, MRB_TASK_STATUS_READY);
-    seat_leave(here, 0, NULL, NULL);
-    if ((held = seat_return())) *error = kept(mrb_obj_value(held));
-    return 1;
-}
-
 void
 side_forked(void)
 {

@@ -36,4 +36,22 @@ A step counts when a copy of the source with renamed fields, a changed text or a
 
 - Step 1. Large Arrays are copied whole at each crossing again, so `bundle install` is slow again.
 - Step 2, written and not yet working. CRuby's own functions for protect, rescue, ensure and jump are converted, and the chain of landings is CRuby's. `fixed/` has two crossings: an error that lands in C and a jump that leaves C. The first conversion with it left these functions absent, because the structure of a landing was closed. That is corrected and not yet converted again.
-- Step 5, begun. `summary.rb` reads what the compiler of C says a function does on each path. `telling.rb` finds from it which method of PicoRuby answers for a C function. It replaces the forms for truth, count, absence, marks and halves. It is tried on ten files of CRuby by itself and not yet in a conversion.
+- Step 5. `summary.rb` reads what the compiler of C says a function does on each path. `telling.rb` finds from it which method of PicoRuby answers for a C function, by asking what each path does for a given result. On all of CRuby it answers about 50 functions, and rules that read a shape answer about 130 more.
+- Every rule that fitted one function is removed, with the C in `fixed/` that only they used. The functions they answered raise an error with their name until a wide rule answers them. The list is long and holds walking a Hash, `load`, the search of constants and the backtrace, so programs stop early.
+
+## The goal is zero
+
+Lines in `fixed/` are what cannot be generated yet. The definition above is not there to stay either.
+
+A trial shows a way for the marks of values. The same Ruby expression runs on both, one C function on each side prints the word it was given, and words that do not change between two runs are marks. The expressions are the keywords that CRuby's own `defs/keywords` lists and integers around the powers of two.
+
+| Expression | CRuby | PicoRuby |
+| --- | --- | --- |
+| `nil` | 4 | 0 |
+| `true` | 20 | 12 |
+| `false` | 0 | 4 |
+| integer n | 2n + 1, from -2^62 to 2^62 - 1 | 2n + 1, the same range |
+
+- No line named these values. The two C functions that print the word are still written by hand.
+- `undef` is no expression of Ruby, so this way does not find it. Symbols and Floats were not tried.
+- The generator does not use it yet. Calls from C, blocks and exceptions come next.

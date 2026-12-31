@@ -3,7 +3,6 @@ require_relative "answer"
 class Twin
   ROUND = /(?<round>\((?:[^()]|\g<round>)*\))/
   BRACE = /(?<brace>\{(?:[^{}]|\g<brace>)*\})/
-  STEP = /\A\{ ?(?<name>\w+) ?#{ROUND} ?; ?\}\z/
   TAIL = /\A\{ ?return (?<name>\w+) ?#{ROUND} ?; ?\}\z/
   ASIDE = /\A\{ ?(?:const )?struct \w+ ?\* ?(?<held>\w+) = (?<asked>\w+) ?#{ROUND} ?; ?if ?(?=\( ?\k<held> ?&& )\g<round> ?#{BRACE} ?else ?(?<rest>\{.*\}) ?\}\z/
 
@@ -20,12 +19,10 @@ class Twin
       first, *rest = Answer.parameters(told[name]).map(&:first)
       framed = yield("whole_framed", Answer.plain(told[name])) and next "#{told[name][/\A[^{]*/]}{ return (*#{framed[:body]})(#{framed[:given]}); }"
       checked = rest.empty? && first.nil? && checked(name) and next "#{told[name][/\A[^{]*/]}{ #{checked}(); }"
-      carried = carried(name) and next carried
       asked = asked(name) and next "#{told[name][/\A[^{]*/]}#{asked}"
       aside = aside(told[name]) and next "#{told[name][/\A[^{]*/]}#{aside}"
       next if rest.empty?
 
-      missed = missed(name, kinds) and next missed
       open = plain(told[name], rest, first)
       other, = kinds.fetch(rest.size, []).find { |_, source| plain(source, Answer.parameters(source).map(&:first)) == open }
       "#{told[name][/\A[^{]*/]}{ return #{other}(#{rest.join(", ")}); }" if other
@@ -59,30 +56,6 @@ class Twin
     end
     nil
   end
-
-  def carried(name)
-    return unless told[name][/\A[^{]*/].match?(/\bvoid\s+#{name}\s*\(/)
-
-    text = squeezed(told[name])
-    while (step = text.match(STEP)) && (inner = told[step[:name]])
-      text = worded(squeezed(inner), Answer.parameters(inner).map(&:first).zip(Answer.split(step[:round][1..-2])).to_h)
-    end
-    asked = Answer.calls(text).map(&:first).uniq
-    return unless asked.size == 1 && (kind = told[asked.first].to_s[/\A\s*([\w\s]+?)\s*\*\s*#{asked.first}\s*\(\s*void\s*\)/, 1])
-
-    "static #{kind} hold_#{name};\n#{told[name][/\A[^{]*/]}#{text.gsub(/\b#{asked.first} ?\( ?\)/, "(&hold_#{name})")}"
-  end
-
-  def missed(name, kinds)
-    *rest, last = Answer.parameters(told[name]).map(&:first)
-    return unless Answer.parameters(told[name]).last.last.match?(/\AVALUE\b/)
-
-    open = none(plain(told[name], [*rest, last])).gsub("@#{rest.size}", "RUBY_Qundef")
-    other, = kinds.fetch(rest.size, []).find { |_, source| none(plain(source, Answer.parameters(source).map(&:first))) == open }
-    "#{told[name][/\A[^{]*/]}{ VALUE kept = #{other}(#{rest.join(", ")}); return kept == (VALUE)RUBY_Qundef ? #{last} : kept; }" if other
-  end
-
-  def none(text) = text.gsub(/\( \( VALUE \) RUBY_Qundef \)/, "RUBY_Qundef")
 
   def aside(source)
     text = squeezed(source)

@@ -35,13 +35,17 @@ The generator has two parts, and both are the generator itself.
 1. The rules, in `bin/` and `lib/`. They read the source and the headers at hand and make the output. Every class is treated the same way. Telling classes apart by the number of a type, a table or a setting is the same as naming them.
 2. The fixed definition, in `fixed/`. It is how the C API of CRuby meets the VM of PicoRuby, where neither source says it and no class or RubyGem changes it: the marks of values, defining and calling methods, blocks, exceptions, GC, and the lowest openings to the content of a value whose kind the name in the C API itself tells (where it is, how long it is, how it is allocated).
 
-A thing may be written in `fixed/` only when both hold:
+The goal for lines written by hand is zero. A line in `fixed/` is not there to stay: it is what cannot be generated yet. The count only goes down, no line is added to get a program further, and a line that moves into a string of `lib/` still counts.
+
+Until it is generated, a thing may be written in `fixed/` only when both hold:
 
 - (a) Neither source tells it. That the mark of `nil` in CRuby and the mark of `nil` in PicoRuby mean the same is written nowhere, so a person decides it once.
 - (b) It stays the same when classes, methods and RubyGems are added. So it cannot go out of date in the way above.
 
 Both sides keep a String and an Array as a place and a length, so `fixed/` opens the content of these two and of no other kind. For the rest, the rules read in the source of CRuby which method a C function answers for, and C asks that method of PicoRuby. When the source shows no such method, the C function raises an error that says its name.
 
+- A rule that fits one function is the name of that function in another form, and is not written. Joining several such rules does not make one that fits several.
+- A C function that needs an answer and has none raises an error that says its name.
 - What a source tells is made by the rules and is not written in `fixed/`.
 - What a method of Ruby or a function of CRuby does is written in neither part. It is generated from the source of CRuby.
 - The output may open a class or a module of PicoRuby again when it runs, String and all others, and add or replace methods. One rule for all classes, read from the sources, decides which methods, and no list of classes or methods does. What a method does is generated from the source of CRuby. The source of PicoRuby stays as it is.

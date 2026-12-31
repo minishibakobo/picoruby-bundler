@@ -63,7 +63,6 @@ struct leap {
     VALUE value;
 };
 
-
 static struct frame ground;
 static struct frame *now = &ground;
 static struct leap *leaps;
@@ -383,8 +382,6 @@ stamp(struct view *view, VALUE flags)
     *(VALUE *)&basic->klass = klass_of(view->object);
 }
 
-extern const VALUE root_locks;
-
 #define MARKS (~(VALUE)0 << RUBY_FL_USHIFT)
 
 static VALUE lent_mark;
@@ -409,7 +406,7 @@ text_open(struct view *view)
         if (side_frozen(view->object)) str->basic.flags |= RUBY_FL_FREEZE;
         return;
     }
-    stamp(view, T_STRING | (now_held.inside ? 0 : RSTRING_NOEMBED) | (now_held.lent ? lent_mark : 0) | (str->basic.flags & root_locks));
+    stamp(view, T_STRING | (now_held.inside ? 0 : RSTRING_NOEMBED) | (now_held.lent ? lent_mark : 0));
     str->len = now_held.length;
     if (now_held.inside) {
         memcpy(str->as.embed.ary, now_held.place, now_held.length);
@@ -1125,8 +1122,6 @@ own_with(void *body, VALUE self, int argc, const VALUE *argv, word block)
 }
 
 static word given(void) { return !now->call ? side_constant(KIND_NIL) : now->call->block ? now->call->outer : now->call->given; }
-void root_load(VALUE path) { AWAY(side_load(StringValueCStr(path))); epoch++; }
-VALUE root_started(VALUE klass, int argc, const VALUE *argv) { return rb_class_new_instance(argc, argv, klass); }
 VALUE root_own(void *body, VALUE self, int argc, const VALUE *argv) { return own_with(body, self, argc, argv, given()); }
 int
 root_truth(void *body, VALUE self, int argc, const VALUE *argv)
@@ -1467,7 +1462,6 @@ rb_backref_set(VALUE v)
 
 VALUE rb_lastline_get(void) { return in(side_scoped(SCOPED_LINE)); }
 int ruby_stack_check(void) { side_stack_check(); return 0; }
-void root_lift(int count) { side_lift(count > 0 ? count + 1 : count - 1); }
 void rb_lastline_set(VALUE v) { side_scoped_set(SCOPED_LINE, outward(v)); }
 
 static VALUE
@@ -1495,8 +1489,6 @@ VALUE rb_module_new(void) { return in(side_class_new(side_constant(KIND_NIL), 1)
 VALUE rb_singleton_class(VALUE obj) { return in(BACK(AWAY(side_single(outward(obj))))); }
 VALUE rb_class_get_superclass(VALUE klass) { word up = side_up(outward(klass)); return side_kind(up) == KIND_NIL ? Qfalse : in(up); }
 VALUE rb_class_superclass(VALUE klass) { return in(side_up(outward(klass))); }
-VALUE root_path(void) { return in(side_script()); }
-VALUE root_real(VALUE klass) { return in(side_real_class(outward(klass))); }
 VALUE rb_obj_class(VALUE obj) { return in(side_real_class(side_class_of(outward(obj)))); }
 VALUE rb_obj_is_kind_of(VALUE obj, VALUE klass) { return TRUTH(side_is_a(outward(obj), outward(klass))); }
 void rb_include_module(VALUE klass, VALUE module) { if (!starting || !side_is_a(outward(klass), outward(module))) AWAY(side_include(outward(klass), outward(module), 0)); epoch++; }
@@ -1549,22 +1541,6 @@ rb_check_funcall_kw(VALUE recv, ID mid, int argc, const VALUE *argv, int kw)
 
 VALUE rb_check_funcall(VALUE recv, ID mid, int argc, const VALUE *argv) { return rb_check_funcall_kw(recv, mid, argc, argv, 0); }
 int rb_method_boundp(VALUE klass, ID id, int ex) { return side_class_responds(outward(klass), far_name(id)); }
-int
-root_method(VALUE klass, ID id, void **body, VALUE *home)
-{
-    word found = 0;
-    if (!side_method(outward(klass), far_name(id), body, &found)) return 0;
-    *home = in(found);
-    return 1;
-}
-
-void *
-root_scrap(unsigned long size)
-{
-    VALUE place = BODY(view_new(size));
-    discard((void *)place);
-    return (void *)place;
-}
 
 int rb_method_basic_definition_p(VALUE klass, ID mid) { return side_native(outward(klass), far_name(mid)); }
 
@@ -1580,14 +1556,6 @@ VALUE rb_call_super(int argc, const VALUE *argv) { return rb_call_super_kw(argc,
 VALUE rb_current_receiver(void) { return now->call ? in(now->call->self) : Qnil; }
 ID rb_frame_this_func(void) { return now->call ? near_name(now->call->name) : 0; }
 
-ID
-root_last(void)
-{
-    struct frame *frame = now;
-    while (frame && !(frame->call && frame->call->name)) frame = frame->below;
-    return frame ? near_name(frame->call->name) : 0;
-}
-
 ID rb_frame_callee(void) { return rb_frame_this_func(); }
 int rb_keyword_given_p(void) { return now->call ? now->call->keywords : 0; }
 int rb_block_given_p(void) { return side_kind(given()) != KIND_NIL; }
@@ -1602,7 +1570,6 @@ yield(int argc, const VALUE *argv)
 }
 
 VALUE rb_yield(VALUE val) { return RB_UNDEF_P(val) ? yield(0, NULL) : yield(1, &val); }
-VALUE root_spread(VALUE ary) { return rb_block_given_p() && rb_proc_lambda_p(rb_block_proc()) == Qtrue && rb_proc_arity(rb_block_proc()) != 1 ? rb_yield_splat(ary) : rb_yield(ary); }
 VALUE rb_yield_values2(int n, const VALUE *argv) { return yield(n, argv); }
 VALUE rb_yield_values_kw(int n, const VALUE *argv, int kw) { return yield(n, argv); }
 
@@ -1646,107 +1613,14 @@ struct walk {
     int over;
 } __attribute__((aligned(8)));
 
-static VALUE
-walk_step(VALUE yielded, VALUE extra, int argc, const VALUE *argv, VALUE block)
-{
-    struct walk *walk = (struct walk *)(extra & ~(VALUE)1);
-    const VALUE *pair = walk->over ? NULL : argc > 1 ? argv : rb_array_const_ptr((VALUE)root_view(yielded, 0));
-    long at = walk->at++;
-    int answer = walk->over ? ST_CONTINUE : walk->step(pair[0], pair[1], walk->data);
-    if (answer == ST_DELETE) {
-        if (at >= walk->room) {
-            walk->gone = realloc(walk->gone, at * 2 + 64);
-            memset(walk->gone + walk->room, 0, at * 2 + 64 - walk->room);
-            walk->room = at * 2 + 64;
-        }
-        walk->gone[at] = 1;
-        walk->count++;
-    }
-    if (answer == ST_STOP) walk->over = 1;
-    return Qnil;
-}
-
-static VALUE
-walk_gone(VALUE yielded, VALUE extra, int argc, const VALUE *argv, VALUE block)
-{
-    struct walk *walk = (struct walk *)(extra & ~(VALUE)1);
-    long at = walk->at++;
-    return TRUTH(at < walk->room && walk->gone[at]);
-}
-
 struct walked {
     void *body;
     VALUE self;
     struct walk *walk;
 };
 
-static VALUE
-walk_body(VALUE data)
-{
-    struct walked *walked = (struct walked *)data;
-    return own_with(walked->body, walked->self, 0, NULL, block_new(walk_step, (VALUE)walked->walk | 1));
-}
-
-void
-root_walk(void *each, void *away, VALUE self, void *step, VALUE data)
-{
-    struct walk walk = {(int (*)(VALUE, VALUE, VALUE))step, data, NULL, 0, 0, 0, 0};
-    struct walked walked = {each, self, &walk};
-    int state;
-    rb_protect(walk_body, (VALUE)&walked, &state);
-    walk.at = 0;
-    if (walk.count) own_with(away, self, 0, NULL, block_new(walk_gone, (VALUE)&walk | 1));
-    free(walk.gone);
-    if (state) rb_jump_tag(state);
-}
-
-VALUE
-root_alike(VALUE one, VALUE two)
-{
-    const word *left, *right;
-    long count, other;
-    settle();
-    side_list(outward(one), &left, &count);
-    side_list(outward(two), &right, &other);
-    return TRUTH(count == other && !memcmp(left, right, count * sizeof(word)));
-}
-
-VALUE
-root_traced(void *list, VALUE self, int argc, const VALUE *argv, int least)
-{
-    VALUE level = argc ? argv[0] : INT2FIX(least), given[2], found;
-    long i;
-    if (FIXNUM_P(level)) {
-        given[0] = FIX2LONG(level) < 0 ? level : LONG2FIX(FIX2LONG(level) + 1);
-        given[1] = argc > 1 ? argv[1] : Qnil;
-        found = root_own(list, self, argc > 1 ? 2 : 1, given);
-    }
-    else {
-        given[0] = INT2FIX(1);
-        found = rb_ary_aref(1, &level, root_own(list, self, 1, given));
-    }
-    for (i = 0; !NIL_P(found) && i < rb_array_len((VALUE)root_view(found, 0)); i++) rb_yield(rb_ary_entry(found, i));
-    return Qnil;
-}
-
-int root_near(VALUE v) { return !bare && !SPECIAL_CONST_P(v) && !loose(v) && side_kind(v) == KIND_OTHER; }
-
-VALUE
-root_member(VALUE v, long place)
-{
-    VALUE names = rb_struct_s_members(rb_obj_class(v));
-    return called(v, rb_sym2id(rb_array_const_ptr((VALUE)root_view(names, 0))[place]), 0, NULL, side_constant(KIND_NIL), 0);
-}
-
 VALUE rb_block_proc(void) { rb_need_block(); return in(given()); }
 VALUE rb_obj_is_proc(VALUE v) { return TRUTH(side_block_p(outward(v))); }
-VALUE
-root_counted(rb_block_call_func_t body, VALUE extra, int least, int most)
-{
-    VALUE made = in(block_new(body, extra));
-    side_block_count(outward(made), least, most);
-    return made;
-}
 
 VALUE rb_proc_new(rb_block_call_func_t body, VALUE extra) { return in(block_new(body, extra)); }
 
@@ -1887,13 +1761,6 @@ rb_block_call_kw(VALUE obj, ID mid, int argc, const VALUE *argv, rb_block_call_f
     return leap_over(sending_body, (VALUE)&sending);
 }
 
-VALUE
-root_sent(VALUE obj, ID mid, int argc, const VALUE *argv, rb_block_call_func_t body, int least, int most, VALUE data)
-{
-    struct sending sending = {obj, mid, argc, argv, outward(root_counted(body, data, least, most)), 0};
-    return leap_over(sending_body, (VALUE)&sending);
-}
-
 VALUE (rb_block_call)(VALUE obj, ID mid, int argc, const VALUE *argv, rb_block_call_func_t body, VALUE data) { return rb_block_call_kw(obj, mid, argc, argv, body, data, 0); }
 
 void
@@ -2004,41 +1871,6 @@ root_fresh(uintptr_t end)
 
 static struct lead { int (*body)(void *, int); void *thread; int given; } lead;
 
-static word
-lead_step(void *data)
-{
-    lead.body(lead.thread, lead.given);
-    settle();
-    return side_constant(KIND_NIL);
-}
-
-static void
-lead_body(word *error)
-{
-    struct frame frame;
-    int failed;
-    word result;
-    VALUE held = rb_errinfo();
-    frame_enter(&frame, NULL);
-    result = side_protect(lead_step, NULL, &failed);
-    frame_leave(&frame, result);
-    rb_set_errinfo(held);
-    if (failed) *error = result;
-}
-
-int
-root_lead(void *body, void *thread, int given, int *told)
-{
-    word error = 0;
-    struct lead next = {(int (*)(void *, int))body, thread, given};
-    settle();
-    lead = next;
-    if (!side_lead(lead_body, &error)) return 0;
-    if (error) side_raise(error);
-    *told = 0;
-    return 1;
-}
-
 static void
 strand_begin(void (*step)(void *), void *data, word end)
 {
@@ -2115,16 +1947,6 @@ rb_freeze_singleton_class(VALUE obj)
     if (!SPECIAL_CONST_P(obj) && side_frozen(outward(obj))) side_freeze(outward(obj));
 }
 
-VALUE
-root_named(VALUE klass, _Bool *lasting)
-{
-    VALUE path = rb_class_path(klass);
-    *lasting = StringValueCStr(path)[0] && StringValueCStr(path)[0] != '#';
-    return *lasting ? path : Qnil;
-}
-
-VALUE root_looked(VALUE obj, ID name, VALUE missing) { return side_variable_p(outward(obj), far_name(name)) ? in(side_variable(outward(obj), far_name(name))) : missing; }
-VALUE root_removed(VALUE obj, ID name, VALUE missing) { return side_variable_p(outward(obj), far_name(name)) ? in(side_variable_remove(outward(obj), far_name(name))) : missing; }
 VALUE rb_ivar_defined(VALUE obj, ID name) { return TRUTH(side_variable_p(outward(obj), far_name(name))); }
 VALUE rb_ivar_set(VALUE obj, ID name, VALUE val) { word v = outward(obj), held = outward(val); uint32_t far = far_name(name); settle(); side_variable_set(v, far, held); return val; }
 void rb_copy_generic_ivar(VALUE clone, VALUE obj) { side_variable_copy(outward(clone), outward(obj)); }
@@ -2226,7 +2048,6 @@ kind_for(VALUE type)
     }
 }
 
-
 void root_inner(void) { inner = 1; }
 VALUE root_inner_end(VALUE made) { inner = 0; return made; }
 int root_makes(VALUE klass) { return !bare && !inner && !SPECIAL_CONST_P(klass) && (!side_class_filled(outward(klass)) || told(outward(klass))); }
@@ -2246,7 +2067,6 @@ root_asks(VALUE self)
     return asked_near(self) && told(side_real_class(side_class_of(outward(self))));
 }
 
-int root_beside(VALUE self) { return asked_near(self) && !taken(side_real_class(side_class_of(outward(self)))); }
 VALUE
 rb_obj_reveal(VALUE obj, VALUE klass)
 {
@@ -2254,29 +2074,6 @@ rb_obj_reveal(VALUE obj, VALUE klass)
     if (!loose(obj) && klass && side_real_class(side_class_of(outward(obj))) != outward(klass) && !side_class_put(outward(obj), outward(klass))) absent("class of an object with its own methods");
     *(VALUE *)&((struct RBasic *)root_view(obj, sizeof(struct RBasic)))->klass = klass;
     return obj;
-}
-
-static VALUE
-handed_count(VALUE yielded, VALUE extra, int argc, const VALUE *argv, VALUE block)
-{
-    VALUE (*count)(VALUE, VALUE, VALUE) = (VALUE (*)(VALUE, VALUE, VALUE))NUM2ULONG(rb_ary_entry(extra, 0));
-    VALUE list = rb_ary_entry(extra, 2);
-    return count(rb_ary_entry(extra, 1), NIL_P(list) ? 0 : list, Qnil);
-}
-
-VALUE
-root_handed(void *body, VALUE self, VALUE name, int argc, const VALUE *argv, void *count, int keywords)
-{
-    word me = outward(self), *words, block = side_constant(KIND_NIL);
-    struct own *entry = owner(body, me);
-    VALUE *list;
-    if (!entry) return 0;
-    list = ALLOCA_N(VALUE, argc + 1);
-    list[0] = name;
-    MEMCPY(list + 1, argv, VALUE, argc);
-    words = OUTWARD(argc + 1, list);
-    if (count) block = block_new(handed_count, rb_ary_new_from_args(3, ULONG2NUM((unsigned long)count), self, argc ? rb_ary_new_from_values(argc, argv) : Qnil));
-    return in(BACK(AWAY(side_send(me, own_name(entry), argc + 1, words, block, keywords))));
 }
 
 extern const void *const *const root_types[];
@@ -2295,7 +2092,6 @@ root_closed(VALUE self, const void *type)
 
 VALUE root_ask(VALUE self, const char *name, int argc, const VALUE *argv) { return rb_funcallv(self, rb_intern(name), argc, argv); }
 VALUE root_make(VALUE klass) { return allocate_far(klass); }
-
 
 static word
 stander(word home)
@@ -2513,19 +2309,6 @@ far_call(struct call *call)
 
 static int strayed;
 
-VALUE
-root_variable(ID name)
-{
-    strayed = 1;
-    return in(side_global(far_name(name)));
-}
-
-void
-root_variable_set(ID name, VALUE v)
-{
-    side_global_set(far_name(name), outward(v));
-}
-
 static int
 yielded(VALUE name)
 {
@@ -2612,7 +2395,6 @@ root_unguard(void *room, const char *unit)
     }
 }
 
-
 int
 root_try(void (*body)(void), const char *unit)
 {
@@ -2652,7 +2434,6 @@ root_enter(void (*body)(void))
     frame_leave(&frame, result);
     if (error) side_raise(result);
 }
-
 
 extern void (*const root_inits[])(void), (*const root_later[])(void);
 
@@ -2724,7 +2505,6 @@ root_finish(void)
     frame_leave(&frame, side_constant(KIND_NIL));
     if (final_status >= 0) side_status(final_status);
 }
-
 
 void
 root_ready(void)
