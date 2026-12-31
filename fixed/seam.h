@@ -33,6 +33,7 @@ struct call {
     word self;
     word home;
     word given;
+    word outer;
     int keywords;
     int native;
     long argc;
@@ -65,7 +66,6 @@ enum scoped { SCOPED_LINE, SCOPED_MATCH };
 word side_scoped(enum scoped which);
 void side_scoped_set(enum scoped which, word v);
 int side_class_filled(word klass);
-int side_class_opened(word klass);
 void side_hold(word v, const word *list, long count);
 void side_shield(word);
 int side_arena(void);
@@ -113,7 +113,7 @@ int side_native(word klass, uint32_t name);
 void side_define(word klass, uint32_t name, void *body, int arity, enum access access, long index);
 void side_alias(word klass, uint32_t name, uint32_t old);
 void side_forget(word klass, uint32_t name, int whole);
-word side_block(void *body, word extra, uint32_t name);
+word side_block(void *body, word extra, uint32_t name, word given);
 int side_block_p(word v);
 word side_super(word home, word self, uint32_t name, long argc, const word *argv, word block, int keywords);
 
@@ -146,7 +146,11 @@ word side_shared(word space, uint32_t name);
 int side_shared_p(word space, uint32_t name);
 void side_shared_set(word space, uint32_t name, word value);
 word side_global(uint32_t name);
+word side_globals(void);
 void side_global_set(uint32_t name, word value);
+int side_global_bound(uint32_t name);
+void side_load(const char *path);
+void side_global_bind(uint32_t name, void *read, void *write);
 
 void side_native_add(const char *name, void *body, int argc);
 word far_call(struct call *call);

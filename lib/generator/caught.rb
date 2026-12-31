@@ -25,7 +25,7 @@ class Caught
     <<~C
       struct held_#{name} { long words[#{values.size}]; };
       extern VALUE #{shown}();
-      static VALUE body_#{name}(VALUE data) { long *words = ((struct held_#{name} *)data)->words; return ((VALUE (*)(#{(["long"] * values.size).join(", ")}))#{shown})(#{values.each_index.map { |index| "words[#{index}]" }.join(", ")}); }
+      static VALUE body_#{name}(VALUE data) { long *words = ((struct held_#{name} *)data)->words; VALUE (*volatile body)(#{(["long"] * values.size).join(", ")}) = (void *)#{shown}; return body(#{values.each_index.map { |index| "words[#{index}]" }.join(", ")}); }
       #{head}
       {
           struct held_#{name} held = {{ #{values.map { |value| "(long)#{value}" }.join(", ")} }};

@@ -4,10 +4,12 @@
 
 A generator that turns any RubyGem into what runs on PicoRuby, by mechanical rules, and keeps doing so while CRuby, PicoRuby and the RubyGems change.
 
-- Input: unmodified RubyGem packages, the CRuby at hand (its source and headers) and a revision of PicoRuby.
+- Input: unmodified RubyGem packages, the CRuby that `cruby.pin` fixes (its source and headers) and a revision of PicoRuby.
 - Output: code or a binary that runs on PicoRuby.
 - The same input gives the same output to the last byte, whenever it is made. Nobody decides or touches up anything in between.
 - The result is that standard Rails, unmodified and unpatched, works and can be used: the same output and exit status as on CRuby. A check that passes or a count that grows is not a result.
+
+`cruby.pin` is the one place that has the version and the revision of CRuby, and the generator and the checks read it there. "The CRuby at hand" below is this CRuby. When the source given or the CRuby that runs the generator is another one, it stops and says both. To take a new CRuby, change `cruby.pin` and generate again: no rule is touched. The pin keeps the output the same to the last byte. It is no reason to list classes or methods.
 
 ## Why
 
@@ -42,6 +44,7 @@ Both sides keep a String and an Array as a place and a length, so `fixed/` opens
 
 - What a source tells is made by the rules and is not written in `fixed/`.
 - What a method of Ruby or a function of CRuby does is written in neither part. It is generated from the source of CRuby.
+- The output may open a class or a module of PicoRuby again when it runs, String and all others, and add or replace methods. One rule for all classes, read from the sources, decides which methods, and no list of classes or methods does. What a method does is generated from the source of CRuby. The source of PicoRuby stays as it is.
 - An empty function that only lets things go on is not written. What cannot be made raises an error that says its name.
 - Two functions of one name mean that the one written by hand is too much. The link does not choose between them.
 - The output has no instructions, compiler, frames or stack of CRuby. PicoRuby compiles and runs all Ruby code. A String, an Array and the other values are PicoRuby's own.
@@ -125,7 +128,7 @@ A RubyGem and an mrbgem differ in where they are, in the C API they are written 
 - The output runs where only the system, the output and the work directory exist. CRuby and the sources are not there. A file that is needed at run time has to be in the output.
 - C and Apps give a copy of PicoRuby with a C function of a random name added, which counts the steps of its interpreter for each process and stops it when told. The process that is started as `bin/ruby` has to run the program itself, on that PicoRuby. A wrapper has to `exec`.
 - The checks catch mistakes, not every trick. People and Claude read the diff of each stage.
-- `PICORUBY_REVISION` chooses the revision, else the newest is taken. `CRUBY_SOURCE` chooses the source, else that of the running version is fetched. `CHECK_CACHE` chooses where they are kept, else a temporary directory outside the repository. The sandbox needs Linux with `unshare` and `nsenter`.
+- `PICORUBY_REVISION` chooses the revision, else the newest is taken. `CRUBY_SOURCE` chooses the source, else that of the pinned version is fetched, and either has to be the one in `cruby.pin`. `CHECK_CACHE` chooses where they are kept, else a temporary directory outside the repository. The sandbox needs Linux with `unshare` and `nsenter`.
 
 ## Work
 

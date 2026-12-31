@@ -7,6 +7,7 @@ require_relative "generator/cruby"
 require_relative "generator/interpreter"
 require_relative "generator/library"
 require_relative "generator/packages"
+require_relative "generator/pin"
 require_relative "generator/recipe"
 require_relative "generator/values"
 require_relative "generator/zone"
@@ -17,6 +18,7 @@ class Generator
   end
 
   def run
+    Pin.check(@cruby)
     FileUtils.mkdir_p(File.join(@output, "engine"))
     kept = ENV["GENERATOR_WORK"]
     Dir.mktmpdir do |work|

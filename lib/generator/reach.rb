@@ -1,0 +1,117 @@
+require_relative "answer"
+
+class Reach
+  WORD = /[A-Za-z_]\w*/
+  NEW = /\bstruct (R\w+) ?\*\)? ?(?:\w+ = )?[^;]{0,80}\w*new\w*obj\w*/i
+
+  def initialize(functions, final, methods, contents, asked, keeps, given, lost, facts)
+    @keeps = keeps
+    @near, @far = {}, {}
+    functions.each do |place, name, source|
+      @near[[place, name]] = source
+      @far[name] ||= [place, name] unless source.match?(/\A[^{]*\bstatic\b/)
+    end
+    @tests = functions.filter_map { |_, name, source| name if source[/\A[^{]*/].then { |head| head.match?(/\benum\s+ruby_value_type\b/) && !Unit.unadorned(head).match?(/\A[^(]*\bvoid\b/) } }.uniq
+    @shown = functions.flat_map { |_, _, source| source.scan(/\b(#{WORD})\s*=[^;"]{0,300}?"@\w+"/).flatten }.to_h { |name| [name, true] }
+    @final = final.to_h { |name| [name, true] }
+    @methods, @given, @lost, @facts = methods, given, lost, facts
+    @bodies, @opens, @fails, @names = {}, {}, {}, {}
+    widen(functions)
+    contents -= asked.filter_map { |name| made(name) }
+    @cast = /\(\s*(?:const\s+)?struct\s+(?:#{contents.join("|")})\s*\*\s*\)\s*(?<held>\((?:[^()]|\g<held>)*\)|#{WORD})|(?<behind>#{WORD})[\s)]*\+\s*sizeof\s*\(\s*struct\s+(?:#{contents.join("|")})\s*\)/
+  end
+
+  def shut
+    @near.keys.select { |key| @methods[key.last] && (opens?(key, self_of(key)) || fails?(key)) }
+  end
+
+  private
+
+  def settled?(name) = @methods[name] || @facts[name]
+
+  def widen(functions)
+    asks = functions.select { |_, _, source| Unit.unadorned(source[/\A[^{]*/]).match?(/\A[^(]*\b(?:bool|_Bool|int)\b[^(]*\([^,]*\)\s*\z/) }.uniq { |_, name, _| name }.map { |place, name, _| [place, name] }
+    loop do
+      more = asks.select { |key| !@tests.include?(key.last) && body(key).scan(/\breturn\b[^;]*/).any? { |told| !told.include?("&&") && calls(told).any? { |name, list| @tests.include?(name) && list.any? { |item| bare(item, names(key).first(1)) } } } }
+      break if more.empty?
+
+      @tests |= more.map(&:last)
+    end
+  end
+
+  def self_of(key) = { -1 => 2 }.fetch(@methods[key.last], 0)
+
+  def names(key) = @names[key] ||= Answer.parameters(@near[key]).map(&:first)
+
+  def body(key) = @bodies[key] ||= @near[key][/\{.*/m].to_s.gsub(/^#.*$/, "").gsub(/\s+/, " ")
+
+  def find(key, name)
+    return if @given[name]
+
+    near = [key.first, name]
+    @near.key?(near) ? near : @far[name]
+  end
+
+  def near?(key, name) = @near.key?([key.first, name])
+
+  def opens?(key, place)
+    mark = [key, place]
+    return @opens[mark] if @opens.key?(mark)
+
+    @opens[mark] = false
+    own = names(key)[place] or return false
+    held = aliases(body(key), own)
+    return false if calls(body(key)).none? { |name, _| ends?(key, name) } && calls(body(key)).any? { |name, list| @tests.include?(name) && list.any? { |item| bare(item, held) } }
+
+    @opens[mark] = body(key).to_enum(:scan, @cast).any? { ($~[:held] || $~[:behind]).scan(WORD).intersect?(held) } || hides?(key, held) || calls(body(key)).any? do |name, list|
+      list.each_index.any? { |index| bare(list[index], held) && !ends?(key, name) && (other = find(key, name)) && other != key && !settled?(name) && opens?(other, index) }
+    end
+  end
+
+  def hides?(key, held)
+    calls(body(key)).any? do |name, list|
+      @keeps.include?(name) && bare(list.first.to_s, held) && list[1].to_s.match?(/\A#{WORD}\z/) && !names(key).include?(list[1]) && list[1].start_with?("id") && !@shown[list[1]]
+    end
+  end
+
+  def made(name)
+    seen = [@far[name]].compact
+    seen.each do |key|
+      kind = body(key)[NEW, 1] and return kind
+      calls(body(key)).each { |inner, _| (other = find(key, inner)) && !seen.include?(other) and seen << other }
+    end
+    nil
+  end
+
+  def calls(text) = Answer.calls(text).flat_map { |name, list| [[name, list], *list.flat_map { |item| item.include?("(") ? calls(item) : [] }] }
+
+  def ends?(key, name) = @final[name] || @near[[key.first, name]].to_s[/\A[^{]*/].to_s.match?(/\b_*[Nn]oreturn_*\b/)
+
+  def bare(text, held) = held.include?(text.gsub(/\A[(\s]+|[)\s]+\z/, "").sub(/\A(?:VALUE|const VALUE|unsigned long)\s*\)\s*\(*\s*/, ""))
+
+  def aliases(text, own) = [own, *text.scan(/\b(#{WORD}) = \(*#{own}\)* ?[;,]/).flatten]
+
+  def fails?(key)
+    return @fails[key] if @fails.key?(key)
+
+    @fails[key] = false
+    @fails[key] = calls(straight(body(key))).any? { |name, _| @lost[name] && !near?(key, name) || (other = find(key, name)) && other != key && (@lost[other] || !settled?(name) && fails?(other)) }
+  end
+
+  def straight(text)
+    depth, line, lines, left = 0, [], [], false
+    text.scan(Unit::TOKEN) do |word|
+      depth -= 1 if word == "}"
+      left ||= %w[return goto].include?(word) && !line.join.match?(/\A\s*if\s*\(\s*!\s*#{WORD}\s*\)/)
+      line << word if depth == 1 && !"{}".include?(word)
+      depth += 1 if word == "{"
+      next unless depth == 1 && [";", "}"].include?(word)
+
+      lines << line.join.strip
+      break if left
+
+      line = []
+    end
+    lines.reject { |item| item.match?(/\A(?:else|if|while|for|do|case|switch)\b/) || item.match?(/&&|\|\||\?/) }.join("\n")
+  end
+end

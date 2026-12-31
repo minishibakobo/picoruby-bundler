@@ -3,6 +3,7 @@ require "open3"
 require "rbconfig"
 require "tmpdir"
 require "bundler"
+require_relative "../lib/generator/pin"
 
 module Inputs
   ROOT = File.expand_path("..", __dir__)
@@ -43,12 +44,18 @@ module Inputs
   end
 
   def cruby_source
-    return File.expand_path(ENV["CRUBY_SOURCE"]) if ENV["CRUBY_SOURCE"]
+    source = ENV["CRUBY_SOURCE"] ? File.expand_path(ENV["CRUBY_SOURCE"]) : fetched_cruby
+    Pin.check(source)
+    source
+  rescue Pin::Mismatch => error
+    raise Failure, error.message
+  end
 
-    placed(File.join(CACHE, "cruby", RUBY_VERSION)) do |partial|
+  def fetched_cruby
+    placed(File.join(CACHE, "cruby", Pin::REVISION)) do |partial|
       FileUtils.mkdir_p(partial)
       archive = "#{partial}.tar.gz"
-      shell("curl", "-fsSL", "-o", archive, "https://cache.ruby-lang.org/pub/ruby/#{RUBY_VERSION[/\A\d+\.\d+/]}/ruby-#{RUBY_VERSION}.tar.gz")
+      shell("curl", "-fsSL", "-o", archive, "https://cache.ruby-lang.org/pub/ruby/#{Pin::VERSION[/\A\d+\.\d+/]}/ruby-#{Pin::VERSION}.tar.gz")
       shell("tar", "xzf", archive, "-C", partial, "--strip-components=1")
       FileUtils.rm(archive)
     end

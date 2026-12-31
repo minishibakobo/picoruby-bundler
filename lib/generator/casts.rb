@@ -5,9 +5,9 @@ class Casts
   WORD = /\A[A-Za-z_]\w*\z/
   KIND = /\A\s*(?:(?:const|volatile|struct|union|enum|unsigned|signed|long|int|short|char|void|double|float|_Bool|restrict|__restrict)\s*|\w+(?:_t|_struct)\b\s*|VALUE\s*|ID\s*)[\w\s*]*\z/
 
-  def self.tags(units, base)
-    found = [*base].to_h { |name| [name, true] }
+  def self.tags(units, base, made: false)
     texts = units.flat_map { |unit| unit.pieces.select { |piece| %i[tag type].include?(piece.kind) } }.map(&:text).uniq
+    found = [*base, *(marked(units, texts) if made)].to_h { |name| [name, true] }
     loop do
       size = found.size
       texts.each do |text|
@@ -21,7 +21,21 @@ class Casts
     end
   end
 
-  def initialize(tags, noted)
+  def self.marked(units, texts)
+    heads = texts.filter_map { |text| text[/\bstruct\s+(\w+)\s*\{\s*(?:const\s+)?VALUE\s+flags\s*;/, 1] }
+    named = texts.filter_map { |text| [$2, $1] if text =~ /\Atypedef\s+(?:const\s+)?struct\s+(\w+)\s+(\w+)\s*;\z/ && heads.include?($1) }.to_h
+    makers = {}
+    casts = units.flat_map do |unit|
+      unit.functions.flat_map do |piece|
+        makers[piece.name] = true if piece.text.match?(/\A[^{(]*\bVALUE\s+#{piece.name}\s*\(/)
+        piece.text.scan(/\(\s*(?:const\s+)?(?:struct\s+)?(\w+)\s*(?:const\s*)?\*\s*\)\s*\(*\s*(\w+)\s*\(/)
+      end
+    end.uniq
+    casts.filter_map { |tag, maker| (named[tag] || (tag if heads.include?(tag))) if makers[maker] }.uniq
+  end
+
+  def initialize(tags, noted, hidden = [])
+    @hidden = hidden.to_h { |name| [name, true] }
     @noted = noted.to_h { |name| [name, true] }
     @beyond = /\A\s*\+\s*(?:sizeof|__builtin_offsetof)\s*\(\s*(?:struct\s+)?(?:#{tags.join("|")})\b/
     @open = /\A\(\s*(?:(?:const|volatile)\s+)*(?:struct\s+)?(#{tags.join("|")})\s*(?:const\s*)?\*\s*(?:(?:const|restrict|__restrict)\s*)*\)\z/
@@ -61,7 +75,7 @@ class Casts
     if (kind || inner.match?(/\A\(\s*VALUE\s*\)\z/)) && (stop = operand(last + 1, to))
       body = sequence(last + 1, stop)
       return ["#{inner}#{body}", stop] if body.match?(/\A\s*\(*\s*-?\d\w*\s*\)*\s*\z/)
-      return ["(#{inner}#{@noted[kind[1]] ? "root_note" : "root_view"}((unsigned long)(#{body}), sizeof(#{inner[1..-2].sub(/\*[^*]*\z/, "")})))", stop] if kind
+      return ["(#{inner}#{@noted[kind[1]] ? "root_note" : "root_view"}((unsigned long)(#{body}), #{@hidden[kind[1]] ? 0 : "sizeof(#{inner[1..-2].sub(/\*[^*]*\z/, "")})"}))", stop] if kind
       return ["root_name((unsigned long)(#{body}))", stop]
     end
     ["(#{sequence(place + 1, last)})", last + 1]

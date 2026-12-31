@@ -6,16 +6,30 @@ void empty_check(void) { RUBY_ASSERT(0); }
 VALUE whole_truth(void) { return ((any_name(list_given)) ? Qtrue : Qfalse); }
 VALUE whole_mark(void) { return ((RTEST(any_name(list_given))) ? Qtrue : Qfalse); }
 
-VALUE part_required(void)
+void part_loaded(void)
 {
-    int any_kept = any_inner(any_context, any_asked, list_given);
-    if (any_kept > any_tag) {
-        rest_jump
-    }
-    if (any_kept < 0) {
-        rest_failure
-    }
-    return ((any_kept) ? Qtrue : Qfalse);
+    const any_code *any_held = any_look(any_place);
+}
+
+ID part_last(void)
+{
+    while (!(any_id = any_name(any_frame)) && (any_frame = rest_step, !any_end(any_context, any_frame)));
+    return any_id;
+}
+
+void part_unset(void)
+{
+    any_var->any_data = 0;
+    any_var->any_getter = any_get;
+    any_var->any_setter = any_set;
+}
+
+VALUE whole_framed(void)
+{
+    rest_enter
+    any_kept = (*any_body)(list_given);
+    any_leave(any_context);
+    return any_kept;
 }
 
 VALUE part_caught(void)
@@ -128,4 +142,17 @@ VALUE part_sought(void)
         return any_kept;
     }
     return any_miss(list_rest);
+}
+
+static void
+part_lock(VALUE any_own)
+{
+    if (RB_FL_TEST(any_own, rest_flag)) { rb_raise(list_told); }
+    RB_FL_SET(any_own, rest_flag);
+}
+
+static void
+part_alloc(void)
+{
+    any_made = (*any_make)(any_klass);
 }

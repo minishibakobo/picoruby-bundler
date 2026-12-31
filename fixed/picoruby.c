@@ -1,6 +1,7 @@
 #include <mruby.h>
 #include <mruby/array.h>
 #include <mruby/class.h>
+#include <mruby/compile.h>
 #include <mruby/data.h>
 #include <mruby/error.h>
 #include <mruby/gc.h>
@@ -190,7 +191,8 @@ side_class_bearing(word klass, int able)
 {
     struct RClass *home = KLASS(klass);
     if (!able) MRB_UNDEF_ALLOCATOR(home);
-    else if (able > 1 || MRB_INSTANCE_TT(home) == 0 || MRB_INSTANCE_TT(home) == MRB_TT_OBJECT) MRB_SET_INSTANCE_TT(home, MRB_TT_CDATA);
+    else MRB_DEFINE_ALLOCATOR(home);
+    if (able && (able > 1 || MRB_INSTANCE_TT(home) == 0 || MRB_INSTANCE_TT(home) == MRB_TT_OBJECT)) MRB_SET_INSTANCE_TT(home, MRB_TT_CDATA);
 }
 
 void
@@ -216,15 +218,6 @@ side_class_filled(word klass)
 {
     enum mrb_vtype type = MRB_INSTANCE_TT(KLASS(klass));
     return type == MRB_TT_CDATA || type == MRB_TT_OBJECT || type <= MRB_TT_CPTR;
-}
-
-int
-side_class_opened(word klass)
-{
-    const struct RClass *opened[] = {mrb->string_class, mrb->array_class, mrb->integer_class, mrb->float_class, mrb->symbol_class};
-    size_t i;
-    for (i = 0; i < sizeof(opened) / sizeof(*opened); i++) if (KLASS(klass) == opened[i]) return 1;
-    return 0;
 }
 
 void side_keep(word v) { mrb_gc_register(mrb, value(v)); }
@@ -597,6 +590,7 @@ block_entry(mrb_state *state, mrb_value self)
     call.body = (void *)(uintptr_t)mrb_integer(mrb_proc_cfunc_env_get(mrb, 0));
     call.extra = mrb_proc_cfunc_env_get(mrb, 1).w;
     call.name = mrb_symbol(mrb_proc_cfunc_env_get(mrb, 2));
+    call.outer = mrb_proc_cfunc_env_get(mrb, 3).w;
     call.block = 1;
     call.arity = -1;
     return enter(&call, self);
@@ -626,13 +620,14 @@ side_forget(word klass, uint32_t name, int whole)
 }
 
 word
-side_block(void *body, word extra, uint32_t name)
+side_block(void *body, word extra, uint32_t name, word given)
 {
-    mrb_value env[3];
+    mrb_value env[4];
     env[0] = mrb_int_value(mrb, (mrb_int)(uintptr_t)body);
     env[1] = value(extra);
     env[2] = mrb_symbol_value(name);
-    return kept(mrb_obj_value(mrb_proc_new_cfunc_with_env(mrb, block_entry, 3, env)));
+    env[3] = value(given);
+    return kept(mrb_obj_value(mrb_proc_new_cfunc_with_env(mrb, block_entry, 4, env)));
 }
 
 int side_block_p(word v) { return mrb_proc_p(value(v)); }
@@ -742,7 +737,15 @@ side_zone_close(void)
 
 word side_variable(word v, uint32_t name) { return kept(mrb_iv_get(mrb, value(v), name)); }
 int side_variable_p(word v, uint32_t name) { return mrb_iv_defined(mrb, value(v), name); }
-void side_variable_set(word v, uint32_t name, word held) { mrb_iv_set(mrb, value(v), name, value(held)); }
+void
+side_variable_set(word v, uint32_t name, word held)
+{
+    struct RObject *object = mrb_obj_ptr(value(v));
+    unsigned frozen = object->frozen;
+    object->frozen = 0;
+    mrb_iv_set(mrb, value(v), name, value(held));
+    object->frozen = frozen;
+}
 word side_variable_remove(word v, uint32_t name) { return kept(mrb_iv_remove(mrb, value(v), name)); }
 
 struct walking {
@@ -773,5 +776,66 @@ void side_constant_remove(word space, uint32_t name) { mrb_const_remove(mrb, val
 word side_shared(word space, uint32_t name) { return kept(mrb_cv_get(mrb, value(space), name)); }
 int side_shared_p(word space, uint32_t name) { return mrb_cv_defined(mrb, value(space), name); }
 void side_shared_set(word space, uint32_t name, word held) { mrb_cv_set(mrb, value(space), name, value(held)); }
+void
+side_load(const char *path)
+{
+    mrb_ccontext *context = mrb_ccontext_new(mrb);
+    FILE *file = fopen(path, "rb");
+    struct RObject *error;
+    mrb_ccontext_filename(mrb, context, path);
+    context->capture_errors = TRUE;
+    if (!file) mrb_sys_fail(mrb, path);
+    mrb_load_detect_file_cxt(mrb, file, context);
+    fclose(file);
+    mrb_ccontext_free(mrb, context);
+    error = mrb->exc;
+    mrb->exc = NULL;
+    if (error) mrb_exc_raise(mrb, mrb_obj_value(error));
+}
+
 word side_global(uint32_t name) { return kept(mrb_gv_get(mrb, name)); }
+word side_globals(void) { return kept(mrb_f_global_variables(mrb, mrb_top_self(mrb))); }
 void side_global_set(uint32_t name, word held) { mrb_gv_set(mrb, name, value(held)); }
+
+static struct bound { uint32_t name; void *read, *write; } bounds[256];
+
+static mrb_value
+bound_call(int place, void *body, int arity, mrb_value held)
+{
+    struct call call = {0};
+    call.self = mrb_symbol_value(bounds[place].name).w;
+    call.home = call.given = mrb_nil_value().w;
+    call.body = body;
+    call.arity = call.argc = arity;
+    call.argv = (const word *)&held;
+    return value(far_call(&call));
+}
+
+#define BOUND(n) \
+    static mrb_value bound_read_##n(mrb_state *state) { return bound_call(0x##n, bounds[0x##n].read, 0, mrb_nil_value()); } \
+    static void bound_write_##n(mrb_state *state, mrb_value held) { bound_call(0x##n, bounds[0x##n].write, 1, held); }
+#define PAIR(n) { bound_read_##n, bound_write_##n },
+#define SIXTEEN(each, n) each(n##0) each(n##1) each(n##2) each(n##3) each(n##4) each(n##5) each(n##6) each(n##7) each(n##8) each(n##9) each(n##a) each(n##b) each(n##c) each(n##d) each(n##e) each(n##f)
+#define WHOLE(each) SIXTEEN(each, 0) SIXTEEN(each, 1) SIXTEEN(each, 2) SIXTEEN(each, 3) SIXTEEN(each, 4) SIXTEEN(each, 5) SIXTEEN(each, 6) SIXTEEN(each, 7) SIXTEEN(each, 8) SIXTEEN(each, 9) SIXTEEN(each, a) SIXTEEN(each, b) SIXTEEN(each, c) SIXTEEN(each, d) SIXTEEN(each, e) SIXTEEN(each, f)
+
+WHOLE(BOUND)
+
+static const struct { mrb_value (*read)(mrb_state *); void (*write)(mrb_state *, mrb_value); } pairs[] = { WHOLE(PAIR) };
+
+int
+side_global_bound(uint32_t name)
+{
+    int i;
+    for (i = 0; i < 256 && bounds[i].name; i++) if (bounds[i].name == name) return 1;
+    return 0;
+}
+
+void
+side_global_bind(uint32_t name, void *read, void *write)
+{
+    int i = 0;
+    while (i < 256 && bounds[i].name) i++;
+    if (i == 256) mrb_raisef(mrb, mrb_class_get(mrb, "NotImplementedError"), "more than 256 global variables of C: %n", name);
+    bounds[i] = (struct bound){ name, read, write };
+    mrb_gv_define_virtual(mrb, name, pairs[i].read, pairs[i].write);
+}
