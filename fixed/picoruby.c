@@ -450,30 +450,6 @@ side_list_set(word v, const word *values, long length)
     mrb_write_barrier(mrb, (struct RBasic *)ary);
 }
 
-void
-side_list_length(word v, long length)
-{
-    struct RArray *ary = mrb_ary_ptr(value(v));
-    unsigned int frozen = ary->frozen;
-    if (length == ARY_LEN(ary)) return;
-    ary->frozen = 0;
-    mrb_ary_resize(mrb, value(v), length);
-    ary->frozen = frozen;
-}
-
-void
-side_list_put(word v, long place, const word *values, long count)
-{
-    struct RArray *ary = mrb_ary_ptr(value(v));
-    unsigned int frozen = ary->frozen;
-    long i;
-    ary->frozen = 0;
-    mrb_ary_modify(mrb, ary);
-    ary->frozen = frozen;
-    for (i = 0; i < count; i++) ARY_PTR(ary)[place + i] = value(values[i]);
-    mrb_write_barrier(mrb, (struct RBasic *)ary);
-}
-
 size_t side_integer_bytes(word v, uint8_t *bytes, size_t length, int *sign) { return mrb_integer_to_bytes(mrb, value(v), bytes, length, sign); }
 word side_integer_new(const uint8_t *bytes, size_t length, int sign) { return kept(mrb_integer_from_bytes(mrb, bytes, length, sign)); }
 
@@ -724,29 +700,14 @@ alias_entry(mrb_state *state, mrb_value self)
 
 static mrb_value unset_entry(mrb_state *state, mrb_value self) { return mrb_obj_value(unset); }
 
-static int
-unable(word klass, mrb_value names)
-{
-    struct native *native;
-    mrb_int i;
-    for (i = 0; i < RARRAY_LEN(names); i++) {
-        mrb_sym name = mrb_symbol(RARRAY_PTR(names)[i]);
-        for (native = natives[name % 256]; native && native->name != name; native = native->next) ;
-        if (!native || root_unable(klass, native->body)) return 1;
-    }
-    return 0;
-}
-
 static mrb_value
 held_entry(mrb_state *state, mrb_value self)
 {
     mrb_sym name;
     mrb_bool single;
-    mrb_value own, names, all;
-    word home;
-    mrb_get_args(mrb, "onbAA", &own, &name, &single, &names, &all);
-    home = single ? mrb_singleton_class(mrb, own).w : own.w;
-    return mrb_bool_value(side_defined_here(home, name) && (unable(home, names) || (!root_near_own(own.w) && unable(home, all))));
+    mrb_value own;
+    mrb_get_args(mrb, "onb", &own, &name, &single);
+    return mrb_bool_value(side_defined_here(single ? mrb_singleton_class(mrb, own).w : own.w, name));
 }
 
 static void
@@ -757,7 +718,7 @@ natives_begin(void)
     mrb_gc_register(mrb, mrb_obj_value(unset));
     mrb_define_singleton_method(mrb, mrb_obj_ptr(door), "__native", native_entry, MRB_ARGS_ANY());
     mrb_define_singleton_method(mrb, mrb_obj_ptr(door), "__unset", unset_entry, MRB_ARGS_NONE());
-    mrb_define_singleton_method(mrb, mrb_obj_ptr(door), "__held", held_entry, MRB_ARGS_REQ(5));
+    mrb_define_singleton_method(mrb, mrb_obj_ptr(door), "__held", held_entry, MRB_ARGS_REQ(3));
     mrb_define_singleton_method(mrb, mrb_obj_ptr(door), "__alias", alias_entry, MRB_ARGS_REQ(2));
     mrb_gv_set(mrb, mrb_intern_cstr(mrb, "$__core"), door);
 }

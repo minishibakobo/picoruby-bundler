@@ -125,8 +125,6 @@ class Core
     @runners = members ? units.flat_map { |_, unit| unit.functions.filter_map { |piece| piece.name if piece.source && owners[piece.name] && answer.runner?(piece, members) } }.uniq.select { |name| pieces.keys.count { |_, other| other == name } == 1 }.sort : []
     units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :fails if piece.source && (answer.standing?(piece) || answer.reads?(piece) || (owners[piece.name] && answer.waits?(piece)) || reach.lost?([object, piece.name]) || reach.vain?([object, piece.name]) ||  (answer.hands[piece.name] && !@whole.include?(answer.hands[piece.name]))) } }
     units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :opens if piece.source && answer.twice.include?(piece.name) } }
-    @natives = @native.methods.flat_map(&:bodies).to_h { |name| [name, true] }
-    units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] ||= :fails if piece.source && @natives[piece.name] && !reach.works?([object, piece.name]) } }
     world.locks = answer.locks
     world.specials = Specials.new(world.brief, @picoruby.compilers, functions.reject { |_, _, source| source.match?(/\A[^{]*\bstatic\b/) }.to_h { |_, name, source| [name, Unit.unadorned(source[/\A[^{]*/]).strip] }).text
     units = Crew.map(units) { |object, unit| [object, finish(object, unit, given, owners)] }
@@ -347,7 +345,7 @@ class Core
 
   def lack(object, unit, owners)
     bare = unit.functions.select { |piece| blank?(piece) }.map(&:name)
-    unit.functions.select { |piece| (owners[piece.name] || @natives[piece.name]) && (@shut[[object, piece.name]] || bare.include?(piece.name)) }.each do |piece|
+    unit.functions.select { |piece| owners[piece.name] && (@shut[[object, piece.name]] || bare.include?(piece.name)) }.each do |piece|
       mark = { opens: TURN, strands: PART }[@shut[[object, piece.name]]]
       mark = LACK unless mark && piece.text.include?("root_owned((void *)#{piece.name},")
       unit.pieces << Unit::Piece.new("void *const #{label(mark, object, piece.name)} = (void *)#{piece.name};", :variable, label(mark, object, piece.name), piece.origin)
@@ -373,7 +371,7 @@ class Core
       break if wanted.sum { |_, list| list.size } == size
     end
     wanted.each do |name, list|
-      next if list.empty? || !(owners[name] || @natives[name])
+      next if list.empty? || !owners[name]
 
       unit.pieces << Unit::Piece.new("void *const #{label(MAKE, object, name)}[] = { (void *)#{name}, #{list.map { |place| "(void *)&#{place}, " }.join}0 };", :variable, label(MAKE, object, name), unit.pieces.find { |piece| piece.name == name }.origin)
     end

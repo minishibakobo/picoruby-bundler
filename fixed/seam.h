@@ -87,8 +87,6 @@ void side_text_adopt(word v, const struct bytes *bytes);
 void side_text_copy(word v, const struct bytes *bytes);
 void side_list(word v, const word **values, long *length);
 void side_list_set(word v, const word *values, long length);
-void side_list_length(word v, long length);
-void side_list_put(word v, long place, const word *values, long count);
 size_t side_integer_bytes(word v, uint8_t *bytes, size_t length, int *sign);
 word side_integer_new(const uint8_t *bytes, size_t length, int sign);
 
@@ -115,8 +113,6 @@ void side_forked(void);
 int side_lead(void (*body)(word *error), word *error);
 int side_ended(word *error);
 void root_ended(void);
-int root_unable(word klass, void *body);
-int root_near_own(word klass);
 void side_waits(const char *const *names);
 void side_titles(const char *const *names, const char *const *titles);
 void root_keep(uintptr_t *room);

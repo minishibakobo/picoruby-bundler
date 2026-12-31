@@ -150,6 +150,14 @@ A RubyGem and an mrbgem differ in where they are, in the C API they are written 
 - Write tools in Ruby or Shell. Write no comments in code. Reasons go in the commit message.
 - Read code structure with Prism.
 - A long run whose steps are fixed (`bin/generate`, a build of CRuby, PicoRuby or a RubyGem, a whole conversion, the checks) goes to a haiku subagent in the background. It gets the command, the file for all output and the file for the exit status, and it decides and fixes nothing. The main session does not wait for it with `sleep` or a loop, also not for a run it put in the background itself. It does other work that touches no file of the run, or ends its turn. A session that waits reads no correction, so work goes on in the wrong direction, and long output in it is wasted.
+- Before each push, read the whole diff again and answer these. What fails is put right first. When an unfinished state is pushed, what fails stands in the commit message.
+  1. Does each line added to `fixed/` meet both (a) and (b), and why?
+  2. How many functions does each added rule fit? A rule that fits one is the name of that one.
+  3. Is behavior or a text that a source has copied by hand?
+  4. When either source is written in another way tomorrow, does the output follow or does it stop with a name? It must not give another result silently.
+  5. How many lines did `fixed/` and the rules gain or lose? When `fixed/` grew, why can it not be made?
+  6. Was it written only to get past a stop?
+- At each stage a subagent that knows nothing of the work reads `CLAUDE.md` and the diff alone and answers the same. Check what it finds and put it right. That check A passes answers none of this.
 - When a run ends, read the exit status first and then only the lines of the log that are needed. Read the messages that have arrived at each stage.
 - Send no pull request, issue or comment to PicoRuby or mruby. Open a pull request here only when asked.
 - Report what was confirmed apart from what is assumed, and failures as they are.
