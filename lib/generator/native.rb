@@ -14,6 +14,7 @@ class Native
   def self.label(file, name) = "#{file}/#{name}"
 
   attr_reader :context
+  attr_writer :shut
 
   def initialize(units, machine, root)
     @root = root
@@ -95,6 +96,8 @@ class Native
   def visit(node, given, held)
     case node
     when Prism::DefNode
+      return edit(node.location.start_offset, node.location.end_offset, "nil") if !held && shut?(node)
+
       given = define(node, held)
     when Prism::AliasMethodNode
       guard(node, node.new_name.unescaped, false)
@@ -106,6 +109,12 @@ class Native
       held = false
     end
     node.compact_child_nodes.each { |child| visit(child, given, held) }
+  end
+
+  def shut?(node)
+    return false unless @shut&.any? && node.body.is_a?(Prism::StatementsNode)
+
+    node.body.body.any? { |item| item.is_a?(Prism::CallNode) && (name = named(item)) && @shut.include?(@rows.fetch(@file, {})[name.match?(INLINE) ? "_bi#{@source.byteslice(0, item.location.start_offset).b.count("\n") + 1}" : name]) }
   end
 
   def guard(node, name, single)

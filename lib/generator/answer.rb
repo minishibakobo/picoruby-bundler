@@ -55,6 +55,7 @@ class Answer
 
   def initialize(units, owners, makers, opened, contents, shapes, given, methods, instants)
     @instants = instants
+    @kinds = contents
     @direct = methods.select(&:direct)
     @content = /\bstruct\s+(?:#{contents.join("|")})\b/
     @opened = /\bstruct\s+(?:#{opened.join("|")})\s*\*/
@@ -76,6 +77,7 @@ class Answer
     walks
     makings
     fresh
+    handings
     typings
     values
     marks
@@ -122,7 +124,7 @@ class Answer
     told.filter_map { |piece, key| [piece.name, ends[key]] if ends[key] && names(piece).size == 1 }.to_h
   end
 
-  attr_reader :standers, :types
+  attr_reader :standers, :types, :hands
 
   def standing?(piece) = @standing[[piece.origin.to_s, piece.name]]
 
@@ -130,6 +132,18 @@ class Answer
     own = self_of(piece).first
     @owners[piece.name] && own && opening?(piece, names(piece).index(own))
   end
+
+  def runner?(piece, members)
+    @runner ||= {}
+    key = [piece.origin.to_s, piece.name]
+    return @runner[key] if @runner.key?(key)
+
+    @runner[key] = false
+    text = surely(piece)
+    @runner[key] = text.match?(/-> (?:#{members.join("|")})\b/) || nested(text).any? { |name, _| !@given[name] && !@facts[name] && (other = callee(piece, name)) && runner?(other, members) }
+  end
+
+  def unwraps?(piece, place) = opening?(piece, place)
 
   def locks = @locks ||= @functions.values.filter_map { |piece| seen("part_lock", body(piece))&.[](:flag) }.uniq.sort
 
@@ -625,7 +639,31 @@ class Answer
     end
   end
 
+  def folded(piece, own)
+    steps = body(piece)[2..-3].split(/(?<=;) /)
+    told = steps.pop.to_s[/\Areturn (.*) ;\z/, 1] or return
+    names = steps.map { |step| step.match(/\A(?:const )?(?:struct )?\w+ (?:\* )*(?<name>\w+) = (?<given>.*) ;\z/) }
+    return if names.any?(&:nil?)
+
+    names.reverse_each { |step| told = told.gsub(/(?<![\w.] )(?<!-> )\b#{step[:name]}\b/) { step[:given] } }
+    told.gsub(/(?<!-> )\b#{own}\b/, "@").delete("() ")
+  end
+
+  def same
+    asked = @direct.reject { |method| method.name.last }.flat_map do |method|
+      @near.fetch(method.bodies.first, []).filter_map { |piece| (own = names(piece)[1]) && names(piece).size == 2 && (told = folded(piece, own)) && told.include?("@") && [told, method.name.first] }
+    end.to_h
+    @functions.each_value do |piece|
+      next if @owners[piece.name] || result(piece) != "VALUE" || names(piece).size != 1 || piece.source.match?(/\A[^{]*\bstatic\b/)
+
+      own = names(piece).first
+      name = asked[folded(piece, own)] or next
+      @facts[piece.name] ||= Fact.new(piece.name, piece.source, "if (root_asks(#{own})) return root_ask(#{own}, #{name.dump}, 0, 0);", [])
+    end
+  end
+
   def asks
+    same
     @direct.each do |method|
       next if method.name.last
 
@@ -650,6 +688,25 @@ class Answer
     end
   end
 
+  def surely(piece) = (@surely ||= {}.compare_by_identity)[piece] ||= Reach.straight(piece.source[/\{.*/m].gsub(/^#.*$/, "").gsub(/\s+/, " ")).scan(Unit::TOKEN).reject { |word| word.match?(/\A\s/) }.join(" ")
+
+  def bares?(piece, place)
+    @bares ||= {}
+    key = [piece.origin.to_s, piece.name, place]
+    return @bares[key] if @bares.key?(key)
+
+    @bares[key] = false
+    own = names(piece)[place] or return false
+    text = surely(piece)
+    return @bares[key] = true if held.any? { |tag, word| text.match?(/\( (?:const )?struct #{tag} \* \) (?:\( )*(?:\w+ \( )?(?:\( )*#{own} (?:\) )+-> #{word}\b/) }
+
+    @bares[key] = nested(text).any? do |name, list|
+      list.each_index.any? { |index| list[index].delete("() ") == own && (other = callee(piece, name)) && bares?(other, index) }
+    end
+  end
+
+  def held = @held ||= @units.flat_map(&:pieces).filter_map { |piece| [$1, $2] if piece.kind == :tag && piece.text =~ /\Astruct\s+(\w+)\s*\{.*\bvoid\s*\*\s*(\w+)\s*;/m && @kinds.include?($1) }.uniq
+
   def nested(text) = calls(text).flat_map { |name, list| [[name, list], *nested(list.join(" , "))] }
 
   def opening?(piece, place)
@@ -661,8 +718,32 @@ class Answer
     return @opening[key] = true if place.zero? && @readers.include?(piece.name)
 
     own = names(piece)[place] or return false
+    return @opening[key] = true if bares?(piece, place)
+
     @opening[key] = nested(body(piece)).any? do |name, list|
       list.each_index.any? { |index| list[index].delete("() ") == own && (other = callee(piece, name)) && opening?(other, index) }
+    end
+  end
+
+  def handings
+    @hands = {}
+    @methods.each do |method|
+      next unless @owners[method.name] == -1
+
+      count, list, own = names(method)
+      found = body(method).match(/\A\{ VALUE (?<made>\w+) , (?<word>\w+) = [^;]* ; if \( #{count} > 0 \) \{ -- #{count} ; \k<word> = \* #{list} \+\+ ; \} \k<made> = (?<hand>\w+) \( #{own} , \k<word> , #{count} , #{list} , 0 \) ;/) or next
+      piece = callee(method, found[:hand])
+      seen = []
+      until piece.nil? || seen.include?(piece) || (made = body(piece).match(/\b(?<maker>#{@makers.join("|")}) \( (?<home>rb_c\w+) \)/))
+        seen << piece
+        name, given = calls(last(piece)).first
+        piece = name && given.first(4) == names(piece).first(4) ? callee(piece, name) : nil
+      end
+      next unless made && names(piece).size == 6 && !@facts[piece.name]
+
+      one, two, three, four, five, six = names(piece)
+      @hands[method.name] = made[:maker]
+      @facts[piece.name] = Fact.new(piece.name, piece.source, "extern unsigned long root_handed(void *, unsigned long, unsigned long, int, const unsigned long *, void *, int); if (root_makes(#{made[:home]})) { unsigned long handed = root_handed(#{Answer.label(method.name)}, #{one}, #{two}, #{three}, #{four}, (void *)#{five}, #{six}); if (handed) return handed; }", [method.name])
     end
   end
 

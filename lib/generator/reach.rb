@@ -43,6 +43,13 @@ class Reach
 
   def held(key, tag) = @near[key][/\A[^{]*/][/(?:#{tag.source})\s*\*\s*(\w+)/, 1]
 
+  def owned(words, &opener)
+    @opener = opener
+    @owned = @near.filter_map { |(_, name), _| name if names([_, name]).empty? && body([_, name]).match?(/\A\{ ?return \w+\(rb_c(?:#{words.join("|")})\b[^;]*\); ?\}\z/i) }.uniq
+  end
+
+  def never?(key) = @near.key?(key) && fails?(key)
+
   def works?(key) = !@near.key?(key) || !(kind(key).then { |kind| kind && kind != :opens } || stuck?(key))
 
   def shut
@@ -152,7 +159,16 @@ class Reach
     return @fails[key] if @fails.key?(key)
 
     @fails[key] = false
-    @fails[key] = calls(straight(body(key))).any? { |name, _| @lost[name] && !near?(key, name) || (other = find(key, name)) && other != key && (@lost[other] || !settled?(name) && fails?(other)) }
+    @fails[key] = calls(Reach.straight(body(key))).any? { |name, _| @lost[name] && !near?(key, name) || (other = find(key, name)) && other != key && (@lost[other] || !settled?(name) && fails?(other)) }
+    @fails[key] ||= calls(Reach.straight(body(key))).any? { |name, list| (other = find(key, name)) && list.each_index.any? { |index| owned?(key, list[index]) && @opener.call(other, index) } }
+  end
+
+  def owned?(key, item)
+    return true if (name = item[/\A(\w+) ?\( ?\)\z/, 1]) && @owned.include?(name)
+    return false unless item.match?(/\A#{WORD}\z/) && !names(key).include?(item)
+
+    given = body(key).scan(/\b#{item} = ([^;]*);/).flatten
+    given.any? && given.all? { |text| (made = calls(text).map(&:first)).any? && made.all? { |name| @owned.include?(name) } }
   end
 
   def strands?(key, place, bound)
@@ -193,7 +209,13 @@ class Reach
     lines.reject { |item| item.match?(/\A(?:else|if|while|for|do|case|switch)\b/) || item.match?(/&&|\|\||\?/) }.join("\n")
   end
 
-  def straight(text)
+  def self.always(line)
+    return line unless (round = line[/\A\s*(?:if|switch)\s*(?<round>\((?:[^()]|\g<round>)*\))/, "round"]) || line.match?(/\A\s*(?:else|if|while|for|do|case|switch)\b|&&|\|\||\?/)
+
+    "#{round.split(/&&|\|\||\?/).first};" if round
+  end
+
+  def self.straight(text)
     depth, line, lines, left = 0, [], [], false
     text.scan(Unit::TOKEN) do |word|
       depth -= 1 if word == "}"
@@ -207,6 +229,6 @@ class Reach
 
       line = []
     end
-    lines.reject { |item| item.match?(/\A(?:else|if|while|for|do|case|switch)\b/) || item.match?(/&&|\|\||\?/) }.join("\n")
+    lines.filter_map { |line| always(line) }.join("\n")
   end
 end

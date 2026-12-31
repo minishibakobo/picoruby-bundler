@@ -91,9 +91,14 @@ class Core
     gone = units.flat_map { |object, unit| unit.functions.select { |piece| piece.source && blank?(piece) && !@facts[piece.name]&.whole }.flat_map { |piece| [[object, piece.name], (piece.name unless piece.source.match?(/\A[^{]*\bstatic\b/))].compact } }
     away = [*missing(lost - given - made), *gone, *instants(units)].to_h { |name| [name, true] }
     reach = Reach.new(functions, final, owners, @tags - Core.opened - [base], asked, keeps, given_names, away, @facts.select { |_, fact| fact.whole || fact.methods.empty? })
+    pieces = units.flat_map { |object, unit| unit.functions.select(&:source).map { |piece| [[object, piece.name], piece] } }.to_h
+    reach.owned(@picoruby.maker.made.first.map { |name| name.delete_suffix("_class") }) { |key, place| pieces[key] && answer.unwraps?(pieces[key], place) }
+    @native.shut = @native.methods.flat_map(&:bodies).uniq.select { |name| pieces.keys.any? { |key| key.last == name && reach.never?(key) } }
     @shut = reach.shut
     @whole = whole(units, reach)
-    units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :fails if piece.source && (answer.standing?(piece) || answer.reads?(piece)) } }
+    _, members = running(units)
+    @runners = members ? units.flat_map { |_, unit| unit.functions.filter_map { |piece| piece.name if piece.source && owners[piece.name] && answer.runner?(piece, members) } }.uniq.select { |name| pieces.keys.count { |_, other| other == name } == 1 }.sort : []
+    units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :fails if piece.source && (answer.standing?(piece) || answer.reads?(piece) || (answer.hands[piece.name] && !@whole.include?(answer.hands[piece.name]))) } }
     world.locks = answer.locks
     world.specials = Specials.new(world.brief, @picoruby.compilers, functions.reject { |_, _, source| source.match?(/\A[^{]*\bstatic\b/) }.to_h { |_, name, source| [name, Unit.unadorned(source[/\A[^{]*/]).strip] }).text
     units = Crew.map(units) { |object, unit| [object, finish(object, unit, given, owners)] }
@@ -449,7 +454,7 @@ class Core
       piece.state[1].text = "{ #{fact.methods.map { |name| "extern void *const #{Answer.label(name)};" }.join(" ")} #{fact.text}"
       unit.assemble(piece)
     end
-    asked = (@facts.values.flat_map(&:methods) + @allocating + @whole).uniq
+    asked = (@facts.values.flat_map(&:methods) + @allocating + @whole + @runners).uniq
     unit.functions.select { |piece| asked.include?(piece.name) && piece.source && !piece.origin.to_s.end_with?(".h") }.each do |piece|
       label = Answer.label(piece.name)
       unit.pieces << Unit::Piece.new("void *const #{label} = (void *)#{piece.name};", :variable, label, piece.origin)
@@ -604,6 +609,8 @@ class Core
       void *const *const root_making[] = { #{[*makes, 0].join(", ")} };
       #{@allocating.map { |name| "extern void *const #{Answer.label(name)};" }.join("\n")}
       void *const *const root_allocating[] = { #{[*@allocating.map { |name| "&#{Answer.label(name)}" }, 0].join(", ")} };
+      #{(@runners - @allocating - @whole).map { |name| "extern void *const #{Answer.label(name)};" }.join("\n")}
+      void *const *const root_runners[] = { #{[*@runners.map { |name| "&#{Answer.label(name)}" }, 0].join(", ")} };
       #{@whole.map { |name| "extern void *const #{Answer.label(name)};" }.join("\n")}
       void *const *const root_whole[] = { #{[*@whole.map { |name| "&#{Answer.label(name)}" }, 0].join(", ")} };
       #{@standers.map { |label, _| "extern unsigned long *const #{label};" }.join("\n")}

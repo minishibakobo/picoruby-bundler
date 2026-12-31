@@ -548,7 +548,7 @@ number_view(word object, enum kind kind)
             side_integer_bytes(object, bytes, length, &sign);
         }
         bare = 1;
-        made = rb_integer_unpack(bytes, length, 1, 0, INTEGER_PACK_LITTLE_ENDIAN | INTEGER_PACK_FORCE_BIGNUM | (sign < 0 ? INTEGER_PACK_NEGATIVE : 0));
+        made = rb_integer_unpack(bytes, length, 1, 0, INTEGER_PACK_BIG_ENDIAN | INTEGER_PACK_FORCE_BIGNUM | (sign < 0 ? INTEGER_PACK_NEGATIVE : 0));
         if (bytes != small) free(bytes);
     }
     else {
@@ -567,7 +567,7 @@ number_close(struct view *view)
     if (view->kind == KIND_INTEGER) {
         size_t length = rb_absint_size(raw, NULL);
         uint8_t *bytes = malloc(length + 1);
-        int sign = rb_integer_pack(raw, bytes, length, 1, 0, INTEGER_PACK_LITTLE_ENDIAN);
+        int sign = rb_integer_pack(raw, bytes, length, 1, 0, INTEGER_PACK_BIG_ENDIAN);
         made = side_integer_new(bytes, length, sign < 0 ? -1 : 1);
         free(bytes);
     }
@@ -1076,6 +1076,19 @@ told(word klass)
 
 static struct own allocating;
 
+static int near_own(VALUE klass);
+extern void *const *const root_runners[];
+extern const struct root_stander { VALUE *const *place; const char *name; } root_standers[];
+
+static int
+running(word home, void *body)
+{
+    int i;
+    word klass = side_singleton_p(home) ? side_bearer(home) : home;
+    for (i = 0; root_standers[i].place; i++) if (**root_standers[i].place && outward(**root_standers[i].place) == klass) return listed(root_runners, body);
+    return 0;
+}
+
 static void
 define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access)
 {
@@ -1091,7 +1104,7 @@ define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access
         side_keep(home);
         own_name(&allocating);
     }
-    if (starting && (side_defined_here(home, name) || (!turned && side_singleton_p(home) && side_class_responds(home, name))) && (turned || listed(root_lacks, (void *)body) || makes_far((void *)body))) {
+    if (starting && (side_defined_here(home, name) || (!turned && near_own(klass) && !side_singleton_p(home) && !taken(home) && side_class_responds(home, name)) || (!turned && side_singleton_p(home) && side_class_responds(home, name))) && (turned || listed(root_lacks, (void *)body) || running(home, (void *)body) || makes_far((void *)body))) {
         entry = malloc(sizeof(struct own));
         entry->body = (void *)body;
         entry->home = home;
@@ -1860,6 +1873,29 @@ kind_for(VALUE type)
 int root_makes(VALUE klass) { return !bare && !SPECIAL_CONST_P(klass) && (!side_class_filled(outward(klass)) || told(outward(klass))); }
 VALUE root_new(VALUE klass) { return rb_class_new_instance(0, NULL, klass); }
 int root_asks(VALUE self) { return !bare && !(now->call && now->call->native && now->call->self == outward(self)) && !loose(self) && (SPECIAL_CONST_P(self) || !side_foreign_p(outward(self))) && told(side_real_class(side_class_of(outward(self)))); }
+static VALUE
+handed_count(VALUE yielded, VALUE extra, int argc, const VALUE *argv, VALUE block)
+{
+    VALUE (*count)(VALUE, VALUE, VALUE) = (VALUE (*)(VALUE, VALUE, VALUE))NUM2ULONG(rb_ary_entry(extra, 0));
+    VALUE list = rb_ary_entry(extra, 2);
+    return count(rb_ary_entry(extra, 1), NIL_P(list) ? 0 : list, Qnil);
+}
+
+VALUE
+root_handed(void *body, VALUE self, VALUE name, int argc, const VALUE *argv, void *count, int keywords)
+{
+    word me = outward(self), *words, block = side_constant(KIND_NIL);
+    struct own *entry = owner(body, me);
+    VALUE *list;
+    if (!entry) return 0;
+    list = ALLOCA_N(VALUE, argc + 1);
+    list[0] = name;
+    MEMCPY(list + 1, argv, VALUE, argc);
+    words = OUTWARD(argc + 1, list);
+    if (count) block = block_new(handed_count, rb_ary_new_from_args(3, ULONG2NUM((unsigned long)count), self, argc ? rb_ary_new_from_values(argc, argv) : Qnil));
+    return in(BACK(AWAY(side_send(me, own_name(entry), argc + 1, words, block, keywords))));
+}
+
 extern const void *const *const root_types[];
 
 void *
@@ -1877,7 +1913,6 @@ root_closed(VALUE self, const void *type)
 VALUE root_ask(VALUE self, const char *name, int argc, const VALUE *argv) { return rb_funcallv(self, rb_intern(name), argc, argv); }
 VALUE root_make(VALUE klass) { return allocate_far(klass); }
 
-extern const struct root_stander { VALUE *const *place; const char *name; } root_standers[];
 
 static word
 stander(word home)
