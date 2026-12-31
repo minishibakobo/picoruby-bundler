@@ -83,6 +83,7 @@ class Answer
     flagged
     typings
     values
+    parts
     marks
     places
     searches
@@ -133,7 +134,7 @@ class Answer
 
   def reads?(piece)
     own = self_of(piece).first
-    @owners[piece.name] && own && unwraps?(piece, names(piece).index(own))
+    @owners[piece.name] && own && (@marked.include?(piece.name) || seen("part_put", surely(piece))&.[](:self) == own || unwraps?(piece, names(piece).index(own)))
   end
 
   def runner?(piece, members)
@@ -270,11 +271,13 @@ class Answer
   end
 
   def marks
+    @marked = []
     answered("whole_mark") do |piece, target, own, words, extra|
       next if words.any? || extra.size != 1 || !extra.first.last.match?(MARK) || @owners[target.name] || target.source.match?(@opened)
 
       place, given = extra.first
       given = settled(given) or next
+      @marked |= [piece.name]
       sets(piece, target, extra.first.last)
       label = Answer.label(piece.name)
       fact = @facts[target.name] ||= Fact.new(target.name, target.source, +"", [])
@@ -791,7 +794,7 @@ class Answer
       next unless made[:self] == own && last(piece).match?(/\A\w+ \( #{own} , #{made[:kept]} \)\z/)
 
       @twice << piece.name
-      @facts[piece.name] = Fact.new(piece.name, piece.source, "extern int root_unmade(unsigned long); if (root_unmade(#{own}) && root_owned((void *)#{piece.name}, #{own})) return root_own((void *)#{piece.name}, #{own}, 0, (const unsigned long[]){0});", [])
+      @facts[piece.name] = Fact.new(piece.name, piece.source, "if (root_asks(#{own}) && root_owned((void *)#{piece.name}, #{own})) return root_own((void *)#{piece.name}, #{own}, 0, (const unsigned long[]){0});", [])
     end
   end
 
@@ -809,6 +812,22 @@ class Answer
 
       label = Answer.label(setter.name)
       @facts[piece.name] ||= Fact.new(piece.name, piece.source, "{ VALUE made = #{found[:maker]}; if (root_owned(#{label}, made)) return root_own(#{label}, made, 0, (const unsigned long[]){0}); }", [setter.name])
+    end
+  end
+
+  def parts
+    walks = @facts.each_value.select { |fact| fact.text.include?("root_walk(") }.to_h { |fact| [@near.fetch(fact.name).first.origin, fact] }
+    @functions.values.each do |piece|
+      if seen("whole_walked", body(piece)) && (fact = walks[piece.origin])
+        own = names(piece)
+        from = names(@near.fetch(fact.name).first)
+        text = fact.text.gsub(/\b(?:#{from.join("|")})\b/) { |word| own[from.index(word)] }.sub("return;", "return 0;")
+        @facts[piece.name] ||= Fact.new(piece.name, piece.source, text, fact.methods)
+      elsif (found = seen("whole_taken", body(piece))) && (fact = @facts[piece.name]) && (target = callee(piece, found[:name])) && !@facts[target.name]
+        own, key, value = names(target)
+        guard = fact.text[/\Aif \((root_owned\(\w+, )#{found[:self]}\)\)/, 1] or next
+        @facts[target.name] = Fact.new(target.name, target.source, "extern unsigned long #{piece.name}(unsigned long, unsigned long); if (#{guard}#{own})) { unsigned long taken = #{piece.name}(#{own}, *#{key}); if (taken == root_none) return 0; if (#{value}) *#{value} = taken; return 1; }", fact.methods)
+      end
     end
   end
 

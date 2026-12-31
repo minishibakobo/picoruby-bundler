@@ -1910,7 +1910,6 @@ root_handed(void *body, VALUE self, VALUE name, int argc, const VALUE *argv, voi
     return in(BACK(AWAY(side_send(me, own_name(entry), argc + 1, words, block, keywords))));
 }
 
-int root_unmade(VALUE self) { return root_asks(self) && !rb_get_alloc_func(rb_obj_class(self)); }
 extern const void *const *const root_types[];
 
 void *

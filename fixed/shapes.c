@@ -122,6 +122,32 @@ void part_flagged(void)
     FL_SET_RAW(any_kept, any_flag);
 }
 
+int whole_walked(void)
+{
+    if (any_split(any_self)) {
+        return any_near(any_self, any_step, any_given);
+    }
+    else {
+        return st_foreach(any_table(any_self), any_step, any_given);
+    }
+}
+
+VALUE whole_taken(void)
+{
+    st_data_t any_place = (st_data_t)any_key, any_kept;
+    if (any_name(any_self, &any_place, &any_kept)) {
+        return (VALUE)any_kept;
+    }
+    else {
+        return Qundef;
+    }
+}
+
+void part_put(void)
+{
+    FL_SET_RAW(any_self, rest_flag);
+}
+
 VALUE part_again(void)
 {
     any_kept = rb_obj_alloc(rb_obj_class(any_self));
