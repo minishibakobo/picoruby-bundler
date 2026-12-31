@@ -386,6 +386,19 @@ stamp(struct view *view, VALUE flags)
 
 extern const VALUE root_locks;
 
+#define MARKS (~(VALUE)0 << RUBY_FL_USHIFT)
+
+static VALUE lent_mark;
+
+static void
+lend(void)
+{
+    static const char text[] = "a text that is longer than what a String keeps inside itself, so that its bytes lie in another place";
+    VALUE owned = rb_str_buf_new(sizeof(text) * 64), borrowed = rb_str_new_static(text, sizeof(text) - 1);
+    lent_mark = ((struct RBasic *)root_view(borrowed, sizeof(struct RString)))->flags & ~((struct RBasic *)root_view(owned, sizeof(struct RString)))->flags & MARKS & (RUBY_FL_USER19 | (RUBY_FL_USER19 - 1)) & ~(RUBY_ENC_CODERANGE_MASK | RUBY_ENCODING_MASK);
+    if (lent_mark) side_text_lend();
+}
+
 static void
 text_open(struct view *view)
 {
@@ -397,7 +410,7 @@ text_open(struct view *view)
         if (side_frozen(view->object)) str->basic.flags |= RUBY_FL_FREEZE;
         return;
     }
-    stamp(view, T_STRING | (now_held.inside ? 0 : RSTRING_NOEMBED) | (str->basic.flags & root_locks));
+    stamp(view, T_STRING | (now_held.inside ? 0 : RSTRING_NOEMBED) | (now_held.lent ? lent_mark : 0) | (str->basic.flags & root_locks));
     str->len = now_held.length;
     if (now_held.inside) {
         memcpy(str->as.embed.ary, now_held.place, now_held.length);
@@ -443,6 +456,27 @@ handed(struct view *view, const char *place)
     return 0;
 }
 
+static int
+text_shared(struct view *view, const struct bytes *held, const struct bytes *bytes)
+{
+    struct RString *str = (struct RString *)BODY(view), *root;
+    struct view *other;
+    struct bytes given;
+    VALUE flags;
+    if (!lent_mark || held->length != bytes->length || held->reading != bytes->reading || held->place[held->length]) return 0;
+    other = inside(str->as.heap.aux.shared) ? VIEW(str->as.heap.aux.shared) : find(str->as.heap.aux.shared);
+    if (!other || other->kind != KIND_TEXT) return 0;
+    root = (struct RString *)BODY(other);
+    if (!(root->basic.flags & RSTRING_NOEMBED) || root->as.heap.ptr != bytes->place) return 1;
+    if (root->len != bytes->length) return 0;
+    text_reading(BODY(other), &given);
+    side_text_share(other->object, view->object, &given);
+    flags = root->basic.flags & (RUBY_ENC_CODERANGE_MASK | RSTRING_FSTR | RUBY_FL_FREEZE);
+    text_open(other);
+    root->basic.flags |= flags;
+    return 1;
+}
+
 static void
 text_close(struct view *view)
 {
@@ -456,16 +490,18 @@ text_close(struct view *view)
     text_reading(raw, &bytes);
     side_text(view->object, &held);
     given = heap && shared && !held.inside && bytes.place == held.place;
-    if (heap && !shared && bytes.place && bytes.place == held.place) {
+    if (given && text_shared(view, &held, &bytes)) ;
+    else if (heap && !shared && held.lent && bytes.place == held.place && bytes.length == held.length && bytes.reading == held.reading) ;
+    else if (heap && !shared && !held.lent && bytes.place && bytes.place == held.place) {
         bytes.room = str->as.heap.aux.capa;
         side_text_adopt(view->object, &bytes);
     }
-    else if (heap && !shared && bytes.place && !borrowed(bytes.place)) {
+    else if (heap && !shared && bytes.place && !(str->basic.flags & lent_mark) && !borrowed(bytes.place)) {
         bytes.room = str->as.heap.aux.capa;
         side_text_adopt(view->object, &bytes);
     }
     else if (given || view->born || (!heap && view->freed) || held.reading != bytes.reading || held.length != bytes.length || (bytes.length && memcmp(held.place, bytes.place, bytes.length))) {
-        if (!heap && !held.inside && held.place && !view->freed && !handed(view, held.place)) side_release(held.place);
+        if (!heap && !held.inside && held.place && !side_text_leave(view->object) && !view->freed && !handed(view, held.place)) side_release(held.place);
         side_text_copy(view->object, &bytes);
     }
     marks_close(view);
@@ -723,8 +759,6 @@ lasting(word object)
 {
     return side_kind(object) == KIND_FOREIGN ? side_foreign(object) : half_find(object);
 }
-
-#define MARKS (~(VALUE)0 << RUBY_FL_USHIFT)
 
 static struct view *
 view_open(word object)
@@ -1289,7 +1323,7 @@ rb_get_alloc_func(VALUE klass)
         if (!side_variable_p(home, maker())) continue;
         made = side_variable(home, maker());
         if (side_kind(made) == KIND_FALSE) return NULL;
-        return side_class_filled(outward(klass)) ? (rb_alloc_func_t)NUM2ULONG(in(made)) : allocate_far;
+        return side_class_filled(outward(klass)) ? (rb_alloc_func_t)NUM2ULONG(in(made)) : far_body((void *)NUM2ULONG(in(made)));
     }
     return allocate_far;
 }
@@ -2800,6 +2834,7 @@ begin(void)
     root_try(locale_meet, "locale");
     root_try(variables_meet, "variables");
     root_try(spaces_meet, "spaces");
+    root_try(lend, "lend");
     starting = 0;
     grown = 1;
     frame_leave(&frame, side_constant(KIND_NIL));

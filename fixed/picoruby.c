@@ -321,11 +321,16 @@ void side_class_set(word v, word klass) { mrb_basic_ptr(value(v))->c = KLASS(kla
 #define READING_MASK (READING_MOST << READING_SHIFT)
 mrb_static_assert(READING_MASK < 1 << 20);
 
+static int lending;
+
+void side_text_lend(void) { lending = 1; }
+
 void
 side_text(word v, struct bytes *bytes)
 {
     struct RString *str = mrb_str_ptr(value(v));
-    if (!RSTR_EMBED_P(str) && (str->flags & MRB_STR_TYPE_MASK) != MRB_STR_NORMAL) {
+    bytes->lent = lending && !RSTR_EMBED_P(str) && RSTR_SHARED_P(str) && !str->as.heap.ptr[str->as.heap.len];
+    if (!bytes->lent && !RSTR_EMBED_P(str) && (str->flags & MRB_STR_TYPE_MASK) != MRB_STR_NORMAL) {
         unsigned int frozen = str->frozen, range = RSTR_CODERANGE(str);
         str->frozen = 0;
         mrb_str_modify(mrb, str);
@@ -335,7 +340,7 @@ side_text(word v, struct bytes *bytes)
     bytes->place = RSTR_PTR(str);
     bytes->length = RSTR_LEN(str);
     bytes->inside = !!RSTR_EMBED_P(str);
-    bytes->room = RSTR_CAPA(str);
+    bytes->room = bytes->lent ? RSTR_LEN(str) : RSTR_CAPA(str);
     bytes->reading = RSTR_BINARY_P(str) ? (int)((str->flags & READING_MASK) >> READING_SHIFT) : READING_TEXT;
 }
 
@@ -347,10 +352,36 @@ text_marks(struct RString *str, const struct bytes *bytes)
     RSTR_CODERANGE_SET(str, MRB_STR_CODERANGE_UNKNOWN);
 }
 
+int
+side_text_leave(word v)
+{
+    struct RString *str = mrb_str_ptr(value(v)), *spare;
+    if (RSTR_EMBED_P(str) || !RSTR_SHARED_P(str)) return 0;
+    spare = mrb_str_ptr(mrb_str_new(mrb, NULL, 0));
+    spare->as.heap = str->as.heap;
+    RSTR_SET_TYPE(spare, SHARED);
+    RSTR_SET_TYPE(str, EMBED);
+    RSTR_SET_EMBED_LEN(str, 0);
+    return 1;
+}
+
+void
+side_text_share(word v, word from, const struct bytes *bytes)
+{
+    struct RString *str = mrb_str_ptr(value(v)), *spare = mrb_str_ptr(mrb_str_dup(mrb, value(from)));
+    side_text_leave(v);
+    str->as.heap = spare->as.heap;
+    RSTR_SET_TYPE(str, SHARED);
+    RSTR_SET_TYPE(spare, EMBED);
+    RSTR_SET_EMBED_LEN(spare, 0);
+    text_marks(str, bytes);
+}
+
 void
 side_text_adopt(word v, const struct bytes *bytes)
 {
     struct RString *str = mrb_str_ptr(value(v));
+    side_text_leave(v);
     RSTR_SET_TYPE(str, NORMAL);
     str->as.heap.ptr = bytes->place;
     str->as.heap.len = bytes->length;
@@ -363,6 +394,7 @@ side_text_copy(word v, const struct bytes *bytes)
 {
     struct RString *str = mrb_str_ptr(value(v));
     if (bytes->length <= RSTRING_EMBED_LEN_MAX) {
+        side_text_leave(v);
         RSTR_SET_TYPE(str, EMBED);
         if (bytes->length) memcpy(RSTR_EMBED_PTR(str), bytes->place, bytes->length);
         RSTR_EMBED_PTR(str)[bytes->length] = 0;

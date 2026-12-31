@@ -9,6 +9,7 @@ require_relative "twin"
 require_relative "specials"
 require_relative "ceded"
 require_relative "reach"
+require_relative "reads"
 require_relative "crew"
 require_relative "entry"
 require_relative "half"
@@ -50,6 +51,7 @@ class Core
     shapes = Unit.preprocess(File.join(FIXED, "shapes.c"), flags)
     Indexed.new(units.map(&:last), machine.map(&:last)) { |kind, text| Answer.seen(Answer.shapes(shapes), kind, text) }
     tags = @tags = Casts.tags(units.map(&:last), base, made: true)
+    Reads.new([*units, *machine].map(&:last), tags - Core.opened)
     world = World.new(units.map(&:last), machine.map(&:last), @cruby.root)
     @half = Half.new([*units, *machine].map(&:last), given, world.tags, world.types)
     @noted = Casts.tags(units.map(&:last), @half.narrowed)
