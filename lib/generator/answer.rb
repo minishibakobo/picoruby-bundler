@@ -104,6 +104,7 @@ class Answer
     reals
     throughs
     pins
+    looks
     lifts
     entries
     asks
@@ -628,6 +629,16 @@ class Answer
     end
   end
 
+  def looks
+    @functions.values.each do |piece|
+      next unless @given[piece.name] && (found = body(piece).match(/\A\{ return (?<inner>\w+) \( (?<list>\w+ , \w+) , (?<none>.+) \) ; \}\z/))
+      next unless names(piece).join(" , ") == found[:list] && found[:none].match?(/\bRUBY_Qnil\b/) && (target = callee(piece, found[:inner]))
+      next unless kinds(piece) == %w[VALUE ID] && names(target).size == 3
+
+      @facts[target.name] ||= Fact.new(target.name, target.source, "extern VALUE root_looked(VALUE, ID, VALUE); return root_looked(#{names(target).join(", ")});", [], true)
+    end
+  end
+
   def pins
     @functions.values.each do |piece|
       own, *rest = names(piece)
@@ -635,6 +646,9 @@ class Answer
 
       if rest.empty? && @given[piece.name] && (found = seen("part_pinned", body(piece))) && found[:own] == own && (target = callee(piece, found[:pin]))
         @facts[target.name] ||= Fact.new(target.name, target.source, "#{piece.name}(#{names(target).first}); return;", [], true)
+      end
+      if rest.empty? && seen("part_frozen", body(piece))&.[](:own) == own
+        @facts[piece.name] ||= Fact.new(piece.name, piece.source, "if (RB_FL_ABLE(#{own})) ((struct RBasic *)root_view(#{own}, sizeof(struct RBasic)))->flags |= RUBY_FL_FREEZE; return;", [], true)
       end
       found = seen("part_hooked", body(piece)) or next
       next unless rest.include?(found[:place]) && (target = callee(piece, found[:mark])) && seen("part_reached", body(target))

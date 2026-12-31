@@ -39,13 +39,13 @@ class Twin
   def asked(name)
     own = Answer.parameters(told[name]).map(&:first)
     target, list = tail(name)
-    return unless target && own.size == 3 && list.first(3) == own && list.size > 3
+    return unless target && own.size == 3 && (own - list).empty? && list.size > 3
 
     method = @entered.find do |other, _|
       next unless told[other] && other != name && (found = tail(other)) && found.first == target && found.last.size == list.size
-      next unless found.last.first(3) == Answer.parameters(told[other]).map(&:first)
 
-      list.zip(found.last).drop(3).all? { |one, two| one == two || (one.match?(/\A\d+\z/) && Answer.calls(two).any? { |_, given| given.empty? }) }
+      names = own.zip(Answer.parameters(told[other]).map(&:first)).to_h
+      list.zip(found.last).all? { |one, two| names.key?(one) ? names[one] == two : one == two || (one.match?(/\A\d+\z/) && Answer.calls(two).any? { |_, given| given.empty? }) }
     end
     "{ return rb_funcall_passing_block(#{own[2]}, rb_intern(#{method.last.dump}), #{own[0]}, #{own[1]}); }" if method
   end

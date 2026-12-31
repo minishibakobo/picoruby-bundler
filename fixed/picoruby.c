@@ -405,11 +405,27 @@ side_list_set(word v, const word *values, long length)
 size_t side_integer_bytes(word v, uint8_t *bytes, size_t length, int *sign) { return mrb_integer_to_bytes(mrb, value(v), bytes, length, sign); }
 word side_integer_new(const uint8_t *bytes, size_t length, int sign) { return kept(mrb_integer_from_bytes(mrb, bytes, length, sign)); }
 
+static mrb_value
+pass(mrb_value self, uint32_t name, long argc, const word *argv, mrb_value words, mrb_value block)
+{
+    static mrb_value way;
+    static int made;
+    mrb_value list[5] = {self, mrb_symbol_value(name), mrb_ary_new_from_values(mrb, argc, LIST(argv)), words, block};
+    if (!made) {
+        way = mrb_load_string(mrb, "->(a, b, c, d, e) { a.__send__(b, *c, **d, &e) }");
+        if (mrb->exc) mrb_exc_raise(mrb, mrb_obj_value(mrb->exc));
+        mrb_gc_register(mrb, way);
+        made = 1;
+    }
+    return mrb_yield_argv(mrb, way, 5, list);
+}
+
 word
 side_send(word self, uint32_t name, long argc, const word *argv, word block, int keywords)
 {
     mrb_value given = value(block);
-    if (keywords && argc > 0 && mrb_hash_p(value(argv[argc - 1])) && mrb_nil_p(given)) {
+    if (keywords && argc > 0 && mrb_hash_p(value(argv[argc - 1]))) {
+        if (!mrb_nil_p(given)) return kept(pass(value(self), name, argc - 1, argv, value(argv[argc - 1]), given));
         return kept(mrb_funcall_kw(mrb, value(self), name, argc - 1, LIST(argv), mrb_hash_dup(mrb, value(argv[argc - 1]))));
     }
     return kept(mrb_funcall_with_block(mrb, value(self), name, argc, LIST(argv), given));

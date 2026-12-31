@@ -16,7 +16,7 @@ class Cruby
 
   def prepare
     configure = File.join(@root, "configure")
-    File.exist?(File.join(@build, "Makefile")) || step(configure, *arguments, "CC=gcc", "optflags=-O1", "debugflags=-g0")
+    File.exist?(File.join(@build, "Makefile")) || step(configure, *arguments, "CC=gcc", "RUSTC=no", "optflags=-O1", "debugflags=-g0")
     @archive = variable("LIBRUBY_A")
     step("make", "-j#{Etc.nprocessors}", @archive)
     @plan = capture("make", "-n", "-B", @archive).gsub("\\\n", " ").lines

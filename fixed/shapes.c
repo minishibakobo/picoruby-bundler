@@ -188,6 +188,11 @@ void part_pinned(void)
     any_pin(any_own);
 }
 
+void part_frozen(void)
+{
+    any_change(any_own, RUBY_FL_FREEZE, 0);
+}
+
 void part_hooked(void)
 {
     any_var->any_data = (void *)any_place;

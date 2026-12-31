@@ -113,6 +113,7 @@ absent(const char *name)
 static uint32_t
 far_name(ID id)
 {
+    char nameless[32];
     size_t at;
     const char *text;
     if (far_count * 2 >= far_room) {
@@ -129,7 +130,10 @@ far_name(ID id)
     }
     for (at = (id * 11400714819323198485UL >> 20) % far_room; far_names[at].id; at = (at + 1) % far_room) if (far_names[at].id == id) return far_names[at].name;
     text = rb_id2name(id);
-    if (!text) absent("name");
+    if (!text) {
+        snprintf(nameless, sizeof(nameless), "__own_%lx", (unsigned long)id);
+        text = nameless;
+    }
     far_names[at].name = side_intern(text, (long)strlen(text));
     far_names[at].id = id;
     far_count++;
@@ -1928,6 +1932,7 @@ rb_freeze_singleton_class(VALUE obj)
     if (!SPECIAL_CONST_P(obj) && side_frozen(outward(obj))) side_freeze(outward(obj));
 }
 
+VALUE root_looked(VALUE obj, ID name, VALUE missing) { return side_variable_p(outward(obj), far_name(name)) ? in(side_variable(outward(obj), far_name(name))) : missing; }
 VALUE root_removed(VALUE obj, ID name, VALUE missing) { return side_variable_p(outward(obj), far_name(name)) ? in(side_variable_remove(outward(obj), far_name(name))) : missing; }
 VALUE rb_ivar_defined(VALUE obj, ID name) { return TRUTH(side_variable_p(outward(obj), far_name(name))); }
 VALUE rb_ivar_set(VALUE obj, ID name, VALUE val) { word v = outward(obj), held = outward(val); uint32_t far = far_name(name); settle(); side_variable_set(v, far, held); return val; }

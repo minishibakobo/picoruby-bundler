@@ -24,6 +24,7 @@ class Core
   OBJECTS = %w[cruby.o ordinary.o picoruby.o].freeze
   PRELUDE = File.join(FIXED, "window.h")
   ENTRY = /,\s*\(*\s*([A-Za-z_]\w*)\s*\)*\s*,\s*\(*\s*(-?\d+)\s*\)*\s*\)/
+  IDLE = /\A[^{(]*\bvoid\s+\w+\s*\([^{}]*\)\s*\{[\s;]*\}\s*\z/
   HOME = /\(\s*(\w+)[\s)]*,\s*\(*\s*(?:\w+\s*\(+\s*)?(?:"[^"]*"|\w+)[\s)]*,\s*\(*\s*([A-Za-z_]\w*)[\s)]*,\s*\(*\s*-?\d+\s*\)/
   WRAPPED = /\brb_data_typed_object_\w+\s*\(\s*\(*(rb_c\w+)[^;]*?&[\s(]*(\w+)/
   CLASS = /\b(\w+)\s*=\s*\(*\w+\s*\([^;"]*"\w+"[\s)]*,\s*\(*\s*([A-Za-z_]\w*)[\s)]*[,;]/
@@ -177,6 +178,8 @@ class Core
     unit.pieces.each { |piece| @half.narrow(piece) if piece.kind == :tag }
     outside = unit.pieces.select { |piece| %i[prototype variable].include?(piece.kind) && piece.text.include?("(") && piece.origin.to_s.start_with?("/") && !piece.origin.start_with?(@cruby.root) }.to_h { |piece| [piece.text[/(\w+)\s*\(/, 1], true] }
     inside = unit.functions.to_h { |piece| [piece.name, true] }
+    idle = unit.functions.select { |piece| piece.text.match?(IDLE) }.map(&:name)
+    idle = /(?<=[;{}])(\s*)(?:#{idle.join("|")})\s*\((?:[\w\s,.&*]|->|\w+\s*\(\s*\))*\)\s*;/ if idle.any?
     unit.pieces.each do |piece|
       next unit.drop(piece) if @cruby.replaced?(piece.origin) && piece.kind != :pragma
 
@@ -187,6 +190,7 @@ class Core
         piece.text, piece.kind, piece.state, piece.source = same.text, same.kind, Marshal.load(Marshal.dump(same.state)), same.source
         next
       end
+      piece.text = piece.text.gsub(idle) { "#{$1};" } if idle.is_a?(Regexp)
       turn(piece)
       unit.segment(piece)
       Core.open(piece, casts) unless piece.origin == PRELUDE
