@@ -1,5 +1,3 @@
-require "prism"
-
 class Recipe
   Part = Data.define(:name, :features, :brings, :runs)
 
@@ -58,7 +56,7 @@ class Recipe
 
   def parts
     @parts ||= begin
-      words = Dir.glob(File.join(@tree, "**", "mrbgem.rake")).sort.to_h { |file| [file, calls(Prism.parse_file(file).value).filter_map { |call| string(call) }] }
+      words = Dir.glob(File.join(@tree, "**", "mrbgem.rake")).sort.to_h { |file| [file, calls(Ruby::Prism.parse_file(file).value).filter_map { |call| string(call) }] }
       names = words.keys.map { |file| File.basename(File.dirname(file)) }
       words.map do |file, list|
         name = File.basename(File.dirname(file))
@@ -68,21 +66,21 @@ class Recipe
   end
 
   def brings(place)
-    written = Dir.glob(File.join(place, "mrblib", "**", "*.rb")).sort.flat_map { |file| tops(Prism.parse_file(file).value) }
+    written = Dir.glob(File.join(place, "mrblib", "**", "*.rb")).sort.flat_map { |file| tops(Ruby::Prism.parse_file(file).value) }
     defined = Dir.glob(File.join(place, "src", "**", "*.c")).sort.flat_map { |file| File.binread(file).scan(DEFINED).map { |kind, *words| [kind, words.compact.first] } }
     (written + defined).uniq
   end
 
   def tops(node)
-    return [[node.constant_path.is_a?(Prism::ConstantReadNode) ? node.class.name[/(\w+)Node/, 1].downcase : nil, node.constant_path.slice[/[A-Z]\w*/]]] if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
+    return [[node.constant_path.is_a?(Ruby::Prism::ConstantReadNode) ? node.class.name[/(\w+)Node/, 1].downcase : nil, node.constant_path.slice[/[A-Z]\w*/]]] if node.is_a?(Ruby::Prism::ClassNode) || node.is_a?(Ruby::Prism::ModuleNode)
 
     node.compact_child_nodes.flat_map { |child| tops(child) }
   end
 
-  def calls(node) = [*(node if node.is_a?(Prism::CallNode)), *node.compact_child_nodes.flat_map { |child| calls(child) }]
+  def calls(node) = [*(node if node.is_a?(Ruby::Prism::CallNode)), *node.compact_child_nodes.flat_map { |child| calls(child) }]
 
   def string(call)
     word = call.arguments&.arguments&.first
-    word.unescaped if word.is_a?(Prism::StringNode)
+    word.unescaped if word.is_a?(Ruby::Prism::StringNode)
   end
 end

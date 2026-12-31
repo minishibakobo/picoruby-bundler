@@ -1,4 +1,3 @@
-require "prism"
 require_relative "unit"
 
 class Native
@@ -43,16 +42,16 @@ class Native
     @order.reject! { |file| @rows.fetch(file, {}).any? && @starts[file] && lost[@starts[file]] }
   end
 
-  def methods = @methods ||= @rows.keys.flat_map { |file| found(file, Prism.parse_file(path(file)).value, nil, false) }
+  def methods = @methods ||= @rows.keys.flat_map { |file| found(file, Ruby::Prism.parse_file(path(file)).value, nil, false) }
 
   def found(file, node, home, single)
     case node
-    when Prism::ClassNode, Prism::ModuleNode then home = node.constant_path.slice.split("::").last
-    when Prism::SingletonClassNode then single = true
-    when Prism::DefNode
+    when Ruby::Prism::ClassNode, Ruby::Prism::ModuleNode then home = node.constant_path.slice.split("::").last
+    when Ruby::Prism::SingletonClassNode then single = true
+    when Ruby::Prism::DefNode
       @source, @file = File.read(path(file), encoding: "UTF-8"), file
       rows = calls(node).filter_map { |call| (name = named(call)) && [@rows[file][name.match?(INLINE) ? "_bi#{@source.byteslice(0, call.location.start_offset).b.count("\n") + 1}" : name], call] }.select(&:first)
-      last = node.body.is_a?(Prism::StatementsNode) ? node.body.body.reject { |item| item.is_a?(Prism::CallNode) && named(item) == "attr!" } : []
+      last = node.body.is_a?(Ruby::Prism::StatementsNode) ? node.body.body.reject { |item| item.is_a?(Ruby::Prism::CallNode) && named(item) == "attr!" } : []
       words = node.parameters ? [*node.parameters.requireds, *node.parameters.optionals].map { |item| item.name.to_s } : []
       direct = rows.size == 1 && last.size == 1 && last.first.equal?(rows.first.last) && (words.empty? || rows.first.last.arguments&.arguments.to_a.map(&:slice) == words) && !node.parameters&.keywords&.any?
       return [Method.new(home, [node.name.to_s, single || !node.receiver.nil?], rows.map(&:first).uniq, direct)]
@@ -85,7 +84,7 @@ class Native
   def text(file)
     source = File.read(path(file), encoding: "UTF-8")
     @source, @file, @edits = source, file, []
-    visit(Prism.parse(source).value, nil, false)
+    visit(Ruby::Prism.parse(source).value, nil, false)
     source = source.b
     @edits.each_with_index.sort_by { |edit, index| [-edit.from, -edit.upto, index] }.each { |edit, _| source[edit.from...edit.upto] = edit.text.b }
     source.force_encoding(Encoding::UTF_8)
@@ -95,26 +94,26 @@ class Native
 
   def visit(node, given, held)
     case node
-    when Prism::DefNode
+    when Ruby::Prism::DefNode
       return edit(node.location.start_offset, node.location.end_offset, "nil") if !held && shut?(node)
 
       given = define(node, held)
-    when Prism::AliasMethodNode
+    when Ruby::Prism::AliasMethodNode
       guard(node, node.new_name.unescaped, false)
-    when Prism::CallNode
+    when Ruby::Prism::CallNode
       return if primitive(node, given)
 
       held = true
-    when Prism::StatementsNode
+    when Ruby::Prism::StatementsNode
       held = false
     end
     node.compact_child_nodes.each { |child| visit(child, given, held) }
   end
 
   def shut?(node)
-    return false unless @shut&.any? && node.body.is_a?(Prism::StatementsNode)
+    return false unless @shut&.any? && node.body.is_a?(Ruby::Prism::StatementsNode)
 
-    node.body.body.any? { |item| item.is_a?(Prism::CallNode) && (name = named(item)) && @shut.include?(@rows.fetch(@file, {})[name.match?(INLINE) ? "_bi#{@source.byteslice(0, item.location.start_offset).b.count("\n") + 1}" : name]) }
+    node.body.body.any? { |item| item.is_a?(Ruby::Prism::CallNode) && (name = named(item)) && @shut.include?(@rows.fetch(@file, {})[name.match?(INLINE) ? "_bi#{@source.byteslice(0, item.location.start_offset).b.count("\n") + 1}" : name]) }
   end
 
   def guard(node, name, single)
@@ -137,23 +136,23 @@ class Native
   end
 
   def callers
-    found = @order.flat_map { |file| calls(Prism.parse_file(path(file)).value).filter_map { |node| mark(node, @rows.fetch(file, {}).keys) } }
-    [Prism::ConstantReadNode, NilClass].map { |kind| found.filter_map { |own, word| word if own == kind }.tally.max_by(&:last)&.first }
+    found = @order.flat_map { |file| calls(Ruby::Prism.parse_file(path(file)).value).filter_map { |node| mark(node, @rows.fetch(file, {}).keys) } }
+    [:constant, :bare].map { |kind| found.filter_map { |own, word| word if own == kind }.tally.max_by(&:last)&.first }
   end
 
-  def calls(node) = [*(node if node.is_a?(Prism::CallNode)), *node.compact_child_nodes.flat_map { |child| calls(child) }]
+  def calls(node) = [*(node if node.is_a?(Ruby::Prism::CallNode)), *node.compact_child_nodes.flat_map { |child| calls(child) }]
 
   def mark(node, rows)
     name = node.name.to_s
-    if node.receiver.is_a?(Prism::ConstantReadNode) then [Prism::ConstantReadNode, node.receiver.name] if rows.include?(name)
-    elsif node.receiver.nil? then (row = rows.find { |item| name.size > item.size && name.end_with?(item) }) && [NilClass, name.delete_suffix(row)]
+    if node.receiver.is_a?(Ruby::Prism::ConstantReadNode) then [:constant, node.receiver.name] if rows.include?(name)
+    elsif node.receiver.nil? then (row = rows.find { |item| name.size > item.size && name.end_with?(item) }) && [:bare, name.delete_suffix(row)]
     end
   end
 
-  def asks?(node) = node && ((node.is_a?(Prism::CallNode) && named(node)&.!=("attr!")) || node.compact_child_nodes.any? { |child| asks?(child) })
+  def asks?(node) = node && ((node.is_a?(Ruby::Prism::CallNode) && named(node)&.!=("attr!")) || node.compact_child_nodes.any? { |child| asks?(child) })
 
   def named(node)
-    if node.receiver.is_a?(Prism::ConstantReadNode) && node.receiver.name == @receiver then node.name.to_s
+    if node.receiver.is_a?(Ruby::Prism::ConstantReadNode) && node.receiver.name == @receiver then node.name.to_s
     elsif node.receiver.nil? && @opening && node.name.start_with?(@opening) then node.name.to_s.delete_prefix(@opening)
     end
   end

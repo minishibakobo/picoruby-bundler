@@ -1,5 +1,3 @@
-require "prism"
-
 class Library
   NATIVE = ".#{RbConfig::CONFIG.fetch("DLEXT")}"
   PREFIX = RbConfig::CONFIG.fetch("prefix")
@@ -44,7 +42,7 @@ class Library
     published?(feature) || ((path(feature) || native?(feature)) && asks?("require ARGV.shift; exit(ARGV.any? { |name| Object.const_defined?(name) })", feature, *names))
   end
 
-  def features(file) = asked(Prism.parse_file(file).value, file)
+  def features(file) = asked(Ruby::Prism.parse_file(file).value, file)
 
   private
 
@@ -72,16 +70,16 @@ class Library
   end
 
   def asked(node, file)
-    return [] if node.is_a?(Prism::DefNode)
+    return [] if node.is_a?(Ruby::Prism::DefNode)
 
     [*feature_of(node, file), *node.compact_child_nodes.flat_map { |child| asked(child, file) }]
   end
 
   def feature_of(node, file)
-    return unless node.is_a?(Prism::CallNode) && node.receiver.nil? && node.arguments&.arguments&.one?
+    return unless node.is_a?(Ruby::Prism::CallNode) && node.receiver.nil? && node.arguments&.arguments&.one?
 
     word = node.arguments.arguments.first
-    return unless word.is_a?(Prism::StringNode)
+    return unless word.is_a?(Ruby::Prism::StringNode)
 
     [relative(File.expand_path(word.unescaped, File.dirname(file))), word.unescaped].find { |feature| path(feature) || native?(feature) }
   end

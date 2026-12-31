@@ -1,5 +1,4 @@
 require "open3"
-require "prism"
 
 class Values
   Use = Data.define(:constant, :method, :word, :first)
@@ -7,13 +6,13 @@ class Values
   SAME = "same"
 
   def self.uses(tree)
-    Dir.glob(File.join(tree, "**", "mrblib", "**", "*.rb")).sort.flat_map { |file| read(Prism.parse_file(file).value) }.uniq
+    Dir.glob(File.join(tree, "**", "mrblib", "**", "*.rb")).sort.flat_map { |file| read(Ruby::Prism.parse_file(file).value) }.uniq
   end
 
   def self.read(node)
     found = case node
-            when Prism::CallNode then use(node.receiver, node.name, node.arguments&.arguments.to_a)
-            when Prism::CaseNode then node.conditions.flat_map(&:conditions).flat_map { |word| use(word, :===, [node.predicate]) }
+            when Ruby::Prism::CallNode then use(node.receiver, node.name, node.arguments&.arguments.to_a)
+            when Ruby::Prism::CaseNode then node.conditions.flat_map(&:conditions).flat_map { |word| use(word, :===, [node.predicate]) }
             else []
             end
     found + node.compact_child_nodes.flat_map { |child| read(child) }
@@ -21,7 +20,7 @@ class Values
 
   def self.use(receiver, method, arguments)
     pair = [receiver, *arguments]
-    constant = pair.find { |part| part.is_a?(Prism::ConstantReadNode) }
+    constant = pair.find { |part| part.is_a?(Ruby::Prism::ConstantReadNode) }
     word = pair.find { |part| part.respond_to?(:unescaped) || part.respond_to?(:value) }
     return [] unless pair.size == 2 && constant && word
 
@@ -74,10 +73,10 @@ class Values
     output, status = Open3.capture2(RbConfig.ruby, "--disable-gems", "-W0", "-e", program, binmode: true)
     abort("CRuby does not list its constants") unless status.success?
 
-    Marshal.load(output).reject { |_, _, text| named?(Prism.parse(text).value) }
+    Marshal.load(output).reject { |_, _, text| named?(Ruby::Prism.parse(text).value) }
   end
 
-  def named?(node) = node.is_a?(Prism::ConstantReadNode) || node.compact_child_nodes.any? { |child| named?(child) }
+  def named?(node) = node.is_a?(Ruby::Prism::ConstantReadNode) || node.compact_child_nodes.any? { |child| named?(child) }
 
   def ask(wanted)
     Dir.mktmpdir do |work|
