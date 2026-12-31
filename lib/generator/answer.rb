@@ -102,6 +102,8 @@ class Answer
     counted
     removed
     reals
+    throughs
+    pins
     lifts
     entries
     asks
@@ -590,6 +592,39 @@ class Answer
       next unless names(piece) == [found[:own]] && names(target).size == 1
 
       @facts[target.name] ||= Fact.new(target.name, target.source, "extern VALUE root_real(VALUE); return root_real(#{names(target).first});", [], true)
+    end
+  end
+
+  def throughs
+    called = @functions.values.flat_map { |piece| piece.source.scan(/,\s*(?:\w+\s*)?\(*\s*"((?:[^"\\]|\\.)+)"\s*\)*\s*,\s*\(*\s*(\w+)\s*\)*\s*,\s*\(*\s*\d+\s*\)/) }.to_h { |name, inner| [inner, name] }
+    called.each do |entry, name|
+      @near.fetch(entry, []).select { |piece| @owners[piece.name].to_i.positive? }.each do |piece|
+        own, *rest = names(piece)
+        found = body(piece).match(/\A\{ return (?<inner>\w+) \( #{own}(?<more>(?: , [^,;]+)+) \) ; \}\z/)
+        other = found && callee(piece, found[:inner]) or next
+        given = found[:more].split(" , ").drop(1)
+        first, *kinds = Answer.parameters(other.source).map { |word, text| [word, text.sub(/\b#{word}\b\s*\z/, "").strip] }
+        next unless result(other) == "VALUE" && [kinds.size, given.size].uniq == [rest.size] && kinds.any? { |_, kind| kind == "ID" }
+        next unless kinds.zip(rest, given).all? { |(_, kind), word, text| kind == "VALUE" ? text == word : kind == "ID" && text.match?(/\A\w+ \( #{word} \)\z/) }
+
+        list = kinds.map { |word, kind| kind == "ID" ? "rb_id2sym(#{word})" : word }.join(", ")
+        @facts[other.name] ||= Fact.new(other.name, other.source, "if (root_asks(#{first.first})) return root_ask(#{first.first}, \"#{name}\", #{rest.size}, (const unsigned long[]){#{list}});", [])
+      end
+    end
+  end
+
+  def pins
+    @functions.values.each do |piece|
+      own, *rest = names(piece)
+      next unless own && result(piece) == "void"
+
+      if rest.empty? && @given[piece.name] && (found = seen("part_pinned", body(piece))) && found[:own] == own && (target = callee(piece, found[:pin]))
+        @facts[target.name] ||= Fact.new(target.name, target.source, "#{piece.name}(#{names(target).first}); return;", [], true)
+      end
+      found = seen("part_hooked", body(piece)) or next
+      next unless rest.include?(found[:place]) && (target = callee(piece, found[:mark])) && seen("part_reached", body(target))
+
+      @facts[piece.name] ||= Fact.new(piece.name, piece.source, "if (#{found[:place]}) rb_gc_register_address(#{found[:place]});", [])
     end
   end
 

@@ -182,6 +182,24 @@ VALUE part_placed(void)
     if (RTEST(any_path)) return any_path;
 }
 
+void part_pinned(void)
+{
+    if (SPECIAL_CONST_P(any_own)) return;
+    any_pin(any_own);
+}
+
+void part_hooked(void)
+{
+    any_var->any_data = (void *)any_place;
+    rest_step
+    any_var->any_marker = any_mark;
+}
+
+void part_reached(void)
+{
+    if (any_place) rb_gc_mark_maybe(*any_place);
+}
+
 void part_shared(void)
 {
     any_store(&RBASIC(any_own)->flags, RBASIC(any_own)->flags | FL_SHAREABLE, list_way);

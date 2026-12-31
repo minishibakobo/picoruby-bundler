@@ -807,9 +807,11 @@ class World
     links = kinds.flat_map { |tag| members(tag).select { |_, kind| kinds.include?(kind) }.map { |name, kind| "the_#{tag}.#{name} = &the_#{kind};" } }
     landings = kinds.flat_map { |tag| members(tag).filter_map { |name, kind| [tag, name, kind] if kind && !kinds.include?(kind) && landing?(kind) } }
     links += landings.map { |tag, name, kind| "the_#{tag}.#{name} = &the_#{kind};" }
+    given = @units.flat_map(&:pieces).lazy.filter_map { |piece| reached(piece) if piece.name == @context && %i[prototype function].include?(piece.kind) }.first
+    grounds = given ? members(given).select { |_, kind| kind && !kinds.include?(kind) && landing?(kind) } : []
     body = <<~C
       extern void *root_carried(unsigned long, unsigned long, unsigned long);
-      #{[*kinds, *landings.map(&:last)].uniq.map { |tag| "static struct #{tag} the_#{tag};" }.join("\n")}
+      #{[*kinds, *landings.map(&:last), *grounds.map(&:last)].uniq.map { |tag| "static struct #{tag} the_#{tag};" }.join("\n")}
       #{@wanted.map { |item| item.function ? "struct #{item.tag} *#{item.name}(void) { return #{carried(item.tag) || "&the_#{item.tag}"}; }" : "#{"__thread " if item.text.match?(/\b(?:_Thread_local|__thread)\b/)}struct #{item.tag} *#{item.name} = &the_#{item.tag};" }.join("\n")}
       #{@plain.map { |piece| plain(piece.text) }.join("\n")}
       static void __attribute__((constructor)) join(void) { #{links.join(" ")} }
@@ -820,6 +822,7 @@ class World
       const unsigned long root_locks = #{[*@locks, 0].join(" | ")};
       #{"extern void *context_of(void) __asm__(\"#{@context}\");" if @context}
       void *root_context(void) { return #{@context ? "context_of()" : 0}; }
+      void root_land(void) { #{"struct #{given} *place = context_of(); if (!place) return; #{grounds.map { |name, kind| "if (!place->#{name}) place->#{name} = &the_#{kind};" }.join(" ")}" if grounds.any?} }
     C
     "#{known(unit, kept, body)}\n#{body}"
   end

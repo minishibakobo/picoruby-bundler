@@ -226,6 +226,7 @@ in(word v)
 
 static struct view *adopt(word v);
 static int filled(word v);
+static int far_filled(word v);
 static struct view *foreign(word v) { return side_foreign(v) ? side_foreign(v) : adopt(v); }
 static int ours(word v) { return side_kind(v) == KIND_FOREIGN && (side_foreign(v) || filled(v)); }
 
@@ -639,7 +640,7 @@ type_of(word object)
         if (i <= T_MASK) known[i].name = name, known[i].type = type;
         return type;
     }
-    return filled(object) ? T_DATA : T_OBJECT;
+    return filled(object) && (side_kind(object) == KIND_FOREIGN || !far_filled(object)) ? T_DATA : T_OBJECT;
 }
 
 static struct view *
@@ -904,7 +905,7 @@ frame_leave(struct frame *frame, word kept)
     addresses_hold();
     roots_hold();
     settle();
-    for (i = 0; i < frame->touched_count; i++) lasting(frame->touched[i])->holder = NULL;
+    for (i = 0; i < frame->touched_count; i++) if ((view = lasting(frame->touched[i]))) view->holder = NULL;
     free(frame->touched);
     while ((view = frame->views)) {
         VALUE raw = BODY(view);
@@ -1231,6 +1232,15 @@ rb_get_alloc_func(VALUE klass)
 }
 
 static int filled(word v) { return rb_get_alloc_func(in(side_real_class(side_class_of(v)))) != allocate_far; }
+
+static int
+far_filled(word v)
+{
+    rb_alloc_func_t make = rb_get_alloc_func(in(side_real_class(side_class_of(v))));
+    int i;
+    for (i = 0; i < far_maker_count; i++) if (far_bodies[i] == make) return 1;
+    return 0;
+}
 
 static uint32_t far_mark(void) { return side_intern("__far__", 7); }
 
@@ -1730,6 +1740,29 @@ rb_exc_raise(VALUE error)
 void rb_exc_fatal(VALUE exc) { rb_exc_raise(exc); }
 VALUE rb_exc_new_str(VALUE klass, VALUE text) { return rb_class_new_instance(1, &text, klass); }
 
+struct started { VALUE (*body)(void *); void *data; };
+
+static VALUE
+started_body(VALUE item, VALUE extra, int argc, const VALUE *argv, VALUE block)
+{
+    struct started *place = (struct started *)NUM2ULL(extra), started = *place;
+    free(place);
+    return started.body(started.data);
+}
+
+VALUE
+rb_thread_create(VALUE (*body)(void *), void *data)
+{
+    struct started *place = malloc(sizeof(struct started));
+    word home, made;
+    uint32_t name = side_intern("new", 3);
+    if (!place) rb_memerror();
+    *place = (struct started){body, data};
+    home = outward(rb_cThread);
+    made = block_new(started_body, ULL2NUM((uintptr_t)place));
+    return in(BACK(AWAY(side_send(home, name, 0, NULL, made, 0))));
+}
+
 void *rb_nogvl(void *(*body)(void *), void *data, rb_unblock_function_t *wake, void *wake_data, int flags) { return body(data); }
 void *rb_thread_call_with_gvl(void *(*body)(void *), void *data) { return body(data); }
 
@@ -2161,6 +2194,7 @@ bool rb_gc_impl_during_global_gc_p(void *space) { return side_collecting(); }
 void rb_gc_impl_make_zombie(void *space, VALUE obj, void (*release)(void *), void *data) { if (release) release(data); }
 
 void *root_context(void);
+void root_land(void);
 
 static word
 call_body(void *data)
@@ -2420,6 +2454,7 @@ root_ready(void)
     int i;
     for (i = 0; root_later[i]; i++) root_try(root_later[i], "Init");
     rb_set_end_proc(finish_look, Qnil);
+    root_land();
     side_finish(root_finish);
 }
 
