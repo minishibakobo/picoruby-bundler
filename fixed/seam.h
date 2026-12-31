@@ -99,6 +99,17 @@ word side_strand_resume(word fiber, int argc, const word *argv, void (*begin)(vo
 word side_strand_yield(int argc, const word *argv);
 word side_strand_now(void);
 int side_strand_alive(word fiber);
+int side_leave(void (*wake)(void *), void *extra);
+word side_return(void);
+int side_away(void);
+int side_seated(void);
+int side_known(void);
+void side_open(void);
+void side_forked(void);
+void side_waits(const char *const *names);
+void root_keep(uintptr_t *room);
+void root_back(const uintptr_t *room);
+void root_fresh(uintptr_t end);
 void side_raise(word v) __attribute__((noreturn));
 void side_raise_named(const char *klass, const char *text) __attribute__((noreturn));
 void side_argument_count(long given, int least, int most) __attribute__((noreturn));
@@ -112,7 +123,6 @@ void side_release(void *place);
 void side_barrier(word v);
 void side_collect(void);
 int side_collect_stop(int stop);
-int side_collecting(void);
 int side_dead(word v);
 void side_weight(ptrdiff_t change);
 

@@ -95,7 +95,7 @@ static struct { word from, into; } *forwards;
 static long forward_count;
 extern VALUE root_half(VALUE super);
 extern const struct root_lean { void *const *maker; VALUE *home; } root_leans[];
-extern const char *const root_spaces[];
+extern const char *const root_spaces[], *const root_waits[];
 VALUE rb_yield_splat(VALUE ary);
 
 static uint32_t maker(void) { return side_intern("__make__", 8); }
@@ -764,11 +764,26 @@ view_close(struct view *view)
     view->born = 0;
 }
 
+void root_leave(void);
+void root_return(void);
+
+static void *
+apart(void *(*open)(VALUE, size_t), VALUE v, size_t size)
+{
+    void *place;
+    root_return();
+    place = open(v, size);
+    root_leave();
+    return place;
+}
+
 void *
 root_view(VALUE v, size_t size)
 {
     struct view *view;
     if (SPECIAL_CONST_P(v)) absent("content of a value without content");
+    if (inside(v)) return (void *)v;
+    if (__builtin_expect(side_away(), 0)) return apart(root_view, v, size);
     if (loose(v)) return (void *)v;
     view = find(v);
     if (!view && ours(v)) {
@@ -795,6 +810,7 @@ root_note(VALUE v, size_t size)
 {
     struct view *view;
     if (SPECIAL_CONST_P(v)) absent("content of a value without content");
+    if (__builtin_expect(side_away(), 0)) return apart(root_note, v, size);
     if (loose(v)) return (void *)v;
     if (ours(v)) return root_view(v, size);
     view = half_open(v);
@@ -1039,7 +1055,19 @@ static word given(void) { return !now->call ? side_constant(KIND_NIL) : now->cal
 void root_load(VALUE path) { AWAY(side_load(StringValueCStr(path))); epoch++; }
 VALUE root_started(VALUE klass, int argc, const VALUE *argv) { return rb_class_new_instance(argc, argv, klass); }
 VALUE root_own(void *body, VALUE self, int argc, const VALUE *argv) { return own_with(body, self, argc, argv, given()); }
-int root_truth(void *body, VALUE self, int argc, const VALUE *argv) { return RTEST(own_with(body, self, argc, argv, side_constant(KIND_NIL))); }
+int
+root_truth(void *body, VALUE self, int argc, const VALUE *argv)
+{
+    int told;
+    if (__builtin_expect(side_away(), 0)) {
+        root_return();
+        told = root_truth(body, self, argc, argv);
+        root_leave();
+        return told;
+    }
+    return RTEST(own_with(body, self, argc, argv, side_constant(KIND_NIL)));
+}
+
 long root_count(void *body, VALUE self) { return NUM2LONG(own_with(body, self, 0, NULL, side_constant(KIND_NIL))); }
 
 extern void *const *const root_allocating[];
@@ -1701,6 +1729,13 @@ rb_block_call_kw(VALUE obj, ID mid, int argc, const VALUE *argv, rb_block_call_f
     return leap_over(sending_body, (VALUE)&sending, Qundef);
 }
 
+VALUE
+root_sent(VALUE obj, ID mid, int argc, const VALUE *argv, rb_block_call_func_t body, int least, int most, VALUE data)
+{
+    struct sending sending = {obj, mid, argc, argv, outward(root_counted(body, data, least, most)), 0};
+    return leap_over(sending_body, (VALUE)&sending, Qundef);
+}
+
 VALUE (rb_block_call)(VALUE obj, ID mid, int argc, const VALUE *argv, rb_block_call_func_t body, VALUE data) { return rb_block_call_kw(obj, mid, argc, argv, body, data, 0); }
 
 void
@@ -1779,8 +1814,59 @@ rb_thread_create(VALUE (*body)(void *), void *data)
     return in(BACK(AWAY(side_send(home, name, 0, NULL, made, 0))));
 }
 
-void *rb_nogvl(void *(*body)(void *), void *data, rb_unblock_function_t *wake, void *wake_data, int flags) { return body(data); }
-void *rb_thread_call_with_gvl(void *(*body)(void *), void *data) { return body(data); }
+static __thread struct { rb_unblock_function_t *body; void *data; } waking;
+
+void root_wake(rb_unblock_function_t *body, void *data) { waking.body = body; waking.data = data; }
+void root_leave(void) { side_leave(waking.body, waking.data); }
+
+void
+root_return(void)
+{
+    word error;
+    if (side_away() && (error = side_return())) side_raise(error);
+}
+
+void *
+rb_thread_call_with_gvl(void *(*body)(void *), void *data)
+{
+    void *result;
+    int away = side_away();
+    root_return();
+    result = body(data);
+    if (away) root_leave();
+    return result;
+}
+
+__attribute__((visibility("default"))) void root_opened(void) { side_open(); }
+int ruby_thread_has_gvl_p(void) { return side_seated(); }
+int ruby_native_thread_p(void) { return side_known(); }
+
+void
+root_keep(uintptr_t *room)
+{
+    settle();
+    room[0] = (uintptr_t)now;
+    room[1] = (uintptr_t)leaps;
+    room[2] = stack_end;
+}
+
+void
+root_back(const uintptr_t *room)
+{
+    now = (struct frame *)room[0];
+    leaps = (struct leap *)room[1];
+    stack_end = room[2];
+    epoch++;
+}
+
+void
+root_fresh(uintptr_t end)
+{
+    now = NULL;
+    leaps = NULL;
+    stack_end = end;
+    epoch++;
+}
 
 static void
 strand_begin(void (*step)(void *), void *data, word end)
@@ -1932,6 +2018,14 @@ rb_freeze_singleton_class(VALUE obj)
     if (!SPECIAL_CONST_P(obj) && side_frozen(outward(obj))) side_freeze(outward(obj));
 }
 
+VALUE
+root_named(VALUE klass, _Bool *lasting)
+{
+    VALUE path = rb_class_path(klass);
+    *lasting = RSTRING_LEN(path) > 0 && RSTRING_PTR(path)[0] != '#';
+    return *lasting ? path : Qnil;
+}
+
 VALUE root_looked(VALUE obj, ID name, VALUE missing) { return side_variable_p(outward(obj), far_name(name)) ? in(side_variable(outward(obj), far_name(name))) : missing; }
 VALUE root_removed(VALUE obj, ID name, VALUE missing) { return side_variable_p(outward(obj), far_name(name)) ? in(side_variable_remove(outward(obj), far_name(name))) : missing; }
 VALUE rb_ivar_defined(VALUE obj, ID name) { return TRUTH(side_variable_p(outward(obj), far_name(name))); }
@@ -2041,7 +2135,20 @@ VALUE root_inner_end(VALUE made) { inner = 0; return made; }
 int root_makes(VALUE klass) { return !bare && !inner && !SPECIAL_CONST_P(klass) && (!side_class_filled(outward(klass)) || told(outward(klass))); }
 VALUE root_new(VALUE klass) { return rb_class_new_instance(0, NULL, klass); }
 static int asked_near(VALUE self) { return !bare && !inner && !(now->call && now->call->native && now->call->self == outward(self)) && !loose(self) && (SPECIAL_CONST_P(self) || !side_foreign_p(outward(self))); }
-int root_asks(VALUE self) { return asked_near(self) && told(side_real_class(side_class_of(outward(self)))); }
+
+int
+root_asks(VALUE self)
+{
+    int told_it;
+    if (__builtin_expect(side_away(), 0)) {
+        root_return();
+        told_it = root_asks(self);
+        root_leave();
+        return told_it;
+    }
+    return asked_near(self) && told(side_real_class(side_class_of(outward(self))));
+}
+
 int root_beside(VALUE self) { return asked_near(self) && !taken(side_real_class(side_class_of(outward(self)))); }
 VALUE
 rb_obj_reveal(VALUE obj, VALUE klass)
@@ -2202,15 +2309,28 @@ rb_gc_impl_get_vm_context(void *space)
     return &context;
 }
 
-bool rb_gc_impl_during_gc_p(void *space) { return side_collecting(); }
+void rb_gc_impl_before_fork(void *space) { settle(); }
+void rb_gc_impl_after_fork(void *space, rb_pid_t pid) { if (pid == 0) side_forked(); }
+bool rb_gc_impl_during_gc_p(void *space) { return releasing || gathering; }
 void rb_gc_impl_start(void *space, bool full, bool now_mark, bool now_sweep, bool compact, bool global) { AWAY(side_collect()); epoch++; }
 void rb_gc_impl_gc_enable(void *space) { side_collect_stop(0); }
 void rb_gc_impl_gc_disable(void *space, bool finish) { side_collect_stop(1); }
 bool rb_gc_impl_gc_enabled_p(void *space) { return !side_collect_stop(-1); }
+bool rb_gc_impl_user_gc_disabled_p(void *space) { return side_collect_stop(-1); }
+
+bool
+rb_gc_impl_user_gc_disabled_set(void *space, bool stopped)
+{
+    bool was = side_collect_stop(-1);
+    side_collect_stop(stopped);
+    return was;
+}
+
 void rb_gc_impl_shutdown_call_finalizer(void *space) { AWAY(side_collect()); }
+bool rb_gc_impl_live_object_p(void *space, const void *obj) { return living((VALUE)obj); }
 bool rb_gc_impl_garbage_object_p(void *space, VALUE obj) { return !loose(obj) && side_dead(obj); }
 bool rb_gc_impl_multi_objspace_p(void) { return false; }
-bool rb_gc_impl_during_global_gc_p(void *space) { return side_collecting(); }
+bool rb_gc_impl_during_global_gc_p(void *space) { return releasing || gathering; }
 void rb_gc_impl_make_zombie(void *space, VALUE obj, void (*release)(void *), void *data) { if (release) release(data); }
 
 void *root_context(void);
@@ -2246,11 +2366,13 @@ far_call(struct call *call)
     struct leap *leap = leaps;
     int error;
     word result;
+    VALUE held = ready ? rb_errinfo() : Qnil;
     settle();
     frame_enter(&frame, call);
     result = side_protect(call_body, call, &error);
     leaps = leap;
     frame_leave(&frame, result);
+    if (error && ready) rb_set_errinfo(held);
     if (error) side_raise(result);
     return result;
 }
@@ -2518,6 +2640,7 @@ root_start(void *state)
 {
     stack_end = (word)given_words;
     side_begin(state);
+    side_waits(root_waits);
     side_zone_open();
     side_keep(opened = names_now());
 }

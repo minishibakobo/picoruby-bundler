@@ -71,6 +71,7 @@ class Answer
     @facts = {}
     @standing, @standers = {}, []
     @methods = owners.keys.sort.flat_map { |name| @near.fetch(name, []) }
+    regions
     truths
     outs
     counts
@@ -105,6 +106,7 @@ class Answer
     throughs
     pins
     looks
+    titles
     lifts
     entries
     asks
@@ -141,7 +143,7 @@ class Answer
     told.filter_map { |piece, key| [piece.name, ends[key]] if ends[key] && names(piece).size == 1 }.to_h
   end
 
-  attr_reader :standers, :types, :hands, :twice
+  attr_reader :likes, :standers, :types, :hands, :twice
   attr_writer :homes
 
   def inner
@@ -580,6 +582,25 @@ class Answer
 
   def kinds(piece) = Answer.parameters(piece.source || piece.text).map { |name, text| text.sub(/\b#{name}\b\s*\z/, "").strip }
 
+  REGION = /\bif \( (?<open>\w+) \( (?<own>\w+) , & (?<place>\w+) ,(?:(?!\bif \().)*?\b(?<leave>\w+) \( [^;{}]*\b\k<own> , \d+ \) ; (?<block>\{(?:[^{}]|\g<block>)*\}) ; (?<close>\w+) \( \k<own> , & \k<place> \) ;/
+
+  def regions
+    @functions.each_value do |piece|
+      next if piece.source.size > 10_000 || !(found = REGION.match(body(piece)))
+
+      open, leave, close = %w[open leave close].map { |word| callee(piece, found[word]) || @near.fetch(found[word], []).first }
+      next unless open && leave && close
+
+      wake, extra = Answer.parameters(open.source).each_cons(2).find { |(_, kind), (_, other)| other.match?(/\Avoid\s*\*/) && !kind.match?(/\bvoid\b/) }&.map(&:first)
+      next unless wake
+
+      @facts[open.name] ||= Fact.new(open.name, open.source, "extern void root_wake(void (*)(void *), void *); root_wake(#{wake}, #{extra});", [])
+      @facts[leave.name] ||= Fact.new(leave.name, leave.source, "extern void root_leave(void); root_leave(); return;", [], true)
+      @facts[close.name] ||= Fact.new(close.name, close.source, "extern void root_return(void); root_return();", [])
+    end
+    abort("the source of CRuby does not show where it waits without the lock of its VM") if @facts.empty?
+  end
+
   def counted
     @functions.values.each do |piece|
       next unless result(piece) == "VALUE" && kinds(piece) == @likes.fetch("like_counted")
@@ -636,6 +657,15 @@ class Answer
       next unless kinds(piece) == %w[VALUE ID] && names(target).size == 3
 
       @facts[target.name] ||= Fact.new(target.name, target.source, "extern VALUE root_looked(VALUE, ID, VALUE); return root_looked(#{names(target).join(", ")});", [], true)
+    end
+  end
+
+  def titles
+    @functions.values.each do |piece|
+      next unless @owners[piece.name] && names(piece).size == 1 && (found = seen("whole_named", body(piece))) && found[:own] == names(piece).first
+      next unless (target = callee(piece, found[:tell])) && kinds(target).first == "VALUE" && names(target).size == 2
+
+      @facts[target.name] ||= Fact.new(target.name, target.source, "extern VALUE root_named(VALUE, _Bool *); return root_named(#{names(target).join(", ")});", [], true)
     end
   end
 

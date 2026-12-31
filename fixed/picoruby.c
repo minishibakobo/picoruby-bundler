@@ -20,6 +20,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include "seam.h"
+#include <alloca.h>
+#include <pthread.h>
+#include <task.h>
+#include <time.h>
 #include <stdio.h>
 #include <ucontext.h>
 #include <unistd.h>
@@ -563,7 +567,6 @@ side_collect_stop(int stop)
     return held;
 }
 
-int side_collecting(void) { return mrb->gc.state != MRB_GC_STATE_ROOT; }
 int side_dead(word v) { return mrb_object_dead_p(mrb, mrb_basic_ptr(value(v))); }
 void side_weight(ptrdiff_t change) { mrb_gc_adjust_memory_usage(mrb, change); }
 
@@ -1249,3 +1252,5 @@ side_strand_alive(word fiber)
     struct strand *held = strand_of(value(fiber));
     return held ? !held->ended : mrb_test(mrb_fiber_alive_p(mrb, value(fiber)));
 }
+
+#include "seat.h"

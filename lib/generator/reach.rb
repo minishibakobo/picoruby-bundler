@@ -111,6 +111,13 @@ class Reach
 
   def self_of(key) = { -1 => 2 }.fetch(@methods[key.last], 0)
 
+  def entered(key)
+    own = names(key).compact
+    return body(key) if own.empty?
+
+    body(key).sub(/\bwhile ?\( ?(?:\w+ ?\()+ ?\(*(?:#{own.map { |name| Regexp.escape(name) }.join("|")})\)*[\s)]*\) ?(?<block>\{(?:[^{}]|\g<block>)*\})/) { $~[:block][1..-2] }
+  end
+
   def names(key) = @names[key] ||= Answer.parameters(@near[key]).map(&:first)
 
   def body(key) = @bodies[key] ||= @near[key][/\{.*/m].to_s.gsub(/^#.*$/, "").gsub(/\s+/, " ")
@@ -206,8 +213,8 @@ class Reach
     return @fails[key] if @fails.key?(key)
 
     @fails[key] = false
-    @fails[key] = calls(Reach.straight(body(key))).any? { |name, _| @lost[name] && !near?(key, name) || (other = find(key, name)) && other != key && (@lost[other] || !settled?(name) && fails?(other)) }
-    @fails[key] ||= calls(Reach.straight(body(key))).any? { |name, list| (other = find(key, name)) && list.each_index.any? { |index| owned?(key, list[index]) && @opener.call(other, index) } }
+    @fails[key] = calls(Reach.straight(entered(key))).any? { |name, _| @lost[name] && !near?(key, name) || (other = find(key, name)) && other != key && (@lost[other] || !settled?(name) && fails?(other)) }
+    @fails[key] ||= calls(Reach.straight(entered(key))).any? { |name, list| (other = find(key, name)) && list.each_index.any? { |index| owned?(key, list[index]) && @opener.call(other, index) } }
   end
 
   def owned?(key, item)
@@ -257,7 +264,7 @@ class Reach
   end
 
   def self.always(line)
-    return line unless (round = line[/\A\s*(?:if|switch)\s*(?<round>\((?:[^()]|\g<round>)*\))/, "round"]) || line.match?(/\A\s*(?:else|if|while|for|do|case|switch)\b|&&|\|\||\?/)
+    return line unless (round = line[/\A\s*(?:if|switch|while)\s*(?<round>\((?:[^()]|\g<round>)*\))/, "round"]) || line.match?(/\A\s*(?:else|if|while|for|do|case|switch)\b|&&|\|\||\?/)
 
     "#{round.split(/&&|\|\||\?/).first};" if round
   end

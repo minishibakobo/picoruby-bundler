@@ -193,6 +193,12 @@ void part_frozen(void)
     any_change(any_own, RUBY_FL_FREEZE, 0);
 }
 
+VALUE whole_named(void)
+{
+    _Bool any_flag;
+    return any_tell(any_own, &any_flag);
+}
+
 void part_hooked(void)
 {
     any_var->any_data = (void *)any_place;
@@ -271,4 +277,5 @@ part_alloc(void)
     any_made = (*any_make)(any_klass);
 }
 
+VALUE like_sent(VALUE any_own, ID any_name, int any_count, const VALUE *any_list, rb_block_call_func_t any_body, int any_least, int any_most, VALUE any_kept) { return any_kept; }
 VALUE like_counted(rb_block_call_func_t any_body, VALUE any_kept, int any_least, int any_most) { return any_kept; }

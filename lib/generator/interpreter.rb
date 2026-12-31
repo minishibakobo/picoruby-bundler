@@ -1,5 +1,6 @@
 require "etc"
 require_relative "maker"
+require_relative "waits"
 require "open3"
 require "shellwords"
 require "timeout"
@@ -38,6 +39,7 @@ class Interpreter
       __load_extension(File.join(__dir__, "core.so"), "root_ready")
       load File.join(__dir__, "values.rb")
       [*%<features>p, *ENV.delete("ENGINE_FIRST").to_s.split("\n")].each { |feature| require feature }
+      __load_extension(File.join(__dir__, "core.so"), "root_opened")
     rescue SystemExit => error
       exit!(error.status)
     rescue Exception => error
@@ -66,6 +68,8 @@ class Interpreter
   def maker = @maker ||= Maker.new(@source)
 
   def scripts = Dir.glob(File.join(@source, "mrbgems", "**", "mrblib", "**", "*.rb")).sort
+
+  def waits(border) = Waits.new(@source, border).list
 
   def compilers = Dir.glob(File.join(@source, "mrbgems", "*compiler*", "src", "*.c")).sort.map { |file| File.binread(file) }.uniq
 

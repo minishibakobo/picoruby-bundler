@@ -68,7 +68,6 @@ class Packages
     path = File.join(@home, file)
     FileUtils.mkdir_p(File.dirname(path))
     FileUtils.cp(File.join(home, file), path)
-    Library.lead(path) if file.end_with?(Library::NATIVE)
   end
 
   def start(spec, name)
