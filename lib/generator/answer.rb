@@ -28,7 +28,8 @@ class Answer
 
   def self.plain(text) = text[/\{.*\z/m].scan(Unit::TOKEN).reject { |word| word.match?(/\A\s/) }.join(" ")
 
-  def initialize(units, owners, makers, opened, shapes, given)
+  def initialize(units, owners, makers, opened, contents, shapes, given)
+    @content = /\bstruct\s+(?:#{contents.join("|")})\b/
     @opened = /\bstruct\s+(?:#{opened.join("|")})\s*\*/
     empty, shapes = shapes.functions.reject { |piece| piece.origin.to_s.end_with?(".h") }.partition { |piece| piece.name.start_with?("empty_") }
     @empty = empty.map { |piece| Answer.plain(piece.text)[2..-3] }.uniq
@@ -49,7 +50,10 @@ class Answer
     marks
     places
     searches
+    requires
   end
+
+  def seen(kind, text) = @shapes.filter_map { |name, pattern| pattern.match(text) if name.start_with?(kind) }.first
 
   private
 
@@ -70,12 +74,23 @@ class Answer
     piece.name.start_with?("whole_") ? /\A#{parts.join}\z/ : /#{parts.join}/
   end
 
-  def seen(kind, text) = @shapes.filter_map { |name, pattern| pattern.match(text) if name.start_with?(kind) }.first
-
   def add(piece, text, *methods)
-    return if @owners[piece.name] || @facts[piece.name] || piece.source.match?(@opened)
+    return if @owners[piece.name] || @facts[piece.name] || piece.source.match?(@opened) || !opens?(piece)
 
     @facts[piece.name] = Fact.new(piece.name, piece.source, text, methods.map(&:name))
+  end
+
+  def opens?(piece)
+    found = [piece]
+    found.each do |item|
+      return true if item.source.match?(@content)
+
+      item.source.scan(/\b([A-Za-z_]\w*)\s*\(/).flatten.uniq.each do |name|
+        inner = @functions[[item.origin.to_s, name]] || @near.fetch(name, []).find { |other| other.origin.to_s.end_with?(".h") }
+        found << inner if inner && !found.include?(inner)
+      end
+    end
+    false
   end
 
   def body(piece) = @bodies[piece] ||= @empty.reduce(Answer.plain(piece.source)) { |text, part| text.gsub("#{part} ", "") }
@@ -207,6 +222,32 @@ class Answer
       tells, gives = [pair, piece].map { |item| "((#{result(item)} (*)(#{Answer.parameters(item.source).map(&:last).join(", ")}))#{Answer.label(item.name)})(#{own[0..-2].join(", ")})" }
       add(target, "if (!#{own.last}) return #{tells} ? #{gives} : root_none;", pair, piece)
     end
+  end
+
+  def requires
+    @functions.each_value do |piece|
+      found = seen("part_required", body(piece)) or next
+      target = @functions[[piece.origin.to_s, found[:inner]]] or next
+      asked = @methods.find { |item| @owners[item.name] == 1 && item.origin == piece.origin && leads?(item, piece) } or next
+      own = names(target)[1]
+      @facts[target.name] ||= Fact.new(target.name, target.source, "{ int told; if (root_asked(#{Answer.label(asked.name)}, #{own}, &told)) return told; }", [asked.name])
+    end
+  end
+
+  def leads?(piece, target)
+    word = names(piece).last
+    seen = []
+    until piece.nil? || seen.include?(piece)
+      return true if piece.equal?(target)
+
+      seen << piece
+      name, list = calls(last(piece)).first
+      return false unless name && list.first.to_s.match?(/\b#{word}\b/)
+
+      piece = @functions[[piece.origin.to_s, name]]
+      word = names(piece).first if piece
+    end
+    false
   end
 
   def result(piece) = Unit.without(Unit.unadorned(piece.source[/\A[^{(]*/]), %w[static inline]).strip.delete_suffix(piece.name).strip

@@ -14,6 +14,8 @@ extern long root_count(void *, unsigned long);
 extern unsigned long root_present(void *, unsigned long, int, const unsigned long *);
 extern void root_walk(void *, void *, unsigned long, void *, unsigned long);
 extern const unsigned long root_none;
+extern void root_native(const char *, void *, int);
+extern unsigned long root_local(int);
 extern int root_near(unsigned long);
 extern unsigned long root_member(unsigned long, long);
 extern int root_owned(void *, unsigned long);

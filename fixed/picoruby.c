@@ -53,7 +53,14 @@ foreign_free(mrb_state *state, void *place)
 
 static const mrb_data_type foreign_type = {"foreign", foreign_free};
 
-void side_begin(void *state) { mrb = state; }
+static void natives_begin(void);
+
+void
+side_begin(void *state)
+{
+    mrb = state;
+    natives_begin();
+}
 
 enum kind
 side_kind(word v)
@@ -220,6 +227,7 @@ side_hold(word v, const word *list, long count)
     place->frozen = frozen;
 }
 
+void side_shield(word v) { kept(value(v)); }
 int side_arena(void) { return mrb_gc_arena_save(mrb); }
 
 void
@@ -429,6 +437,84 @@ side_native(word klass, uint32_t name)
     struct RClass *home = KLASS(klass);
     mrb_method_t method = mrb_method_search_vm(mrb, &home, name);
     return !MRB_METHOD_UNDEF_P(method) && MRB_METHOD_CFUNC_P(method);
+}
+
+static mrb_value method_entry(mrb_state *state, mrb_value self);
+
+int
+side_method(word klass, uint32_t name, void **body, word *home)
+{
+    struct RClass *place = KLASS(klass);
+    mrb_method_t method = mrb_method_search_vm(mrb, &place, name);
+    if (MRB_METHOD_UNDEF_P(method)) return 0;
+    *home = klass_word(place->tt == MRB_TT_ICLASS ? place->c : place);
+    *body = NULL;
+    if (MRB_METHOD_PROC_P(method)) {
+        struct RProc *proc = (struct RProc *)MRB_METHOD_PROC(method);
+        if (MRB_PROC_CFUNC_P(proc) && MRB_PROC_CFUNC(proc) == method_entry) *body = (void *)(uintptr_t)mrb_integer(MRB_PROC_ENV(proc)->stack[0]);
+    }
+    return 1;
+}
+
+static struct native { struct native *next; mrb_sym name; void *body; int argc; } *natives[256];
+static struct RObject *unset;
+
+void
+side_native_add(const char *name, void *body, int argc)
+{
+    struct native *native = malloc(sizeof(struct native));
+    native->name = mrb_intern_cstr(mrb, name);
+    native->body = body;
+    native->argc = argc;
+    native->next = natives[native->name % 256];
+    natives[native->name % 256] = native;
+}
+
+static mrb_value
+native_entry(mrb_state *state, mrb_value self)
+{
+    struct call call = {0};
+    struct native *native;
+    mrb_value *argv, block, given[16], own;
+    mrb_int argc, i;
+    mrb_sym name;
+    mrb_get_args(mrb, "no*&", &name, &own, &argv, &argc, &block);
+    for (native = natives[name % 256]; native && native->name != name; native = native->next) ;
+    if (!native || argc > 16) mrb_raisef(mrb, mrb_class_get(mrb, "NotImplementedError"), "%n is not on PicoRuby", name);
+    for (i = 0; i < argc; i++) given[i] = mrb_object_p(argv[i]) && mrb_obj_ptr(argv[i]) == unset ? mrb_undef_value() : argv[i];
+    call.native = 1;
+    call.body = native->body;
+    call.name = mrb->c->ci[-1].mid;
+    call.home = klass_word(mrb_vm_ci_target_class(mrb->c->ci - 1));
+    call.self = own.w;
+    call.given = block.w;
+    call.argc = argc;
+    call.argv = (const word *)given;
+    return value(far_call(&call));
+}
+
+static mrb_value unset_entry(mrb_state *state, mrb_value self) { return mrb_obj_value(unset); }
+
+static mrb_value
+held_entry(mrb_state *state, mrb_value self)
+{
+    mrb_sym name;
+    mrb_bool single;
+    mrb_value own;
+    mrb_get_args(mrb, "onb", &own, &name, &single);
+    return mrb_bool_value(side_defined_here(single ? mrb_singleton_class(mrb, own).w : own.w, name));
+}
+
+static void
+natives_begin(void)
+{
+    mrb_value door = mrb_obj_new(mrb, mrb->object_class, 0, NULL);
+    unset = mrb_obj_ptr(mrb_obj_new(mrb, mrb->object_class, 0, NULL));
+    mrb_gc_register(mrb, mrb_obj_value(unset));
+    mrb_define_singleton_method(mrb, mrb_obj_ptr(door), "__native", native_entry, MRB_ARGS_ANY());
+    mrb_define_singleton_method(mrb, mrb_obj_ptr(door), "__unset", unset_entry, MRB_ARGS_NONE());
+    mrb_define_singleton_method(mrb, mrb_obj_ptr(door), "__held", held_entry, MRB_ARGS_REQ(3));
+    mrb_gv_set(mrb, mrb_intern_cstr(mrb, "$__core"), door);
 }
 
 static mrb_value

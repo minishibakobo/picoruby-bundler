@@ -28,16 +28,23 @@ class Interpreter
     @given ||= Shellwords.split(File.read(@flags)).map { |word| word.match?(/\A-I[^\/]/) ? "-I#{File.expand_path(word[2..], @tree)}" : word } + ["-I#{File.join(@tree, "build", "host", "include")}"]
   end
 
-  def write(names)
+  def write(names, texts)
     build(names)
     program = choose(programs(@tree), @work)
     place(program)
-    File.write(File.join(@output, "engine", "values.rb"), leading + Values.new(program, Values.uses(@source)).text)
+    File.write(File.join(@output, "engine", "values.rb"), leading + texts.map { |name, text| own(name, text) }.join + Values.new(program, Values.uses(@source)).text)
   end
 
   private
 
-  def leading = "#{Library::PLACES.inspect}.each { |place| $LOAD_PATH.push(File.expand_path(\"../\#{place}\", __dir__)) }\n"
+  def leading = "#{Library::PLACES.inspect}.each { |place| $LOAD_PATH.push(File.expand_path(\"../\#{place}\", __dir__)) }\n__load_extension(File.join(__dir__, \"core.so\"), \"root_ready\")\n"
+
+  def own(name, text)
+    place = File.join(@output, "engine", "core")
+    FileUtils.mkdir_p(place)
+    File.write(File.join(place, "#{name}.rb"), text)
+    "eval(File.read(File.join(__dir__, \"core\", \"#{name}.rb\")), TOPLEVEL_BINDING, \"<internal:#{name}>\")\n"
+  end
 
   def build(names)
     File.write(@recipe, Recipe.new(@tree, @library, names, @flags).text)

@@ -2,7 +2,9 @@ require "fileutils"
 require_relative "answer"
 require_relative "casts"
 require_relative "crew"
+require_relative "entry"
 require_relative "half"
+require_relative "native"
 require_relative "unit"
 
 class Core
@@ -24,8 +26,10 @@ class Core
   def converted
     given = names_given.to_h { |name| [name, true] }
     units = Crew.map(@cruby.files) { |object, file| [object, Unit.preprocess(file, flags)] }
-    machine, units = units.partition { |_, unit| unit.pieces.any? { |piece| @cruby.machine?(piece.origin) } }
-    tags = Casts.tags(units.map(&:last), base)
+    machine, kept = units.partition { |_, unit| unit.pieces.any? { |piece| @cruby.machine?(piece.origin) } }
+    @native = Native.new(units.map(&:last), machine.map(&:last), @cruby.root)
+    units = kept
+    tags = @tags = Casts.tags(units.map(&:last), base)
     world = World.new(units.map(&:last), machine.map(&:last), @cruby.root)
     @half = Half.new([*units, *machine].map(&:last), given, world.tags, world.types)
     @noted = Casts.tags(units.map(&:last), @half.narrowed)
@@ -52,7 +56,11 @@ class Core
     agree(lost - given)
     owners = units.flat_map { |_, unit| entries(unit) }.to_h
     makers = units.flat_map { |_, unit| unit.functions.flat_map { |piece| piece.text.scan(MAKER).flatten } }.uniq
-    @facts = Answer.new(units.map(&:last), owners, makers, Core.opened, Unit.preprocess(File.join(FIXED, "shapes.c"), flags), given.to_h { |name| [name, true] }).facts
+    given_names = given.to_h { |name| [name, true] }
+    answer = Answer.new(units.map(&:last), owners, makers, Core.opened, @tags - closed - [base], Unit.preprocess(File.join(FIXED, "shapes.c"), flags), given_names)
+    @facts = answer.facts
+    world.entry = Entry.new(units.map(&:last), world.told, given_names, world.tags, world.types) { |kind, text| answer.seen(kind, text) }.text
+    world.context = @native.context
     units = Crew.map(units) { |object, unit| [object, finish(object, unit, given, owners)] }
     link(units, world, path)
   end
@@ -91,6 +99,8 @@ class Core
       part.text = casts.rewrite(part.text, values)
     end
   end
+
+  def texts = @native.texts
 
   attr_reader :half, :asked, :noted
 
@@ -377,6 +387,12 @@ class Core
     around.source.scan(/^\s*(\w+)\(\);/).flatten.flat_map { |name| name == center.name ? list : name }
   end
 
+  def later(units, first)
+    functions = units.flat_map { |_, unit| unit.functions.select(&:source) }
+    known = functions.select { |function| function.source.match?(/\A[^{]*\bvoid\s+Init_\w+\s*\(\s*void\s*\)/) }.map(&:name) - first
+    functions.reject { |function| first.include?(function.name) || known.include?(function.name) }.flat_map { |function| function.source.scan(/(?<=[;{}])\s*(\w+)\(\);/).flatten & known }.uniq
+  end
+
   def classes(units)
     units.flat_map { |_, unit| unit.pieces }.select { |piece| piece.kind == :variable && piece.origin.to_s.include?("/include/") }.filter_map { |piece| piece.text[/\bextern\b.*\bVALUE\s+(rb_[a-z]([A-Z]\w*))\s*;/, 1] }.uniq.sort
   end
@@ -390,15 +406,17 @@ class Core
 
   def ends(units, lost)
     list = starts(units) & symbols(units.map(&:first), "T")
+    more = later(units, starts(units)) & symbols(units.map(&:first), "T")
     kept = classes(units) & symbols(units.map(&:first), "DBRC")
     File.write("#{place("ends.o")}.c", <<~C)
       extern void absent(const char *) __attribute__((noreturn));
       extern const char *#{naming}(int);
       const char *(*const root_type_name)(int) = #{naming};
       #{lost.map { |name| "__attribute__((visibility(\"default\"))) void #{name}(void) { absent(\"#{name}\"); }" }.join("\n")}
-      #{list.map { |name| "extern void #{name}(void);" }.join("\n")}
+      #{[*list, *more].map { |name| "extern void #{name}(void);" }.join("\n")}
       #{kept.map { |name| "extern unsigned long #{name};" }.join("\n")}
       void (*const root_inits[])(void) = { #{list.join(", ")}, 0 };
+      void (*const root_later[])(void) = { #{[*more, 0].join(", ")} };
       const struct root_class { unsigned long *place; const char *name; } root_classes[] = { #{kept.map { |name| "{&#{name}, \"#{name.sub(/\Arb_[a-z]/, "")}\"}" }.join(", ")}, {0, 0} };
     C
     system("gcc", "-w", "-fno-builtin", "-fPIC", "-c", "-o", place("ends.o"), "#{place("ends.o")}.c", exception: true)
@@ -408,7 +426,8 @@ end
 class World
   Accessor = Struct.new(:name, :text, :tag, :function)
 
-  attr_reader :wanted, :tags, :types
+  attr_reader :wanted, :tags, :types, :told
+  attr_writer :entry, :context
 
   def initialize(units, machine, root)
     @root = root
@@ -424,6 +443,7 @@ class World
     end
     @written = machine.flat_map { |unit| included(unit).flat_map { |piece| piece.text.scan(/->\s*(\w+)\s*=[^=]/).flatten } }.uniq
     @wanted = []
+    @told = machine.flat_map(&:functions).select { |piece| Answer.parameters(piece.text).map(&:last).then { |list| list.size == 2 && list[0].match?(/\AVALUE\b/) && list[1].match?(/\AID\b/) } }.to_h { |piece| [piece.name, piece.text] }
     held = machine.flat_map { |unit| unit.pieces.select { |piece| made?(piece) }.filter_map { |piece| [unit, piece.name, reached(piece)] if reached(piece) } }
     tags = held.map(&:last).uniq
     @state = tags.select { |tag| tags.any? { |other| other != tag && (leads?(tag, other) || leads?(other, tag)) } }
@@ -491,6 +511,8 @@ class World
       #{@wanted.map { |item| item.function ? "struct #{item.tag} *#{item.name}(void) { return &the_#{item.tag}; }" : "#{"__thread " if item.text.match?(/\b(?:_Thread_local|__thread)\b/)}struct #{item.tag} *#{item.name} = &the_#{item.tag};" }.join("\n")}
       #{@plain.map { |piece| plain(piece.text) }.join("\n")}
       static void __attribute__((constructor)) join(void) { #{links.join(" ")} }
+      #{@entry}
+      void *root_context(void) { return #{@context ? "(void *)#{@context}()" : 0}; }
     C
   end
 

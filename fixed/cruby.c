@@ -32,8 +32,11 @@ struct view {
     int fresh;
     int born;
     int lasts;
+    word space[2];
     word object;
 } __attribute__((aligned(UNIT)));
+
+_Static_assert(offsetof(struct view, object) + sizeof(word) == sizeof(struct view), "root_name reads the object right before the body");
 
 struct frame {
     struct frame *below;
@@ -396,12 +399,13 @@ text_close(struct view *view)
     VALUE raw = BODY(view);
     struct RString *str = (struct RString *)raw;
     struct bytes held, bytes;
-    int heap = !!(str->basic.flags & RSTRING_NOEMBED), shared = !!(str->basic.flags & RUBY_ELTS_SHARED);
+    int heap = !!(str->basic.flags & RSTRING_NOEMBED), shared = !!(str->basic.flags & RUBY_ELTS_SHARED), given;
     memset(&bytes, 0, sizeof(bytes));
     bytes.place = heap ? str->as.heap.ptr : str->as.embed.ary;
     bytes.length = str->len;
     bytes.binary = text_index(raw);
     side_text(view->object, &held);
+    given = heap && shared && !held.inside && bytes.place == held.place;
     if (heap && !shared && bytes.place && bytes.place == held.place) {
         bytes.room = str->as.heap.aux.capa;
         side_text_adopt(view->object, &bytes);
@@ -410,12 +414,12 @@ text_close(struct view *view)
         bytes.room = str->as.heap.aux.capa;
         side_text_adopt(view->object, &bytes);
     }
-    else if (view->born || held.binary != bytes.binary || held.length != bytes.length || (bytes.length && memcmp(held.place, bytes.place, bytes.length))) {
+    else if (given || view->born || held.binary != bytes.binary || held.length != bytes.length || (bytes.length && memcmp(held.place, bytes.place, bytes.length))) {
         if (!heap && !held.inside && held.place) side_release(held.place);
         side_text_copy(view->object, &bytes);
     }
     marks_close(view);
-    if (heap || side_frozen(view->object)) {
+    if (heap) {
         VALUE flags = str->basic.flags & (RUBY_ENC_CODERANGE_MASK | RSTRING_FSTR);
         free(view->copy);
         view->copy = NULL;
@@ -657,6 +661,7 @@ half_merge(word from, word into)
     half_bind(view, into);
     if (side_variable_p(from, maker())) side_variable_set(into, maker(), side_variable(from, maker()));
     forwards = realloc(forwards, (forward_count + 1) * sizeof(*forwards));
+    side_keep(from);
     forwards[forward_count].from = from;
     forwards[forward_count++].into = into;
 }
@@ -861,6 +866,7 @@ frame_leave(struct frame *frame, word kept)
     long i;
     now = frame;
     bare = 0;
+    for (view = frame->views; view; view = view->line) side_shield(view->object);
     settle();
     for (i = 0; i < frame->touched_count; i++) hold(frame->touched[i]);
     addresses_hold();
@@ -1186,6 +1192,23 @@ rb_check_funcall_kw(VALUE recv, ID mid, int argc, const VALUE *argv, int kw)
 
 VALUE rb_check_funcall(VALUE recv, ID mid, int argc, const VALUE *argv) { return rb_check_funcall_kw(recv, mid, argc, argv, 0); }
 int rb_method_boundp(VALUE klass, ID id, int ex) { return side_class_responds(outward(klass), far_name(id)); }
+int
+root_method(VALUE klass, ID id, void **body, VALUE *home)
+{
+    word found = 0;
+    if (!side_method(outward(klass), far_name(id), body, &found)) return 0;
+    *home = in(found);
+    return 1;
+}
+
+void *
+root_scrap(unsigned long size)
+{
+    void *place = calloc(1, size);
+    discard(place);
+    return place;
+}
+
 int rb_method_basic_definition_p(VALUE klass, ID mid) { return side_native(outward(klass), far_name(mid)); }
 
 VALUE
@@ -1462,6 +1485,30 @@ const VALUE root_none = Qundef;
 
 void rb_jump_tag(int state) { rb_exc_raise(rb_errinfo()); }
 
+struct asking {
+    void *body;
+    VALUE argument;
+};
+
+static VALUE
+asked(VALUE data)
+{
+    struct asking *asking = (struct asking *)data;
+    return root_own(asking->body, rb_cObject, 1, &asking->argument);
+}
+
+int
+root_asked(void *body, VALUE argument, int *told)
+{
+    struct asking asking = {body, argument};
+    int state;
+    VALUE result;
+    if (!*own_place(body)) return 0;
+    result = rb_protect(asked, (VALUE)&asking, &state);
+    *told = state ? state : RTEST(result);
+    return 1;
+}
+
 struct telling {
     void *body;
     int argc;
@@ -1709,7 +1756,8 @@ call_body(void *data)
     VALUE (*body)(ANYARGS) = (VALUE (*)(ANYARGS))call->body;
     memset(argv, 0, 16 * sizeof(VALUE));
     for (i = 0; i < argc; i++) argv[i] = in(call->argv[i]);
-    if (call->block) result = ((rb_block_call_func_t)call->body)(argc ? argv[0] : Qnil, in(call->extra), argc, argv, in(call->given));
+    if (call->native) result = ((VALUE (*)(void *, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE))call->body)(root_context(), self, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], argv[8], argv[9], argv[10], argv[11], argv[12], argv[13]);
+    else if (call->block) result = ((rb_block_call_func_t)call->body)(argc ? argv[0] : Qnil, in(call->extra), argc, argv, in(call->given));
     else if (call->arity == -1) result = ((VALUE (*)(int, const VALUE *, VALUE))call->body)(argc, argv, self);
     else if (call->arity == -2) result = ((VALUE (*)(VALUE, VALUE))call->body)(self, rb_ary_new_from_values(argc, argv));
     else result = ((VALUE (*)(VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE, VALUE))body)(self, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], argv[8], argv[9], argv[10], argv[11], argv[12], argv[13], argv[14]);
@@ -1804,7 +1852,7 @@ root_enter(void (*body)(void))
 }
 
 extern void *__libc_stack_end;
-extern void (*const root_inits[])(void);
+extern void (*const root_inits[])(void), (*const root_later[])(void);
 
 struct root_class {
     VALUE *place;
@@ -1821,6 +1869,16 @@ classes_set(void)
         uint32_t name = side_intern(root_classes[i].name, (long)strlen(root_classes[i].name));
         if (side_constant_p(side_outermost(), name, 1)) *root_classes[i].place = side_constant_get(side_outermost(), name);
     }
+}
+
+void root_native(const char *name, void *body, int argc) { side_native_add(name, body, argc); }
+VALUE root_local(int index) { return in(now->call->argv[index]); }
+
+void
+root_ready(void)
+{
+    int i;
+    for (i = 0; root_later[i]; i++) root_try(root_later[i], "Init");
 }
 
 void

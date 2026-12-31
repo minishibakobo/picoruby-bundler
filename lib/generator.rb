@@ -40,7 +40,7 @@ class Generator
     compiler = compiler(core, cruby, zone.work)
     library.extend(cruby.extend(compiler))
     Packages.new(@rubygems, zone, compiler).write
-    interpreter.write(core.asked)
+    interpreter.write(core.asked, core.texts)
   end
 
   def compiler(core, cruby, work)

@@ -30,6 +30,7 @@ struct call {
     word home;
     word given;
     int keywords;
+    int native;
     long argc;
     const word *argv;
 };
@@ -59,6 +60,7 @@ word side_scoped(enum scoped which);
 void side_scoped_set(enum scoped which, word v);
 int side_class_filled(word klass);
 void side_hold(word v, const word *list, long count);
+void side_shield(word);
 int side_arena(void);
 void side_arena_back(int arena, word kept);
 int side_frozen(word v);
@@ -99,6 +101,7 @@ void side_weight(ptrdiff_t change);
 int side_defined_here(word klass, uint32_t name);
 int side_responds(word v, uint32_t name);
 int side_class_responds(word klass, uint32_t name);
+int side_method(word klass, uint32_t name, void **body, word *home);
 int side_native(word klass, uint32_t name);
 void side_define(word klass, uint32_t name, void *body, int arity, enum access access);
 void side_alias(word klass, uint32_t name, uint32_t old);
@@ -136,6 +139,7 @@ void side_shared_set(word space, uint32_t name, word value);
 word side_global(uint32_t name);
 void side_global_set(uint32_t name, word value);
 
+void side_native_add(const char *name, void *body, int argc);
 word far_call(struct call *call);
 void far_release(void *place);
 
