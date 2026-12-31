@@ -1651,6 +1651,24 @@ root_alike(VALUE one, VALUE two)
     return TRUTH(count == other && !memcmp(left, right, count * sizeof(word)));
 }
 
+VALUE
+root_traced(void *list, VALUE self, int argc, const VALUE *argv, int least)
+{
+    VALUE level = argc ? argv[0] : INT2FIX(least), given[2], found;
+    long i;
+    if (FIXNUM_P(level)) {
+        given[0] = FIX2LONG(level) < 0 ? level : LONG2FIX(FIX2LONG(level) + 1);
+        given[1] = argc > 1 ? argv[1] : Qnil;
+        found = root_own(list, self, argc > 1 ? 2 : 1, given);
+    }
+    else {
+        given[0] = INT2FIX(1);
+        found = rb_ary_aref(1, &level, root_own(list, self, 1, given));
+    }
+    for (i = 0; !NIL_P(found) && i < rb_array_len((VALUE)root_view(found, 0)); i++) rb_yield(rb_ary_entry(found, i));
+    return Qnil;
+}
+
 int root_near(VALUE v) { return !bare && !SPECIAL_CONST_P(v) && !loose(v) && side_kind(v) == KIND_OTHER; }
 
 VALUE

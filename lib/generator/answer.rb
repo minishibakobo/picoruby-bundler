@@ -10,6 +10,7 @@ class Answer
 
   attr_reader :facts
 
+
   def self.label(name) = "root_of_#{name}"
 
   def self.split(list)
@@ -120,6 +121,7 @@ class Answer
     starts
     changes
     alikes
+    traces
   end
 
   def allocating
@@ -147,6 +149,8 @@ class Answer
 
   attr_reader :likes, :standers, :types, :hands, :twice
   attr_writer :homes
+
+  def body(piece) = @bodies[piece] ||= @empty.reduce(Answer.plain(piece.source)) { |text, part| text.gsub("#{part} ", "") }
 
   def inner
     makers = @facts.each_value.select { |fact| fact.text.start_with?("{ VALUE made = ") }.map(&:name)
@@ -226,8 +230,6 @@ class Answer
     end
     false
   end
-
-  def body(piece) = @bodies[piece] ||= @empty.reduce(Answer.plain(piece.source)) { |text, part| text.gsub("#{part} ", "") }
 
   def self_of(piece)
     names = names(piece)
@@ -624,6 +626,39 @@ class Answer
 
       @facts[piece.name] ||= Fact.new(piece.name, piece.source, "extern VALUE root_alike(VALUE, VALUE); return root_alike(#{names(piece).join(", ")});", [], true)
     end
+  end
+
+  LEVEL = /\b(?<level>\w+) = (?<range>\w+) \( (?<state>\w+) , argc , argv , (?<least>\w+) , \w+ , & (?<count>\w+) \) ;/
+  LISTED = /\Areturn \w+ \( [^;]*?, argc , argv , \w+ , \w+ , (?<way>[01]) \) ;\z/
+
+  def traces
+    @methods.each do |piece|
+      next unless @owners[piece.name] == -1 && (found = LEVEL.match(body(piece))) && last(piece).match?(/RUBY_Qnil/)
+
+      taken = calls(body(piece)).find { |name, list| list.first == found[:state] && list[1] == found[:level] && list[2] == found[:count] && list.last == "1" && callee(piece, name) } or next
+      steps = callee(piece, taken.first).then { |first| [first, *calls(body(first)).filter_map { |name, _| callee(first, name) }] }
+        yielded = steps.flat_map { |step| calls(body(step)) }.find { |name, _| name == "rb_yield" }&.last&.first.to_s[/\w+(?= \()/] or next
+      partner = @methods.find { |other| lists?(other, piece, found[:range], taken.first, yielded) } or next
+      own, = self_of(piece)
+      @facts[piece.name] ||= Fact.new(piece.name, piece.source, "extern VALUE root_traced(void *, VALUE, int, const VALUE *, int); return root_traced(#{Answer.label(partner.name)}, #{own}, argc, argv, #{found[:least]});", [partner.name], true)
+    end
+  end
+
+  def lists?(piece, near, range, taken, yielded)
+    return false unless @owners[piece.name] == -1 && piece.origin == near.origin && (way = body(piece)[/\A\{ (return .* ;) \}\z/, 1]&.match(LISTED))
+
+    inner = callee(piece, calls(body(piece)).first.first) or return false
+    text = body(inner)
+    return false unless text.include?("#{range} (") && text.include?("#{taken} (") && (sides = text.match(/\bif \( \w+ \) \{ \w+ = (?<one>\w+) \( \w+ \) ; \} else \{ \w+ = (?<zero>\w+) \( \w+ \) ; \}/))
+
+    reaches?(callee(inner, sides[way[:way] == "1" ? :one : :zero]), yielded, 3)
+  end
+
+  def reaches?(piece, name, depth)
+    return false unless piece && depth.positive?
+
+    words = body(piece).scan(/\b[A-Za-z_]\w*/).uniq
+    words.include?(name) || words.any? { |word| (other = callee(piece, word)) && other != piece && other.origin == piece.origin && reaches?(other, name, depth - 1) }
   end
 
   def counted

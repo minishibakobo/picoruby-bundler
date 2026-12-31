@@ -12,6 +12,7 @@ require_relative "reach"
 require_relative "crew"
 require_relative "entry"
 require_relative "half"
+require_relative "frameless"
 require_relative "native"
 require_relative "passing"
 require_relative "unit"
@@ -186,6 +187,7 @@ class Core
     unit.pieces.each { |piece| @half.narrow(piece) if piece.kind == :tag }
     outside = unit.pieces.select { |piece| %i[prototype variable].include?(piece.kind) && piece.text.include?("(") && piece.origin.to_s.start_with?("/") && !piece.origin.start_with?(@cruby.root) }.to_h { |piece| [piece.text[/(\w+)\s*\(/, 1], true] }
     inside = unit.functions.to_h { |piece| [piece.name, true] }
+    frameless = Frameless.new([*world.shut, *world.types.filter_map { |name, tag| name if world.shut.include?(tag) }])
     idle = unit.functions.select { |piece| piece.text.match?(IDLE) }.map(&:name)
     idle = /(?<=[;{}])(\s*)(?:#{idle.join("|")})\s*\((?:[\w\s,.&*]|->|\w+\s*\(\s*\))*\)\s*;/ if idle.any?
     unit.pieces.each do |piece|
@@ -200,6 +202,7 @@ class Core
         next
       end
       piece.text = piece.text.gsub(idle) { "#{$1};" } if idle.is_a?(Regexp)
+      piece.text = frameless.fold(piece.text)
       turn(piece)
       unit.segment(piece)
       Core.open(piece, casts) unless piece.origin == PRELUDE
