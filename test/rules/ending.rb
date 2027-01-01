@@ -21,3 +21,10 @@ Case.try("a program that an error in C ends is ended in order") do |joined, name
     Case.expect(1, joined.run(program).last)
   end.all?
 end
+
+Case.same("what runs at the end of a program sees the error that the one before it raised", <<~RUBY)
+  $stderr = File.open(File::NULL, "w")
+  at_exit { p $!.message }
+  at_exit { raise "NAME 2" }
+  raise "NAME 1"
+RUBY

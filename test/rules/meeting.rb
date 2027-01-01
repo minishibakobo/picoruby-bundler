@@ -214,3 +214,16 @@ Case.same("a thread that waits for a time is woken before it", <<~RUBY)
   p lock.synchronize { Thread.new { sleep(0.05); lock.synchronize { told.signal } }; told.wait(lock, 20); 6 }
   p clock.call - begun < 5
 RUBY
+
+Case.same("a signal that is handled during a wait waits as long as it asks for itself", <<~RUBY)
+  clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+  waited = nil
+  trap(:USR1) { begun = clock.call; sleep(0.5); waited = clock.call - begun }
+  busy = true
+  Thread.new { Thread.pass while busy }
+  Thread.new { sleep(0.1); Process.kill(:USR1, Process.pid) }
+  sleep(0.2)
+  sleep(0.05) until waited
+  busy = false
+  p waited >= 0.5
+RUBY

@@ -274,7 +274,7 @@ turn_hook(mrb_state *state, void *data)
             seat->away = 0;
             task_turn(seat->task, MRB_TASK_STATUS_READY);
         }
-        else if (seat->task->status == MRB_TASK_STATUS_SUSPENDED && waited(seat)) task_turn(seat->task, MRB_TASK_STATUS_READY);
+        else if (seat->task->status == MRB_TASK_STATUS_SUSPENDED && seat_of(seat->task) == seat && waited(seat)) task_turn(seat->task, MRB_TASK_STATUS_READY);
         task = mrb->task.queues[MRB_TASK_QUEUE_READY];
         if (!task) {
             gettimeofday(&moment, NULL);
