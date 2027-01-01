@@ -104,7 +104,7 @@ class Watch
 
   def environment
     ENV.keys.grep(/\A(?:BUNDLE|BUNDLER|GEM|RUBY)/).to_h { |name| [name, nil] }.merge(
-      "PATH" => "#{File.dirname(inputs.fetch("ruby"))}:/usr/bin:/bin", "CHECK_CACHE" => inputs.fetch("cache"), "PICORUBY_REVISION" => inputs.fetch("revision"), "GENERATOR_WORK" => inputs["work"]
+      "PATH" => [File.dirname(inputs.fetch("ruby")), *inputs["lean"], "/usr/bin", "/bin"].join(":"), "CHECK_CACHE" => inputs.fetch("cache"), "PICORUBY_REVISION" => inputs.fetch("revision"), "GENERATOR_WORK" => inputs["work"]
     )
   end
 

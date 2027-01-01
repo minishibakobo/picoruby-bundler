@@ -67,6 +67,25 @@ theorem act_told (n : Twig) : (∃ a, act n = .ok a) ∨ act n = .error s!"no ru
 
 theorem forms_apart : ∀ f ∈ forms, ∀ g ∈ forms, ∀ k ∈ f.kinds, k ∈ g.kinds → f.act = g.act := by decide
 
+theorem before_prelude (prelude : String) (ss : List Twig) : ∀ n ∈ before prelude ss, n.names prelude = false := by
+  intro n h
+  have := List.all_takeWhile (p := fun n : Twig => !n.names prelude) (l := ss)
+  simpa using List.all_eq_true.mp this n h
+
+theorem before_whole (prelude : String) (ss : List Twig) : ∃ after, ss = before prelude ss ++ after ∧ ∀ n ∈ after.head?, n.names prelude = true := by
+  refine ⟨ss.dropWhile (fun n => !n.names prelude), List.takeWhile_append_dropWhile.symm, ?_⟩
+  intro n h
+  have := List.head?_dropWhile_not (fun n : Twig => !n.names prelude) ss
+  cases hd : (ss.dropWhile (fun n => !n.names prelude)).head? with
+  | none => simp [hd] at h
+  | some m => simp_all
+
+theorem start_named {prelude : String} {ss : List Twig} {made} (h : start prelude ss = .ok made) : ss.any (·.names prelude) = true := by
+  unfold start at h
+  split at h
+  · assumption
+  · cases h
+
 theorem acts_nodes {ss : List Twig} {list} (h : acts ss = .ok list) : list.map (·.2) = ss := by
   induction ss generalizing list with
   | nil => simp [acts] at h; subst h; rfl
@@ -143,6 +162,9 @@ def startText (prelude text : String) : String :=
 
 #print axioms act_told
 #print axioms forms_apart
+#print axioms before_prelude
+#print axioms before_whole
+#print axioms start_named
 #print axioms acts_nodes
 #print axioms chosen_order
 #print axioms nothing_lost
