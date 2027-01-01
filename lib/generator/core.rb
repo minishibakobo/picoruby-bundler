@@ -19,6 +19,7 @@ require_relative "half"
 require_relative "frameless"
 require_relative "native"
 require_relative "passing"
+require_relative "settled"
 require_relative "through"
 require_relative "attribute"
 require_relative "missed"
@@ -613,8 +614,8 @@ class Core
     homes = units.flat_map { |_, unit| unit.functions.filter_map { |piece| [piece.name, unit] if piece.source && !piece.source.match?(/\A[^{]*\bstatic\b/) } }.to_h
     near = Hash.new { |held, unit| held[unit] = unit.functions.filter_map { |piece| piece.name if piece.source } }.compare_by_identity
     ways = Crew.map(stuck.to_a) { |unit, names| Through.new(unit, names).ways.map { |way| [way, unit] } }.flatten(1)
-    settled = Hash.new { |held, (name, unit)| held[[name, unit]] = Through.settles?(name) { |inner| near[unit].include?(inner) ? unit : (unit = homes[inner]) } }
-    ways.select { |way, unit| way.turns.all? { |name| settled[[name, unit]] } }.map(&:first).group_by(&:target).each do |target, list|
+    settled = Settled.new { |inner, unit| near[unit].include?(inner) ? unit : homes[inner] }
+    ways.select { |way, unit| way.turns.all? { |name| settled.settles?(name, unit) } }.map(&:first).group_by(&:target).each do |target, list|
       name, more = list.map { |way| told[way.method].first }.uniq
       piece = pieces.find { |(object, other), _| other == target && reach.stuck?([object, other]) }&.last
       next if more || !piece

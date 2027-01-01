@@ -27,6 +27,8 @@ module Tree
 
   def self.inner(node) = node["inner"].to_a.select { |one| one["kind"] }
 
+  def self.all(node) = [node, *inner(node).flat_map { |one| all(one) }]
+
   def self.bare(node)
     node = inner(node).last while node && QUIET.include?(node["kind"])
     node

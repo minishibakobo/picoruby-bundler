@@ -1,5 +1,6 @@
 require_relative "../../lib/generator/core"
 require_relative "../../lib/generator/through"
+require_relative "../../lib/generator/settled"
 require_relative "case"
 
 def ways(name, body, more = "")
@@ -62,9 +63,30 @@ Case.plain("what turns a value is a conversion only when it leaves a value of th
     VALUE #{name}_lost(VALUE own) { own = #{name}_other(own); return own; }
     VALUE #{name}_less(VALUE own) { return -own; }
     VALUE #{name}_lesser(VALUE own) { return #{name}_first(#{name}_less(own)); }
+    extern int #{name}_told;
+    void #{name}_fill(VALUE *);
+    VALUE #{name}_mode(VALUE own) { if (#{name}_told) return own; return #{name}_other(own); }
+    VALUE #{name}_none(VALUE own) { if (#{name}_right(own) == 0) return own; return #{name}_other(own); }
+    VALUE #{name}_more(VALUE own) { own += 2; return own; }
+    VALUE #{name}_often(VALUE own) { while (#{name}_told--) own = #{name}_other(own); return own; }
+    VALUE #{name}_turned(VALUE own) { if (#{name}_right(own)) own = #{name}_other(own); return own; }
+    VALUE #{name}_filled(VALUE own) { #{name}_fill(&own); return own; }
+    VALUE #{name}_both(VALUE own) { if (#{name}_told) own = #{name}_first(own); else { return own; } return own; }
+    VALUE #{name}_forced(VALUE own) { #{name}_right(own); if (!#{name}_right(own)) own = #{name}_other(own); return own; }
   C
   names = unit.functions.map(&:name)
-  Case.expect([true] * 3 + [false] * 6, %w[first kept whole copied wrong lost less lesser other].map { |word| Through.settles?("#{name}_#{word}") { |inner| unit if names.include?(inner) } })
+  Case.expect([true] * 5 + [false] * 12, %w[first kept whole both forced mode none more often turned filled copied wrong lost less lesser other].map { |word| Settled.new { |inner, _| unit if names.include?(inner) }.settles?("#{name}_#{word}", unit) })
+end
+
+Case.plain("a function that turns a value is looked up beside the one that calls it") do |name|
+  here, there = [
+    "typedef unsigned long VALUE; VALUE #{name}_far(VALUE); VALUE #{name}_lost(VALUE); static VALUE #{name}_near(VALUE own) { return own; } VALUE #{name}_one(VALUE own) { own = #{name}_far(own); return #{name}_near(own); } VALUE #{name}_two(VALUE own) { VALUE more = #{name}_lost(own); return #{name}_near(own); }",
+    "typedef unsigned long VALUE; static VALUE #{name}_near(VALUE own) { return -own; } static VALUE #{name}_own(VALUE own) { return own; } VALUE #{name}_far(VALUE own) { return #{name}_own(own); } VALUE #{name}_back(VALUE own) { return #{name}_near(own); }"
+  ].map { |text| Unit.new(text) }
+  look = Settled.new do |inner, from|
+    [from, *([here, there] - [from])].find { |unit| unit.functions.any? { |piece| piece.name == inner && piece.text.include?("{") && (unit.equal?(from) || !piece.text.include?("static")) } }
+  end
+  Case.expect([true, true, true, false], [["one", here], ["two", here], ["far", here], ["back", there]].map { |word, unit| look.settles?("#{name}_#{word}", unit) })
 end
 
 Case.plain("a source that the compiler cannot read stops with the name") do |name|

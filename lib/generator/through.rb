@@ -3,43 +3,6 @@ require_relative "tree"
 class Through
   Way = Struct.new(:method, :target, :kinds, :result, :turns)
 
-  def self.settles?(name, known = {}, &unit)
-    return known[name] if known.key?(name)
-
-    known[name] = false
-    found = unit.(name) or return false
-    node = Tree.of(found, [name])[name]
-    own = Tree.parameters(node)
-    known[name] = own.size == 1 && leaves?(Tree.inner(Tree.body(node)), [own.first["name"]], known, &unit)
-  end
-
-  def self.leaves?(steps, same, known, &unit)
-    steps.each do |step|
-      step = Tree.bare(step) if step["kind"] == "ParenExpr"
-      case step["kind"]
-      when "DeclStmt" then Tree.inner(step).each { |one| same |= [one["name"]] if (from = Tree.inner(one).last) && left?(from, same, known, &unit) }
-      when "BinaryOperator"
-        to, from = Tree.inner(step)
-        name = Tree.bare(to).dig("referencedDecl", "name") if step["opcode"] == "="
-        same = left?(from, same, known, &unit) ? same | [name] : same - [name] if name
-      when "IfStmt"
-        test, taken = Tree.inner(step)
-        taken = taken["kind"] == "CompoundStmt" ? Tree.inner(taken) : [taken]
-        return true if Tree.bare(test)["opcode"] != "!" && taken.last&.fetch("kind") == "ReturnStmt" && leaves?(taken, same, known, &unit)
-      when "ReturnStmt" then return Tree.inner(step).any? && left?(Tree.inner(step).first, same, known, &unit)
-      end
-    end
-    false
-  end
-
-  def self.left?(node, same, known, &unit)
-    node = Tree.bare(node)
-    return same.include?(node.dig("referencedDecl", "name")) if node["kind"] == "DeclRefExpr"
-
-    node["kind"] == "CallExpr" && Tree.inner(node).size == 2 && left?(Tree.inner(node).last, same, known, &unit) && settles?(Tree.bare(Tree.inner(node).first).dig("referencedDecl", "name"), known, &unit)
-  end
-  private_class_method :leaves?, :left?
-
   def initialize(unit, names)
     @unit = unit
     @names = unit.functions.filter_map { |piece| piece.name if names.include?(piece.name) }.uniq
@@ -95,15 +58,13 @@ class Through
   end
 
   def guarded(node)
-    parts = all(node)
+    parts = Tree.all(node)
     return if parts.any? { |one| %w[MemberExpr ArraySubscriptExpr CallExpr].include?(one["kind"]) }
 
     taken = parts.select { |one| one["kind"] == "UnaryOperator" && one["opcode"] == "&" }.map { |one| Tree.bare(Tree.inner(one).first)&.dig("referencedDecl", "name") }
     used = parts.filter_map { |one| one.dig("referencedDecl", "name") }.select { |word| @held.key?(word) }
     used.first if used.size == 1 && used == taken
   end
-
-  def all(node) = [node, *Tree.inner(node).flat_map { |one| all(one) }]
 
   def held(node)
     node = Tree.bare(node)
