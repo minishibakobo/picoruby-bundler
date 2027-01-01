@@ -2074,17 +2074,19 @@ root_return(void)
     if (side_away() && (error = side_return())) side_raise(error);
 }
 
-void
-rb_thread_schedule(void)
+static void
+turned(long long wait)
 {
     word error = 0;
-    AWAY(side_turn(&error));
+    AWAY(side_turn(wait, &error));
     epoch++;
     if (error) side_raise(error);
 }
 
-void rb_thread_sleep_forever(void) { rb_funcall(rb_mKernel, rb_intern("sleep"), 0); }
-void rb_thread_wait_for(struct timeval time) { rb_funcall(rb_mKernel, rb_intern("sleep"), 1, rb_float_new((double)time.tv_sec + time.tv_usec * 1e-6)); }
+void rb_thread_schedule(void) { turned(0); }
+
+void rb_thread_sleep_forever(void) { turned(-1); }
+void rb_thread_wait_for(struct timeval time) { turned(time.tv_sec < 0 ? 0 : time.tv_sec > INT_MAX ? INT_MAX * 1000000LL : time.tv_sec * 1000000LL + time.tv_usec); }
 
 void *
 rb_thread_call_with_gvl(void *(*body)(void *), void *data)

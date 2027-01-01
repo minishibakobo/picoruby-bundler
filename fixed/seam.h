@@ -107,7 +107,7 @@ word side_strand_yield(int argc, const word *argv);
 word side_strand_now(void);
 int side_strand_alive(word fiber);
 int side_leave(void (*wake)(void *), void *extra);
-void side_turn(word *error);
+void side_turn(long long wait, word *error);
 word side_return(void);
 int side_away(void);
 int side_seated(void);

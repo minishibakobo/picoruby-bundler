@@ -49,16 +49,19 @@ task_turn(mrb_task *task, uint8_t status)
 }
 
 static void
-task_leave(mrb_task *task)
+task_rest(mrb_task *task, uint32_t ticks)
 {
     mrb_task_excl_enter(mrb);
     mrb_task_q_delete(mrb, task);
     task->status = MRB_TASK_STATUS_WAITING;
     task->reason = MRB_TASK_REASON_SLEEP;
-    task->wait.wakeup_tick = mrb_task_normalize_wakeup(mrb->task.tick + INT32_MAX / 2);
+    task->wait.wakeup_tick = mrb_task_normalize_wakeup(mrb->task.tick + ticks);
+    mrb->task.wakeup_tick = mrb->task.tick;
     mrb_task_q_insert(mrb, task);
     mrb_task_excl_exit(mrb);
 }
+
+static void task_leave(mrb_task *task) { task_rest(task, INT32_MAX / 2); }
 
 static void
 seat_keep(struct seat *seat)
@@ -523,13 +526,19 @@ side_leave(void (*wake)(void *), void *extra)
 }
 
 void
-side_turn(word *error)
+side_turn(long long wait, word *error)
 {
     mrb_task *task = mrb ? mrb_task_running(mrb) : NULL;
     struct RObject *held;
-    if (!opened || !task || !seated || mrb->task.scheduler_lock || !crowded(task)) return;
+    long long ticks = wait / (MRB_TICK_UNIT * 1000) + 1;
+    if (!opened || !task || !seated || mrb->task.scheduler_lock) {
+        if (wait) mrb_raise(mrb, mrb_class_get(mrb, "NotImplementedError"), "a wait outside of a thread is not on PicoRuby");
+        return;
+    }
+    if (!wait && !crowded(task)) return;
     __builtin_unwind_init();
-    task_turn(task, MRB_TASK_STATUS_READY);
+    if (wait > 0) task_rest(task, ticks < INT32_MAX / 2 ? (uint32_t)ticks : INT32_MAX / 2);
+    else task_turn(task, wait ? MRB_TASK_STATUS_SUSPENDED : MRB_TASK_STATUS_READY);
     seat_leave(task, 0, NULL, NULL);
     if ((held = seat_return())) *error = kept(mrb_obj_value(held));
 }

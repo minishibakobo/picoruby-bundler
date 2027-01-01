@@ -112,3 +112,23 @@ Case.same("a thread lets another one run, and waits when C has it wait", <<~RUBY
   held.wakeup
   p held.join(5).equal?(held), Thread.new { IO.select(nil, nil, nil, 0.1) }.value
 RUBY
+
+Case.same("a wait for a time that C asks for lasts that long, and another thread can end it", <<~RUBY)
+  begun = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+  p IO.select(nil, nil, nil, 0.1), Process.clock_gettime(Process::CLOCK_MONOTONIC) - begun > 0.09
+  held = Thread.new { IO.select(nil, nil, nil, 60) ; :woken }
+  Thread.pass until held.stop?
+  held.report_on_exception = false
+  held.raise(ArgumentError, "told")
+  p((held.join rescue \$!.message), Process.clock_gettime(Process::CLOCK_MONOTONIC) - begun < 30)
+RUBY
+
+Case.same("a wait without an end that C asks for ends when another thread wakes it", <<~RUBY, <<~C)
+  held = Thread.new { NAME_rest; :woken }
+  Thread.pass until held.stop?
+  p held.status, held.wakeup.equal?(held), held.value
+RUBY
+  #include "ruby.h"
+  static VALUE rest(VALUE self) { rb_thread_sleep_forever(); return Qnil; }
+  void Init_NAME(void) { rb_define_global_function("NAME_rest", rest, 0); }
+C
