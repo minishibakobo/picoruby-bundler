@@ -29,6 +29,7 @@ class Half
   def narrow(piece) = Half.narrow(piece, kept)
 
   def self.narrow(piece, kept)
+    piece.source ||= piece.text if kept[piece.name]
     kept[piece.name]&.each { |name| piece.text = piece.text.sub(/[^;{}]*\b#{name}\s*(?::\s*\d+\s*)?;/, "") }
   end
 

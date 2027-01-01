@@ -3,29 +3,42 @@ require_relative "tree"
 class Through
   Way = Struct.new(:method, :target, :kinds, :result, :turns)
 
-  def self.settles?(name, &unit)
+  def self.settles?(name, known = {}, &unit)
+    return known[name] if known.key?(name)
+
+    known[name] = false
     found = unit.(name) or return false
     node = Tree.of(found, [name])[name]
     own = Tree.parameters(node)
-    return false unless own.size == 1
-
-    first, *rest = Tree.inner(Tree.body(node)).drop_while { |one| one["kind"] == "DeclStmt" && Tree.inner(one).all? { |word| Tree.inner(word).empty? } }
-    return false unless first
-    return true if first["kind"] == "IfStmt" && returned(Tree.inner(first)[1]) == own.first["name"]
-    return false unless first["kind"] == "ReturnStmt" && rest.empty?
-
-    made = Tree.bare(Tree.inner(first).first)
-    made, inner = [Tree.bare(Tree.inner(made).last), made] while made && made["kind"] == "CallExpr" && Tree.inner(made).size == 2
-    return false unless inner && made&.dig("referencedDecl", "name") == own.first["name"]
-
-    settles?(Tree.bare(Tree.inner(inner).first).dig("referencedDecl", "name"), &unit)
+    known[name] = own.size == 1 && leaves?(Tree.inner(Tree.body(node)), [own.first["name"]], known, &unit)
   end
 
-  def self.returned(node)
-    node = Tree.inner(node).first while node && node["kind"] == "CompoundStmt" && Tree.inner(node).size == 1
-    Tree.bare(Tree.inner(node).first)&.dig("referencedDecl", "name") if node && node["kind"] == "ReturnStmt" && Tree.inner(node).any?
+  def self.leaves?(steps, same, known, &unit)
+    steps.each do |step|
+      step = Tree.bare(step) if step["kind"] == "ParenExpr"
+      case step["kind"]
+      when "DeclStmt" then Tree.inner(step).each { |one| same |= [one["name"]] if (from = Tree.inner(one).last) && left?(from, same, known, &unit) }
+      when "BinaryOperator"
+        to, from = Tree.inner(step)
+        name = Tree.bare(to).dig("referencedDecl", "name") if step["opcode"] == "="
+        same = left?(from, same, known, &unit) ? same | [name] : same - [name] if name
+      when "IfStmt"
+        test, taken = Tree.inner(step)
+        taken = taken["kind"] == "CompoundStmt" ? Tree.inner(taken) : [taken]
+        return true if Tree.bare(test)["opcode"] != "!" && taken.last&.fetch("kind") == "ReturnStmt" && leaves?(taken, same, known, &unit)
+      when "ReturnStmt" then return Tree.inner(step).any? && left?(Tree.inner(step).first, same, known, &unit)
+      end
+    end
+    false
   end
-  private_class_method :returned
+
+  def self.left?(node, same, known, &unit)
+    node = Tree.bare(node)
+    return same.include?(node.dig("referencedDecl", "name")) if node["kind"] == "DeclRefExpr"
+
+    node["kind"] == "CallExpr" && Tree.inner(node).size == 2 && left?(Tree.inner(node).last, same, known, &unit) && settles?(Tree.bare(Tree.inner(node).first).dig("referencedDecl", "name"), known, &unit)
+  end
+  private_class_method :leaves?, :left?
 
   def initialize(unit, names)
     @unit = unit

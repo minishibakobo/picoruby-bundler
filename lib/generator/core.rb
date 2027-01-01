@@ -162,6 +162,7 @@ class Core
   def self.closed = @closed ||= File.read(File.join(FIXED, "closed.h")).scan(/^struct (\w+);/).flatten
 
   def self.shut(piece, tags)
+    piece.source ||= piece.text if %i[tag type].include?(piece.kind)
     if piece.kind == :tag then piece.text = "struct #{piece.name};" if tags.include?(piece.name)
     elsif piece.kind == :type && piece.text =~ /\Atypedef\s+struct\s+(\w+)\s*\{/ && tags.include?($1) then piece.text = "typedef struct #{$1} #{piece.name};"
     end

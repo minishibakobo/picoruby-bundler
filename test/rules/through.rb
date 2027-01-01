@@ -1,4 +1,4 @@
-require_relative "../../lib/generator/unit"
+require_relative "../../lib/generator/core"
 require_relative "../../lib/generator/through"
 require_relative "case"
 
@@ -46,12 +46,16 @@ Case.plain("what turns a value is a conversion only when it leaves a value of th
     int #{name}_right(VALUE);
     VALUE #{name}_other(VALUE);
     VALUE #{name}_first(VALUE own) { VALUE more; if (#{name}_right(own)) { return own; } return #{name}_other(own); }
-    VALUE #{name}_whole(VALUE own) { return #{name}_other(#{name}_first(own)); }
+    VALUE #{name}_kept(VALUE own) { #{name}_other(own); if (#{name}_right(own)) { own = #{name}_first(own); } return own; }
+    VALUE #{name}_whole(VALUE own) { own = #{name}_kept(own); #{name}_right(own); return #{name}_first(own); }
+    VALUE #{name}_copied(VALUE own) { return #{name}_other(#{name}_first(own)); }
+    VALUE #{name}_wrong(VALUE own) { if (!#{name}_right(own)) return own; return #{name}_other(own); }
+    VALUE #{name}_lost(VALUE own) { own = #{name}_other(own); return own; }
     VALUE #{name}_less(VALUE own) { return -own; }
     VALUE #{name}_lesser(VALUE own) { return #{name}_first(#{name}_less(own)); }
   C
   names = unit.functions.map(&:name)
-  Case.expect([true, true, false, false, false], %w[first whole less lesser other].map { |word| Through.settles?("#{name}_#{word}") { |inner| unit if names.include?(inner) } })
+  Case.expect([true] * 3 + [false] * 6, %w[first kept whole copied wrong lost less lesser other].map { |word| Through.settles?("#{name}_#{word}") { |inner| unit if names.include?(inner) } })
 end
 
 Case.plain("a source that the compiler cannot read stops with the name") do |name|
@@ -63,4 +67,19 @@ Case.plain("a source that the compiler cannot read stops with the name") do |nam
     RUBY
     Case.expect("clang does not read #{name}_lost", text.lines.first.to_s.chomp)
   end.all?
+end
+
+Case.plain("a source is read as it was, also when a part of a content was taken away after that") do |name|
+  unit = Unit.new(<<~C)
+    typedef unsigned long VALUE;
+    struct #{name}_box { VALUE first; VALUE second; };
+    struct #{name}_case { VALUE only; };
+    void #{name}_put(VALUE own, VALUE held);
+    static VALUE #{name}_method(VALUE self, VALUE held) { VALUE one = ((struct #{name}_box *)self)->second + ((struct #{name}_case *)self)->only; #{name}_put(self, held); return one; }
+    static VALUE #{name}_plain(VALUE self, VALUE held) { #{name}_put(self, held); return 4; }
+  C
+  unit.functions.each { |piece| unit.segment(piece) }
+  unit.pieces.each { |piece| Half.narrow(piece, { "#{name}_box" => ["second"] }) if piece.kind == :tag }
+  unit.pieces.each { |piece| Core.shut(piece, ["#{name}_case"]) }
+  Case.expect(["#{name}_plain"], Through.new(unit, %W[#{name}_method #{name}_plain]).ways.map(&:method))
 end
