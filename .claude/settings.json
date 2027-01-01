@@ -1,0 +1,10 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      { "hooks": [{ "type": "command", "command": "ruby \"$CLAUDE_PROJECT_DIR/test/watch.rb\" || exit 2", "asyncRewake": true, "timeout": 14400 }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "ruby \"$CLAUDE_PROJECT_DIR/test/watch.rb\" || exit 2", "asyncRewake": true, "timeout": 14400 }] }
+    ]
+  }
+}

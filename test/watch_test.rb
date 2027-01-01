@@ -1,0 +1,240 @@
+require "fileutils"
+require "json"
+require "open3"
+require "rbconfig"
+require "tmpdir"
+require_relative "../lib/generator/made"
+
+class Place
+  GENERATE = <<~'RUBY'
+    require_relative "../lib/generator/made"
+    *, picoruby, revision, output = ARGV
+    told = [*File.read(File.join(Made::ROOT, "fixed", "told")).split, File.read(File.join(picoruby, "maker"))]
+    note = ->(word) { File.write(File.join(picoruby, "runs"), "#{word} #{told.first}\n", mode: "a") }
+    note.call("begin")
+    sleep(told[1].to_f)
+    abort("a part of the work failed") if told.first.start_with?("generate")
+    require "fileutils"
+    parts = %w[bin engine].map { |name| File.join(output, name) }
+    parts.each { |part| FileUtils.mkdir_p(part) }
+    ["ruby", told.last].each do |name|
+      file = File.join(output, "bin", name)
+      File.write(file, "#!#{RbConfig.ruby} --disable-gems\nTOLD = #{told.first.dump}\n#{File.read(File.join(picoruby, "engine.rb"))}")
+      File.chmod(0o755, file)
+    end
+    Made.write(output, revision)
+    note.call("end")
+  RUBY
+  ENGINE = <<~'RUBY'
+    require "fileutils"
+    require "socket"
+    case File.basename($0) == "ruby" ? ARGV[1] || "start" : "new"
+    when "start" then puts "#{File.read(File.join(__dir__, "..", "version"))}\nraised\nIO"
+    when "test"
+      puts "7 runs, 0 assertions"
+      failed = TOLD.start_with?("test")
+      abort if failed
+    when "server"
+      server = TCPServer.new("127.0.0.1", Integer(ARGV.last))
+      while (socket = server.accept)
+        nil until socket.gets.strip.empty?
+        socket.write("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        socket.close
+      end
+    when "new"
+      FileUtils.mkdir_p("judged")
+      File.write("judged/one", "")
+    end
+  RUBY
+  MAKER = Dir.glob("*/Gemfile", base: File.join(Made::ROOT, "test", "apps")).map { |file| File.dirname(file) }.first
+  CHECK = "found = File.read(File.join(__dir__, \"..\", \"..\", \"fixed\", \"told\")).include?(\"named\")\nputs \"check A: \#{found ? \"FAILED\" : \"passed\"}\"\nabort if found\n"
+
+  attr_reader :root, :work
+
+  def initialize(work)
+    @work = work
+    @root = File.join(work, "repository")
+    %w[bin fixed lib/generator test/names test/stand].each { |name| FileUtils.mkdir_p(File.join(@root, name)) }
+    %w[lib/generator/made.rb lib/generator/pin.rb cruby.pin test/stand.rb test/stand/steps.rb test/watch.rb].each { |file| FileUtils.cp(File.join(Made::ROOT, file), File.join(@root, file)) if File.file?(File.join(Made::ROOT, file)) }
+    put("bin/generate", GENERATE)
+    put("test/names/check.rb", CHECK)
+    put("fixed/told", "first")
+    %w[app made rubygems cruby picoruby].each { |name| FileUtils.mkdir_p(File.join(work, name)) }
+    File.write(File.join(work, "made", "one"), "")
+    version = File.read(File.join(@root, "cruby.pin")).split.first
+    File.write(File.join(work, "picoruby", "maker"), MAKER)
+    File.write(File.join(work, "picoruby", "engine.rb"), ENGINE.sub('#{File.read(File.join(__dir__, "..", "version"))}', version))
+    git("init", "-q")
+    git("add", "-A")
+    git("-c", "user.name=a", "-c", "user.email=a@example.invalid", "commit", "-q", "-m", "first")
+    inputs({})
+  end
+
+  def inputs(more)
+    FileUtils.mkdir_p(File.join(@root, ".git", "stand"))
+    places = %w[app made rubygems cruby picoruby].to_h { |name| [name, File.join(@work, name)] }
+    File.write(File.join(@root, ".git", "stand", "inputs"), JSON.generate({ "ruby" => RbConfig.ruby, "revision" => "0" * 40, "cache" => @work, "outputs" => [] }.merge(places, more)))
+  end
+
+  def put(file, text) = File.write(File.join(@root, file), text)
+
+  def git(*arguments) = system("git", "-C", @root, *arguments, exception: true)
+
+  def shell(line) = system("sh", "-c", line, chdir: @root, exception: true)
+
+  def hook(told = {})
+    _, error, status = Open3.capture3(RbConfig.ruby, File.join(@root, "test", "watch.rb"), stdin_data: JSON.generate({ "hook_event_name" => "PostToolUse" }.merge(told)))
+    [status.exitstatus, error]
+  end
+
+  def runs = File.file?(file = File.join(@work, "picoruby", "runs")) ? File.readlines(file, chomp: true) : []
+end
+
+TESTS = {}
+
+def try(name, &body) = TESTS[name] = body
+
+def expect(told, value) = value || raise("not so: #{told}")
+
+try("a change made by the shell alone starts a run, and its result comes back with exit 2") do |place|
+  place.hook
+  place.shell("echo test-shell > fixed/told")
+  code, told = place.hook
+  expect("exit 2, got #{code}: #{told}", code == 2)
+  expect("where it stopped: #{told}", told.include?("stopped: test, exit 1") && told.include?("reached: start"))
+  expect("the changed version ran: #{place.runs}", place.runs.last == "end test-shell")
+end
+
+try("nothing changed: nothing runs and nothing is told again") do |place|
+  place.hook
+  before = place.runs
+  code, told = place.hook
+  expect("exit 0 and no word, got #{code}: #{told}", code == 0 && told.empty?)
+  expect("no run: #{place.runs}", place.runs == before)
+end
+
+try("of the changes made during a run, only the newest runs, and never two at once") do |place|
+  place.put("fixed/told", "start-one 2")
+  first = Thread.new { place.hook }
+  sleep(0.05) until place.runs.any?
+  place.put("fixed/told", "start-two 0")
+  second = place.hook
+  place.put("fixed/told", "start-three 0")
+  third = place.hook
+  expect("those during the run end at once without a word: #{[second, third]}", [second, third].all? { |code, told| code == 0 && told.empty? })
+  expect("the first tells its own version", first.value.first == 2)
+  expect("the next hook runs the newest", place.hook.first == 2)
+  expect("one after another, the one between left out: #{place.runs}", place.runs == ["begin start-one", "end start-one", "begin start-three", "end start-three"])
+end
+
+try("a run started by hand keeps the others out as well") do |place|
+  place.put("fixed/told", "start 1")
+  paths = %w[app made rubygems cruby picoruby].map { |name| File.join(place.work, name) }
+  hand = Process.spawn(RbConfig.ruby, File.join(place.root, "test", "stand.rb"), *paths, "0" * 40, out: File::NULL, err: File::NULL)
+  sleep(0.05) until place.runs.any?
+  code, = place.hook
+  expect("the hook does not run beside it, got #{code}", code == 0)
+  Process.wait(hand)
+  code, told = place.hook
+  expect("its result is told all the same: #{code} #{told}", code == 2 && told.include?("reached: new"))
+  expect("one run: #{place.runs}", place.runs.size == 2)
+end
+
+try("when the hook is killed, what it started still keeps the others out") do |place|
+  place.put("fixed/told", "start 1.5")
+  killed = Process.spawn(RbConfig.ruby, File.join(place.root, "test", "watch.rb"), in: File::NULL, out: File::NULL, err: File::NULL)
+  sleep(0.05) until place.runs.any?
+  Process.kill("KILL", killed)
+  Process.wait(killed)
+  code, = place.hook
+  expect("no second run beside the first: #{place.runs}", code == 0 && place.runs.size < 3)
+end
+
+try("check A fails: it runs all the same, and the failure stands in what is told") do |place|
+  place.put("fixed/told", "named")
+  code, told = place.hook
+  expect("it ran: #{place.runs}", place.runs == ["begin named", "end named"])
+  expect("told beside how far it goes: #{told}", code == 2 && told.include?("check-A: FAILED") && told.include?("reached: new"))
+end
+
+try("what passes is told with exit 2 as well") do |place|
+  code, told = place.hook
+  expect("#{code}: #{told}", code == 2 && told.include?("stopped: no"))
+end
+
+try("it says whether this version goes farther or less far than the one before, and which files differ") do |place|
+  place.put("fixed/told", "test")
+  place.hook
+  place.put("fixed/told", "farther")
+  _, farther = place.hook
+  place.put("fixed/told", "generate")
+  place.put("lib/generator/more.rb", "")
+  place.put("test/names/check.rb", "exit(true)\n")
+  _, back = place.hook
+  expect("farther: #{farther}", farther.include?("than before: FARTHER, start -> new"))
+  expect("back: #{back}", back.include?("than before: BACK, new -> nothing"))
+  expect("files: #{back}", back.include?("files changed since: fixed/told lib/generator/more.rb test/names/check.rb"))
+end
+
+try("an output that another way made starts a run on that output") do |place|
+  place.hook
+  output = File.join(place.work, "elsewhere", "output")
+  place.inputs("outputs" => [File.dirname(output)])
+  place.put("fixed/told", "test")
+  place.shell("ruby bin/generate #{%w[rubygems cruby picoruby].map { |name| File.join(place.work, name) }.join(" ")} #{"0" * 40} #{output}")
+  place.put("fixed/told", "first")
+  before = place.runs
+  code, told = place.hook
+  expect("#{code}: #{told}", code == 2 && told.include?("output: made before") && told.include?("stopped: test"))
+  expect("it is not made again: #{place.runs}", place.runs == before)
+  expect("and told once", place.hook.first == 0)
+end
+
+try("when Rails cannot be run at all, that is told and not kept silent") do |place|
+  FileUtils.rm(File.join(place.root, ".git", "stand", "inputs"))
+  code, told = place.hook
+  expect("no inputs: #{code} #{told}", code == 2 && told.include?("inputs"))
+  expect("once", place.hook.first == 0)
+  place.inputs({})
+  place.put("test/stand/steps.rb", "raise \"broken steps\"\n")
+  code, told = place.hook
+  expect("a broken stand: #{code} #{told}", code == 2 && told.include?("broken steps"))
+end
+
+try("a stand that ends without a result is told with its log, and is not tried for ever") do |place|
+  place.put("bin/generate", "Process.kill(\"KILL\", Process.ppid)\n")
+  code, told = place.hook
+  expect("#{code}: #{told}", code == 2 && told.include?("stand: FAILED") && told.include?("SIGKILL") && told.include?("log"))
+  expect("once", place.hook.first == 0)
+end
+
+try("a hook inside a subagent leaves the run and the result to the main session") do |place|
+  code, told = place.hook("agent_id" => "one")
+  expect("#{code}: #{told} #{place.runs}", code == 0 && told.empty? && place.runs.empty?)
+  expect("the main session gets it", place.hook.first == 2)
+end
+
+try("a version that goes as far as the standing one is written down in the repository") do |place|
+  place.hook
+  expect("the file", File.read(File.join(place.root, "test", "stand", "standing")).include?("reached: new"))
+end
+
+try("the run sees the files as they were when it began") do |place|
+  place.put("fixed/told", "test 1.5")
+  first = Thread.new { place.hook }
+  sleep(0.05) until place.runs.any?
+  place.put("test/names/check.rb", "abort")
+  _, told = first.value
+  expect(told, told.include?("stopped: test, exit 1") && told.include?("check-A: passed"))
+end
+
+chosen = TESTS.select { |name, _| ARGV.empty? || name.include?(ARGV.first) }
+failed = chosen.reject do |name, body|
+  Dir.mktmpdir { |work| body.call(Place.new(File.realpath(work))) }
+  puts "passed: #{name}"
+  true
+rescue StandardError => error
+  puts "FAILED: #{name}", "  #{error.message.lines.first(12).join("  ")}"
+end
+puts "#{chosen.size} tests, #{failed.size} failed"
+exit(failed.empty?)

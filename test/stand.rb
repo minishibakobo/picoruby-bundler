@@ -7,6 +7,8 @@ class Stand
   FILE = File.join(__dir__, "stand", "standing").freeze
   NOTED = %w[stand reached stopped base generator cruby picoruby check-A].freeze
 
+  ALONE = "STAND_ALONE"
+
   def self.git(*arguments)
     output, status = Open3.capture2("git", "-C", Made::ROOT, *arguments)
     abort("git #{arguments.join(" ")}: #{status}") unless status.success?
@@ -18,6 +20,21 @@ class Stand
   end
 
   def self.place(digest) = File.expand_path(File.join(git("rev-parse", "--git-common-dir"), "stand", digest), Made::ROOT)
+
+  def self.alone(wait)
+    return yield if ENV[ALONE]
+
+    FileUtils.mkdir_p(place(""))
+    File.open(place("lock"), File::RDWR | File::CREAT) do |lock|
+      lock.close_on_exec = false
+      return false unless lock.flock(wait ? File::LOCK_EX : File::LOCK_EX | File::LOCK_NB)
+
+      ENV[ALONE] = "1"
+      yield
+    ensure
+      ENV.delete(ALONE)
+    end
+  end
 
   def self.held(file) = File.file?(file) ? File.readlines(file, chomp: true).to_h { |line| line.split(": ", 2) } : {}
 
@@ -88,4 +105,4 @@ class Stand
   end
 end
 
-exit(ARGV.first == "made" ? Stand.made(*ARGV.drop(1)).run : Stand.make(*ARGV).run) if $PROGRAM_NAME == __FILE__
+exit(Stand.alone(true) { ARGV.first == "made" ? Stand.made(*ARGV.drop(1)).run : Stand.make(*ARGV).run }) if $PROGRAM_NAME == __FILE__
