@@ -87,6 +87,7 @@ side_begin(void *state)
 {
     mrb = state;
     mrb->gc.disabled = TRUE;
+    mrb->gc.auto_step = FALSE;
     mallopt(M_MMAP_MAX, 0);
     mallopt(M_ARENA_MAX, 1);
     ceiling_set();
