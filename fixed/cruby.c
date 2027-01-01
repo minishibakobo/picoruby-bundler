@@ -1905,7 +1905,7 @@ VALUE
 root_counted(rb_block_call_func_t body, VALUE extra, int least, int most)
 {
     VALUE made = in(block_new(body, extra));
-    side_block_strict(outward(made));
+    side_block_count(outward(made), least, most, 1);
     return made;
 }
 
@@ -1981,19 +1981,23 @@ sending_body(VALUE data)
     return called(sending->recv, sending->mid, sending->argc, sending->argv, sending->block, sending->keywords);
 }
 
-VALUE
-rb_block_call_kw(VALUE obj, ID mid, int argc, const VALUE *argv, rb_block_call_func_t body, VALUE data, int kw)
+static VALUE
+sent(VALUE obj, ID mid, int argc, const VALUE *argv, word block, int kw)
 {
-    struct sending sending = {obj, mid, argc, argv, body ? block_new(body, data) : given(), kw};
+    struct sending sending = {obj, mid, argc, argv, block, kw};
     return leap_over(sending_body, (VALUE)&sending, Qundef);
 }
+
+VALUE rb_block_call_kw(VALUE obj, ID mid, int argc, const VALUE *argv, rb_block_call_func_t body, VALUE data, int kw) { return sent(obj, mid, argc, argv, body ? block_new(body, data) : given(), kw); }
 
 VALUE (rb_block_call)(VALUE obj, ID mid, int argc, const VALUE *argv, rb_block_call_func_t body, VALUE data) { return rb_block_call_kw(obj, mid, argc, argv, body, data, 0); }
 
 VALUE
 root_sent(VALUE obj, ID mid, int argc, const VALUE *argv, rb_block_call_func_t body, int least, int most, VALUE data)
 {
-    return (rb_block_call)(obj, mid, argc, argv, body, data);
+    word block = block_new(body, data);
+    side_block_count(block, least, most, 0);
+    return sent(obj, mid, argc, argv, block, 0);
 }
 
 void

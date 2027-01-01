@@ -1108,15 +1108,27 @@ side_forget(word klass, uint32_t name, int whole)
 word
 side_block(void *body, word extra, uint32_t name, word given)
 {
-    mrb_value env[4];
+    mrb_value env[6];
     env[0] = mrb_int_value(mrb, (mrb_int)(uintptr_t)body);
     env[1] = value(extra);
     env[2] = mrb_symbol_value(name);
     env[3] = value(given);
-    return kept(mrb_obj_value(mrb_proc_new_cfunc_with_env(mrb, block_entry, 4, env)));
+    env[4] = mrb_fixnum_value(0);
+    env[5] = mrb_fixnum_value(-1);
+    return kept(mrb_obj_value(mrb_proc_new_cfunc_with_env(mrb, block_entry, 6, env)));
 }
 
-void side_block_strict(word block) { mrb_proc_ptr(value(block))->flags |= MRB_PROC_STRICT; }
+void
+side_block_count(word block, int least, int most, int strict)
+{
+    struct RProc *proc = mrb_proc_ptr(value(block));
+    struct REnv *env = MRB_PROC_ENV(proc);
+    env->stack[4] = mrb_fixnum_value(least);
+    env->stack[5] = mrb_fixnum_value(most);
+    if (!strict) return;
+    proc->flags |= MRB_PROC_STRICT;
+    if (least <= 7 && most - least <= 7) mrb_proc_set_cfunc_aspec(proc, MRB_ARGS_REQ(least) | (most < 0 ? MRB_ARGS_REST() : MRB_ARGS_OPT(most - least)));
+}
 
 int side_block_p(word v) { return mrb_proc_p(value(v)); }
 
@@ -1217,7 +1229,12 @@ side_block_range(word block, int *most)
     mrb_aspec told;
     int least;
     *most = -1;
-    if (MRB_PROC_ALIAS_P(proc) || MRB_PROC_CFUNC_P(proc)) return 0;
+    if (MRB_PROC_ALIAS_P(proc)) return 0;
+    if (MRB_PROC_CFUNC_P(proc)) {
+        if (proc->body.func != block_entry) return 0;
+        *most = (int)mrb_fixnum(MRB_PROC_ENV(proc)->stack[5]);
+        return (int)mrb_fixnum(MRB_PROC_ENV(proc)->stack[4]);
+    }
     *most = 0;
     if (!proc->body.irep || !proc->body.irep->ilen) return 0;
     code = proc->body.irep->iseq;

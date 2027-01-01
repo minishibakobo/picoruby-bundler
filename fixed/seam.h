@@ -158,7 +158,7 @@ void side_define(word klass, uint32_t name, void *body, int arity, enum access a
 void side_alias(word klass, uint32_t name, uint32_t old);
 void side_forget(word klass, uint32_t name, int whole);
 word side_block(void *body, word extra, uint32_t name, word given);
-void side_block_strict(word block);
+void side_block_count(word block, int least, int most, int strict);
 int side_block_p(word v);
 word side_super(word home, word self, uint32_t name, long argc, const word *argv, word block, int keywords);
 
