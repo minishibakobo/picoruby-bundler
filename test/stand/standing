@@ -1,5 +1,6 @@
 reached: new
-commit: cba714e261aee50c96aff7daf408e9368ce20b2e
+stopped: used, exit 1, db:prepare
+commit: 2fd5c01debecc7e212b07d314d09b4be4f055696
 generator: 4399a4144403773245504d954711aa8dd31fe34e328d0743f7640806c6b63110
 cruby: 4.1.0 149c31e378308005379fb8ccaf649426ebb7a5e1
 picoruby: 4fdf22c2de215a190ca10e35e11e84994bf256dd

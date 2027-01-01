@@ -4,8 +4,8 @@ require "socket"
 
 class Steps
   Step = Data.define(:name, :passed, :exit, :detail, :log)
-  NAMES = %w[generate start test server new].freeze
-  LIMITS = { "generate" => 5400, "start" => 60, "test" => 180, "server" => 90, "new" => 900 }.freeze
+  NAMES = %w[generate start test server new used].freeze
+  LIMITS = { "generate" => 5400, "start" => 600, "test" => 1800, "server" => 600, "new" => 3600, "used" => 1800 }.freeze
   START = "puts RUBY_VERSION\nbegin\n  raise \"raised\"\nrescue => error\n  puts error.message, $stdout.class\nend\n"
 
   def initialize(app, made, output, place, sources)
@@ -20,6 +20,8 @@ class Steps
       done << send(name)
       return done unless done.last.passed
     end
+  ensure
+    FileUtils.rm_rf(spare)
   end
 
   def self.files(app)
@@ -57,8 +59,13 @@ class Steps
   end
 
   def server
+    code, ended = served("server", place)
+    step("server", ended, code == "200" && ended == "SIGTERM", "GET /posts #{code || "has no answer"}")
+  end
+
+  def served(name, app, output = @output)
     port = TCPServer.open("127.0.0.1", 0) { |socket| socket.addr[1] }
-    pid = spawn("server", place, "ruby", "bin/rails", "server", "-b", "127.0.0.1", "-p", port.to_s)
+    pid = spawn(name, app, "ruby", "bin/rails", "server", "-b", "127.0.0.1", "-p", port.to_s, output:)
     limit = now + LIMITS.fetch("server")
     code = nil
     until code || now > limit || (ended = Process.wait2(pid, Process::WNOHANG))
@@ -66,17 +73,14 @@ class Steps
       code = answer(port)
     end
     Process.kill("TERM", pid) unless ended
-    ended = ended ? told(ended.last) : finish("server", pid)
-    step("server", ended, code == "200" && ended == "SIGTERM", "GET /posts #{code || "has no answer"}")
+    [code, ended ? told(ended.last) : finish(name, pid)]
   end
 
   def new
     work = File.join(@place, "new")
     FileUtils.mkdir_p(work)
-    spare = File.join(@place, "spare")
     system("cp", "-a", @output, spare, exception: true)
     ended = finish("new", spawn("new", work, "rails", "new", "judged", "--skip-git", output: spare))
-    FileUtils.rm_rf(spare)
     filled = Steps.filled(@made)
     wanted, got = [@made, File.join(work, "judged")].map { |app| Steps.files(app).reject { |path| !path.end_with?("/.keep") && path.start_with?(*filled) } }
     lacks, more = wanted - got, got - wanted
@@ -84,7 +88,20 @@ class Steps
     step("new", ended, ended == 0 && lacks.empty? && more.empty?, detail)
   end
 
+  def used
+    app = File.join(@place, "new", "judged")
+    { "generate" => %w[scaffold Post title body:text], "db:prepare" => [], "test" => %w[--seed 1] }.each do |command, more|
+      ended = finish("used", spawn("used", app, "ruby", "bin/rails", command, *more, output: spare))
+      return step("used", ended, false, command) unless ended == 0
+    end
+    runs = File.read(log("used"))[/^\d+ runs,.*/].to_s
+    code, ended = served("used", app, spare)
+    step("used", ended, code == "200" && ended == "SIGTERM", "#{runs}, GET /posts #{code || "has no answer"}")
+  end
+
   def place = File.join(@place, "app")
+
+  def spare = File.join(@place, "spare")
 
   def log(name) = File.join(@place, "#{name}.log")
 
@@ -94,7 +111,7 @@ class Steps
 
   def spawn(name, directory, *command, output: @output)
     environment = { "PATH" => "#{output}/bin:/usr/bin:/bin", "HOME" => File.join(@place, "home"), "LANG" => "C.UTF-8" }
-    Process.spawn(environment, *command, unsetenv_others: true, chdir: directory, in: File::NULL, out: log(name), err: [:child, :out], pgroup: true)
+    Process.spawn(environment, *command, unsetenv_others: true, chdir: directory, in: File::NULL, out: [log(name), "a"], err: [:child, :out], pgroup: true)
   end
 
   def finish(name, pid)

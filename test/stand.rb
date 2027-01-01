@@ -78,7 +78,7 @@ class Stand
     passed = reached >= Steps::NAMES.index(standing["reached"]).to_i + (standing.empty? ? 0 : 1)
     result = told(steps, reached, standing, passed, named)
     File.write(Stand.result(@digest), result)
-    File.write(FILE, result.lines.grep(/\A(?:reached|commit|generator|cruby|picoruby): /).join) if passed && (@sources ? named : standing.empty?)
+    File.write(FILE, result.lines.grep(/\A(?:reached|stopped|commit|generator|cruby|picoruby): /).join) if passed && (@sources ? named : standing.empty?)
     puts result
     passed
   end
@@ -92,7 +92,7 @@ class Stand
   end
 
   def told(steps, reached, standing, passed, named)
-    lines = ["stand: #{passed ? "passed" : "FAILED"}", "reached: #{reached.zero? ? "nothing" : Steps::NAMES[reached - 1]}"]
+    lines = ["stand: #{if !passed then "FAILED" elsif reached == Steps::NAMES.size then "passed" else "as far as before, and no end" end}", "reached: #{reached.zero? ? "nothing" : Steps::NAMES[reached - 1]}"]
     lines << (reached == Steps::NAMES.size ? "stopped: no" : "stopped: #{steps.last.name}, exit #{steps.last.exit}#{", #{steps.last.detail}" unless steps.last.detail.empty?}")
     lines << "base: #{standing.empty? ? "none" : "#{standing["reached"]} #{standing["commit"]}"}"
     lines << "commit: #{@commit}#{" and what is not committed" unless Stand.committed(@commit) == @digest}"

@@ -41,6 +41,7 @@ class Place
         socket.write("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
         socket.close
       end
+    when "generate", "db:prepare" then abort if TOLD.start_with?("used") && ARGV[1] == "db:prepare"
     when "new"
       FileUtils.mkdir_p("judged")
       File.write("judged/one", "")
@@ -137,7 +138,7 @@ try("a run started by hand keeps the others out as well") do |place|
   expect("the hook does not run beside it, got #{code}", code == 0)
   Process.wait(hand)
   code, told = place.hook
-  expect("its result is told all the same: #{code} #{told}", code == 2 && told.include?("reached: new"))
+  expect("its result is told all the same: #{code} #{told}", code == 2 && told.include?("reached: used"))
   expect("one run: #{place.runs}", place.runs.size == 2)
 end
 
@@ -155,7 +156,7 @@ try("check A fails: it runs all the same, and the failure stands in what is told
   place.put("fixed/told", "named")
   code, told = place.hook
   expect("it ran: #{place.runs}", place.runs == ["begin named", "end named"])
-  expect("told beside how far it goes: #{told}", code == 2 && told.include?("check-A: FAILED") && told.include?("reached: new"))
+  expect("told beside how far it goes: #{told}", code == 2 && told.include?("check-A: FAILED") && told.include?("reached: used"))
 end
 
 try("what passes is told with exit 2 as well") do |place|
@@ -172,8 +173,8 @@ try("it says whether this version goes farther or less far than the one before, 
   place.put("lib/generator/more.rb", "")
   place.put("test/names/check.rb", "exit(true)\n")
   _, back = place.hook
-  expect("farther: #{farther}", farther.include?("than before: FARTHER, start -> new"))
-  expect("back: #{back}", back.include?("than before: BACK, new -> nothing"))
+  expect("farther: #{farther}", farther.include?("than before: FARTHER, start -> used"))
+  expect("back: #{back}", back.include?("than before: BACK, used -> nothing"))
   expect("files: #{back}", back.include?("files changed since: fixed/told lib/generator/more.rb test/names/check.rb"))
 end
 
@@ -217,7 +218,7 @@ end
 
 try("a version that goes as far as the standing one is written down in the repository") do |place|
   place.hook
-  expect("the file", File.read(File.join(place.root, "test", "stand", "standing")).include?("reached: new"))
+  expect("the file", File.read(File.join(place.root, "test", "stand", "standing")).include?("reached: used"))
 end
 
 try("the run sees the files as they were when it began") do |place|
@@ -240,9 +241,17 @@ try("where no hook fires, a wait ends by itself with the result of the next chan
   expect("#{$?}: #{told}", $?.exitstatus == 2 && told.include?("stopped: test"))
 end
 
+try("an app that rails new makes and that does not run is no end, and the standing version says where it stops") do |place|
+  place.put("fixed/told", "used")
+  _, told = place.hook
+  expect("it stops at the app: #{told}", told.include?("reached: new") && told.include?("stopped: used, exit 1, db:prepare"))
+  standing = File.read(File.join(place.root, "test", "stand", "standing"))
+  expect("so does the standing version: #{standing}", standing.include?("reached: new") && standing.include?("stopped: used"))
+end
+
 try("what rails new installs does not stay in the output") do |place|
   _, told = place.hook
-  expect("rails new ran: #{told}", told.include?("reached: new"))
+  expect("rails new ran: #{told}", told.include?("reached: used"))
   added = Dir.glob(File.join(place.root, ".git", "stand", "**", "added"))
   expect("the output is as it was made: #{added}", added.empty?)
 end
