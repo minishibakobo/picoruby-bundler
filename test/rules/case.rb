@@ -8,7 +8,8 @@ module Case
   def self.joined
     @joined ||= begin
       given = JSON.parse(File.read(Stand.place("inputs")))
-      output = Dir.glob(Stand.place("*/output")).select { |path| File.exist?(File.join(path, "engine", "made")) }.max_by { |path| File.mtime(path) } or abort("no output is there, generate one")
+      output = ENV["JOINED_OUTPUT"]
+      output ||= Dir.glob(Stand.place("*/output")).select { |path| File.exist?(File.join(path, "engine", "made")) }.max_by { |path| File.mtime(path) } or abort("no output is there, generate one")
       room = Dir.mktmpdir("joined")
       at_exit { FileUtils.remove_entry(room) }
       Joined.new(given.fetch("cruby"), given.fetch("picoruby"), ENV.fetch("JOINED_WORK") { given.fetch("work") }, output, File.join(room, "output"))

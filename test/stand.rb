@@ -5,7 +5,7 @@ require_relative "stand/steps"
 
 class Stand
   FILE = File.join(__dir__, "stand", "standing").freeze
-  NOTED = %w[stand reached stopped base generator cruby picoruby check-A].freeze
+  NOTED = %w[stand reached stopped base generator cruby picoruby check-A rules].freeze
 
   ALONE = "STAND_ALONE"
 
@@ -73,6 +73,7 @@ class Stand
   def run
     steps = Steps.new(@app, @made, @output, File.join(@place, "logs"), @sources).run
     named = named_nothing
+    @ruled = ruled if @sources && steps.size > 1
     standing = Stand.held(FILE)
     reached = steps.take_while(&:passed).size
     passed = reached >= Steps::NAMES.index(standing["reached"]).to_i + (standing.empty? ? 0 : 1)
@@ -91,6 +92,15 @@ class Stand
     system(RbConfig.ruby, File.join(__dir__, "names", "check.rb"), out: File.join(@place, "logs", "names.log"), err: [:child, :out])
   end
 
+  def ruled
+    log = File.join(@place, "logs", "rules.log")
+    files = Dir.glob(File.join(__dir__, "rules", "*.rb")).sort.select { |file| File.read(file).match?(/^Case\./) }
+    ended = files.to_h { |file| [File.basename(file, ".rb"), system({ "JOINED_OUTPUT" => @output }, RbConfig.ruby, file, out: [log, "a"], err: [:child, :out])] }
+    lines = File.file?(log) ? File.readlines(log, chomp: true) : []
+    failed = lines.grep(/\AFAIL /).map { |line| line.delete_prefix("FAIL ") }
+    "#{ended.values.all? ? "passed" : "FAILED"}, #{lines.grep(/\Aok /).size} cases pass, #{failed.size} fail#{": #{failed.join("; ")}" if failed.any?}#{", ended early: #{ended.reject { |_, passed| passed }.keys.join(" ")}" if failed.empty? && !ended.values.all?}, #{log}"
+  end
+
   def told(steps, reached, standing, passed, named)
     lines = ["stand: #{if !passed then "FAILED" elsif reached == Steps::NAMES.size then "passed" else "as far as before, and no end" end}", "reached: #{reached.zero? ? "nothing" : Steps::NAMES[reached - 1]}"]
     lines << (reached == Steps::NAMES.size ? "stopped: no" : "stopped: #{steps.last.name}, exit #{steps.last.exit}#{", #{steps.last.detail}" unless steps.last.detail.empty?}")
@@ -100,6 +110,7 @@ class Stand
     lines << "output: #{@sources ? "generated here" : "made before"}"
     lines << "cruby: #{@told.fetch("cruby")}" << "picoruby: #{@told.fetch("picoruby")}"
     lines << "check-A: #{named ? "passed" : "FAILED"}, #{File.join(@place, "logs", "names.log")}" if @sources
+    lines << "rules: #{@ruled}" if @ruled
     steps.each { |step| lines << "#{step.name}: exit #{step.exit}#{", #{step.detail}" unless step.detail.empty?}, #{step.log}" }
     "#{lines.join("\n")}\n"
   end
