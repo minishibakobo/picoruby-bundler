@@ -6,6 +6,7 @@ require_relative "generator/core"
 require_relative "generator/cruby"
 require_relative "generator/interpreter"
 require_relative "generator/library"
+require_relative "generator/made"
 require_relative "generator/packages"
 require_relative "generator/pin"
 require_relative "generator/recipe"
@@ -13,7 +14,8 @@ require_relative "generator/values"
 require_relative "generator/zone"
 
 class Generator
-  def initialize(rubygems, cruby, picoruby, _revision, output)
+  def initialize(rubygems, cruby, picoruby, revision, output)
+    @revision = revision
     @rubygems, @cruby, @picoruby, @output = [rubygems, cruby, picoruby, output].map { |path| File.expand_path(path) }
   end
 
@@ -43,6 +45,7 @@ class Generator
     library.extend(cruby.extend(compiler))
     Packages.new(@rubygems, zone, compiler).write
     interpreter.write(core.asked, core.texts, core.table)
+    Made.write(@output, @revision)
   end
 
   def compiler(core, cruby, zone)
