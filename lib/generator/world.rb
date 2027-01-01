@@ -216,7 +216,7 @@ class World
   def known(unit, kept, body)
     held = unit.pieces.select { |piece| %i[function prototype sealed].include?(piece.kind) }.group_by(&:name)
     texts = kept.to_h { |piece| [piece, piece.text] }.compare_by_identity
-    words = ->(piece) { piece.nodes.to_a.flat_map { |node| node.names } }
+    words = ->(piece) { [*piece.nodes.to_a.flat_map(&:names), *piece.cast&.words] }
     left = [*kept.flat_map(&words), *Tree::Type.words(body)].uniq
     seen = {}
     while (name = left.shift)

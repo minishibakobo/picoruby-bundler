@@ -355,7 +355,7 @@ class Core
       piece = world.brief[name] or next
       next if piece.body.all(:MemberExpr).any? { |node| node[:arrow] } || world.bearing?(piece.body)
 
-      asked = piece.body.calls.map(&:called).reject { |inner| inner.start_with?("__builtin_") }
+      asked = piece.body.each.filter_map { |node| node.name if node.kind == :DeclRefExpr && node[:of] == :FunctionDecl }.reject { |inner| inner.start_with?("__builtin_") }
       piece if asked.any? && asked.all? { |inner| known[inner] }
     end
   end
