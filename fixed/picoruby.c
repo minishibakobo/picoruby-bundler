@@ -1233,7 +1233,7 @@ static int
 zone_enter(mrb_state *state, struct RBasic *object, void *data)
 {
     struct RProc *proc = (struct RProc *)object;
-    if (object->tt != MRB_TT_PROC || proc == scope || MRB_PROC_CFUNC_P(proc)) return MRB_EACH_OBJ_OK;
+    if (object->tt != MRB_TT_PROC || proc == scope || MRB_PROC_CFUNC_P(proc) || MRB_PROC_ALIAS_P(proc)) return MRB_EACH_OBJ_OK;
     if (!proc->upper || proc->upper->upper || MRB_PROC_CFUNC_P(proc->upper)) return MRB_EACH_OBJ_OK;
     if (!scope->upper) scope->upper = proc->upper;
     proc->upper = scope;
