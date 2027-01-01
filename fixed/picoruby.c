@@ -1422,21 +1422,11 @@ strand_of(mrb_value fiber)
     return mrb_nil_p(held) ? NULL : DATA_PTR(held);
 }
 
-word
-side_strand_new(word body)
+static struct strand *
+strand_made(mrb_value fiber)
 {
-    static mrb_value wrap;
-    mrb_value fiber, inner, given = value(body);
-    struct RData *data;
-    struct strand *made;
-    if (!mrb_test(wrap)) {
-        wrap = mrb_load_string(mrb, "->(held) { ->(*given) { held.call(*given) } }");
-        mrb_gc_register(mrb, wrap);
-    }
-    inner = mrb_funcall_argv(mrb, wrap, mrb_intern_lit(mrb, "call"), 1, &given);
-    fiber = mrb_funcall_with_block(mrb, mrb_obj_value(mrb_class_get(mrb, "Fiber")), mrb_intern_lit(mrb, "new"), 0, NULL, inner);
-    data = mrb_data_object_alloc(mrb, mrb->object_class, NULL, &strand_type);
-    made = mrb_calloc(mrb, 1, sizeof(*made));
+    struct RData *data = mrb_data_object_alloc(mrb, mrb->object_class, NULL, &strand_type);
+    struct strand *made = mrb_calloc(mrb, 1, sizeof(*made));
     data->data = made;
     made->place = &strands;
     if ((made->next = strands)) strands->place = &made->next;
@@ -1444,6 +1434,21 @@ side_strand_new(word body)
     made->fiber = fiber;
     made->given = made->told = mrb_nil_value();
     mrb_iv_set(mrb, fiber, mrb_intern_lit(mrb, "__strand__"), mrb_obj_value(data));
+    return made;
+}
+
+word
+side_strand_new(word body)
+{
+    static mrb_value wrap;
+    mrb_value fiber, inner, given = value(body);
+    if (!mrb_test(wrap)) {
+        wrap = mrb_load_string(mrb, "->(held) { ->(*given) { held.call(*given) } }");
+        mrb_gc_register(mrb, wrap);
+    }
+    inner = mrb_funcall_argv(mrb, wrap, mrb_intern_lit(mrb, "call"), 1, &given);
+    fiber = mrb_funcall_with_block(mrb, mrb_obj_value(mrb_class_get(mrb, "Fiber")), mrb_intern_lit(mrb, "new"), 0, NULL, inner);
+    strand_made(fiber);
     return kept(fiber);
 }
 
@@ -1495,7 +1500,9 @@ side_strand_resume(word fiber, int argc, const word *argv, void (*begin)(void (*
     struct stack here;
     mrb_value told;
     __builtin_unwind_init();
-    if (!held) {
+    inner = ((struct RFiber *)mrb_ptr(value(fiber)))->cxt;
+    if (!held && inner && inner->status == MRB_FIBER_CREATED && !MRB_FLAG_TEST(mrb_basic_ptr(value(fiber)), MRB_FL_FIBER_BORROWED)) held = strand_made(value(fiber));
+    if (!held || (!held->ended && inner->status != MRB_FIBER_CREATED && inner->status != MRB_FIBER_SUSPENDED)) {
         *failed = 0;
         return kept(mrb_fiber_resume(mrb, value(fiber), argc, LIST(argv)));
     }
@@ -1525,7 +1532,6 @@ side_strand_resume(word fiber, int argc, const word *argv, void (*begin)(void (*
     }
     else {
         strand_turn(held, "__outer__");
-        inner = ((struct RFiber *)mrb_ptr(held->fiber))->cxt;
         inner->prev = context;
         context->status = MRB_FIBER_RESUMED;
         inner->status = MRB_FIBER_RUNNING;

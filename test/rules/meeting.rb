@@ -87,3 +87,17 @@ Case.same("a thread that waits for a pipe reads what another thread writes", <<~
   [writes, reads].each(&:join)
   p reads.value
 RUBY
+
+Case.same("a fiber made in Ruby stops and goes on inside a method in C, and ends with what it gives", <<~RUBY)
+  held = Fiber.new { [1, 2].map { |one| Fiber.yield(one) * 2 } }
+  p held.resume, held.resume(5), held.alive?, held.resume(6), held.alive?
+  outer = Fiber.new { inner = Fiber.new { [3].each { |one| Fiber.yield(one) }; :inner }; [inner.resume, Fiber.yield(:outer), inner.resume] }
+  p outer.resume, outer.resume(9)
+  p (1..2000).sum { |one| Fiber.new { [one].each { |held| Fiber.yield(held) } }.resume }
+  again = Fiber.new { again.resume }
+  begin
+    again.resume
+  rescue FiberError => error
+    p error.class
+  end
+RUBY

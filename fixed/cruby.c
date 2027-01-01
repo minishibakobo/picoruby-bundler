@@ -2207,6 +2207,9 @@ rb_fiber_yield(int argc, const VALUE *argv)
     return in(BACK(result));
 }
 
+VALUE rb_fiber_resume_kw(VALUE fiber, int argc, const VALUE *argv, int kw_splat) { return rb_fiber_resume(fiber, argc, argv); }
+VALUE rb_fiber_yield_kw(int argc, const VALUE *argv, int kw_splat) { return rb_fiber_yield(argc, argv); }
+
 static VALUE passing;
 static int passing_known;
 
