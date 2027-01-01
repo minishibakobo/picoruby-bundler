@@ -9,8 +9,6 @@ class Waits
 
   def self.parted(border) = File.read(border).scan(/\bparted\(void\)\s*\{\s*return\s+(\w+)\(/).flatten
 
-  def self.frames(border) = File.read(border)[/^#define FRAMES (.*)$/, 1].scan(/\w+/)
-
   def initialize(source, asked) = (@source, @asked = source, asked)
 
   def list = files.flat_map { |file| found(File.binread(file).gsub(%r{/\*.*?\*/}m, "")) }.uniq.sort

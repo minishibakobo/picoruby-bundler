@@ -5,7 +5,6 @@ require_relative "answer"
 require_relative "casts"
 require_relative "region"
 require_relative "indexed"
-require_relative "titles"
 require_relative "lacking"
 require_relative "twin"
 require_relative "specials"
@@ -17,7 +16,6 @@ require_relative "crew"
 require_relative "half"
 require_relative "frameless"
 require_relative "native"
-require_relative "passing"
 require_relative "unit"
 
 class Core
@@ -57,7 +55,6 @@ class Core
     Reads.new([*units, *machine].map(&:last), tags - Core.opened)
     Idle.new([*units, *machine].map(&:last))
     world = World.new(units.map(&:last), machine.map(&:last), @cruby.root)
-    world.titles = Titles.new([*units, *machine].map(&:last)) { |kind, text| Answer.seen(Answer.shapes(shapes), kind, text) }.list
     @half = Half.new([*units, *machine].map(&:last), given, world.tags, world.types)
     @noted = Casts.tags(units.map(&:last), @half.narrowed)
     units.each { |_, unit| @half.lend(unit) }
@@ -73,7 +70,6 @@ class Core
   end
 
   def join(units, world, path)
-    @titles = world.titles
     lost = symbols(units.map(&:first), "U") - symbols(units.map(&:first), "TDBRVWCi")
     @offered = offered(units) - symbols(units.map(&:first), "TDBRVWCi") - names_given - lost
     lost += @offered
@@ -92,7 +88,6 @@ class Core
     answer = Answer.new(units.map(&:last), owners, makers, Core.opened, @tags - closed - [base], Unit.preprocess(File.join(FIXED, "shapes.c"), flags), given_names, @native.methods, @picoruby.maker.named.keys.map { |name| "rb_c#{name}" }, summaries, (signs = Telling.marks(File.join(FIXED, "marks.c"), @cruby.flags)), yields)
     @standers = standers(units, answer.standers)
     @types = types(units, answer.types)
-    pass(units, answer)
     @facts = answer.facts
     @allocating = answer.allocating
     @inner = answer.inner
@@ -429,15 +424,6 @@ class Core
     end
   end
 
-  def pass(units, answer)
-    near = units.flat_map { |_, unit| unit.functions.filter_map { |piece| [answer.body(piece), unit, piece.origin] if piece.source && @owners[piece.name] } }
-    bits = Passing.bit(near.map(&:first))
-    abort("the source of CRuby does not show one mark of a Hash that holds keywords: #{bits.join(" ")}") if bits.size != 1
-
-    _, unit, origin = near.find { |body, _, _| body.include?(bits.first) }
-    unit.pieces << Unit::Piece.new("const unsigned long root_passed = #{bits.first};", :variable, "root_passed", origin)
-  end
-
   def standers(units, names)
     found = units.flat_map do |_, unit|
       unit.functions.flat_map do |piece|
@@ -748,10 +734,7 @@ class Core
       void *const *const root_turned[] = { #{[*turns.map { |name| "&#{name}" }, 0].join(", ")} };
       void *const *const root_parted[] = { #{[*parts.map { |name| "&#{name}" }, 0].join(", ")} };
       void *const *const root_lacks[] = { #{[*lacks.map { |name| "&#{name}" }, 0].join(", ")} };
-      #{Passing.new(@cruby.root).text}
       const char *const root_waits[] = { #{@picoruby.waits(File.join(FIXED, "seat.h")).flatten.map { |word| "#{word.dump}, " }.join}0 };
-      const char *const root_frames[] = { #{@picoruby.frames(File.join(FIXED, "seat.h")).flatten.map { |word| "#{word.dump}, " }.join}0 };
-      const char *const root_titles[] = { #{@titles.map(&:dump).join(", ")} };
       const char *const root_yielded[] = { #{ceded.names.map { |name| "#{name.dump}, ".gsub("\\$", "$") }.join}0 };
       const struct root_class { unsigned long *place; const char *name; } root_classes[] = { #{kept.map { |name| "{&#{name}, #{named[name].dump}}" }.join(", ")}, {0, 0} };
     C
@@ -769,7 +752,7 @@ class World
   attr_accessor :relays, :shown
   attr_reader :wanted, :tags, :types, :told, :brief, :entered
   attr_writer :context, :specials
-  attr_accessor :twins, :titles
+  attr_accessor :twins
 
   def initialize(units, machine, root)
     @root = root

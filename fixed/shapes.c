@@ -3,11 +3,6 @@
 
 void empty_check(void) { RUBY_ASSERT(0); }
 
-void part_loaded(void)
-{
-    const any_code *any_held = any_look(any_place);
-}
-
 VALUE whole_framed(void)
 {
     rest_enter

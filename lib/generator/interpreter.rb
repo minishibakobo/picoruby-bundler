@@ -78,8 +78,6 @@ class Interpreter
 
   def waits(border) = Waits.new(@source, Waits.parted(border)).list
 
-  def frames(border) = Waits.new(@source, Waits.frames(border)).list
-
   def compilers = Dir.glob(File.join(@source, "mrbgems", "*compiler*", "src", "*.c")).sort.map { |file| File.binread(file) }.uniq
 
   def write(names, texts)

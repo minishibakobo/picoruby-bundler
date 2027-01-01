@@ -94,7 +94,7 @@ static struct { word from, into; } *forwards;
 static long forward_count;
 extern VALUE root_half(VALUE super);
 extern const struct root_lean { void *const *maker; VALUE *home; } root_leans[];
-extern const char *const root_spaces[], *const root_waits[], *const root_frames[], *const root_titles[];
+extern const char *const root_spaces[], *const root_waits[];
 VALUE rb_yield_splat(VALUE ary);
 
 static uint32_t maker(void) { return side_intern("__make__", 8); }
@@ -2475,45 +2475,7 @@ root_ready(void)
     for (i = 0; root_later[i]; i++) root_try(root_later[i], "Init");
     rb_set_end_proc(finish_look, Qnil);
     side_finish(root_finish);
-    root_passes();
-    side_passes();
-}
-
-extern const unsigned long root_passed;
-extern void root_passes(void);
-
-int
-far_passed(word hash)
-{
-    struct view *view = half_find(hash);
-    return view && ((struct RBasic *)BODY(view))->flags & root_passed;
-}
-
-void
-far_pass(word hash)
-{
-    ((struct RBasic *)BODY(half_open(hash)))->flags |= root_passed;
-}
-
-VALUE
-root_pass_own(VALUE self)
-{
-    if (side_frozen(outward(self))) rb_error_frozen_object(self);
-    side_pass(outward(self), 0);
-    return self;
-}
-
-VALUE
-root_pass_each(int argc, const VALUE *argv, VALUE self)
-{
-    int i;
-    rb_check_arity(argc, 1, UNLIMITED_ARGUMENTS);
-    if (side_frozen(outward(self))) rb_error_frozen_object(self);
-    for (i = 0; i < argc; i++) {
-        ID name = rb_to_id(argv[i]);
-        if (side_pass(outward(self), far_name(name)) < 0) rb_name_error(name, "undefined method '%" PRIsVALUE "' for %" PRIsVALUE, ID2SYM(name), self);
-    }
-    return Qnil;
+    side_steps();
 }
 
 static int given_count;
@@ -2551,7 +2513,6 @@ root_start(void *state)
     stack_end = (word)given_words;
     side_begin(state);
     side_waits(root_waits);
-    side_titles(root_frames, root_titles);
     side_zone_open();
     side_keep(opened = names_now());
 }
