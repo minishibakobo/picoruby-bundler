@@ -29,6 +29,7 @@ class Packages
   end
 
   def write
+    unpack_all unless @specs
     FileUtils.mkdir_p([@bin, File.dirname(@home)])
     made = Crew.map(@specs.keys.select { |spec| spec.extensions.any? }) { |spec| built(spec) }
     FileUtils.cp_r(@zone.published, @home)
