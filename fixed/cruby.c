@@ -2343,10 +2343,10 @@ st_index_t rb_ivar_count(VALUE obj) { st_index_t count = 0; (rb_ivar_foreach)(ob
 VALUE rb_const_get(VALUE space, ID name) { word v = outward(space); uint32_t far = far_name(name); return in(BACK(AWAY(side_constant_get(v, far)))); }
 VALUE rb_const_get_at(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 1) ? rb_const_get(space, name) : in(BACK(AWAY(side_constant_missing(outward(space), far_name(name))))); }
 VALUE rb_const_get_from(VALUE space, ID name) { return rb_const_get(space, name); }
-int rb_const_defined(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 0); }
+int rb_const_defined(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 0) ? (int)Qtrue : (int)Qfalse; }
 
-int rb_const_defined_at(VALUE space, ID name) { return (ready || !starting) && side_constant_p(outward(space), far_name(name), 1); }
-int rb_const_defined_from(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 0); }
+int rb_const_defined_at(VALUE space, ID name) { return ((ready || !starting) && side_constant_p(outward(space), far_name(name), 1)) ? (int)Qtrue : (int)Qfalse; }
+int rb_const_defined_from(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 0) ? (int)Qtrue : (int)Qfalse; }
 
 static word brought;
 
