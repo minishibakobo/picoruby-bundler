@@ -30,7 +30,7 @@ class Zone
     ENV.replace(held.merge("PATH" => path, "HOME" => home, "LANG" => "C.UTF-8", "SOURCE_DATE_EPOCH" => "0"))
   end
 
-  def rubygem(name, compiler)
-    ENV.update("GEM_HOME" => built(name), "GEM_PATH" => published, "MAKE" => "make CC=#{compiler}")
+  def rubygem(room, compiler)
+    ENV.update("GEM_HOME" => room, "GEM_PATH" => published, "MAKE" => "make CC=#{compiler}")
   end
 end

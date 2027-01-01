@@ -4,13 +4,14 @@ require "rubygems/installer"
 require "rubygems/package"
 require_relative "crew"
 require_relative "made"
+require_relative "room"
 
 class Packages
   HOME = Gem.default_dir.delete_prefix("#{RbConfig::CONFIG.fetch("prefix")}/")
 
   OWN = Gem.default_specifications_dir.delete_prefix("#{Gem.default_dir}/")
 
-  WASTE = "**/{gem_make.out,mkmf.log,Makefile,*.o,*.a,*.time}"
+  WASTE = "**/{gem_make.out,*.log,Makefile,*.o,*.a,*.time}"
 
   def initialize(directory, zone, compiler, given = Gem.default_dir)
     @given = given
@@ -73,7 +74,7 @@ class Packages
     return [home, kept["files"]] if kept["key"] == key && File.directory?(home)
 
     FileUtils.rm_f(told)
-    build(spec).tap { |_, files| File.write(told, JSON.generate(key: key, files: files)) }
+    build(spec, key).tap { |_, files| File.write(told, JSON.generate(key: key, files: files)) }
   end
 
   def needed(spec, found = [])
@@ -82,18 +83,24 @@ class Packages
     spec.runtime_dependencies.reduce(found << spec) { |list, one| @specs.keys.select { |other| one.matches_spec?(other) }.reduce(list) { |more, other| needed(other, more) } }
   end
 
-  def build(spec)
+  def build(spec, key)
     home = @zone.built(spec.full_name)
     FileUtils.rm_rf(home)
-    FileUtils.mkdir_p([File.join(home, "gems"), File.join(home, "specifications")])
-    FileUtils.cp_r(File.join(@zone.published, "gems", spec.full_name), File.join(home, "gems"))
-    FileUtils.cp(File.join(@zone.published, "specifications", spec.spec_name), File.join(home, "specifications"))
-    before = list(home)
-    @zone.rubygem(spec.full_name, @compiler)
-    own = Gem::Specification.load(File.join(home, "specifications", spec.spec_name))
-    own.base_dir = home
-    Gem::Ext::Builder.new(own).build_extensions
-    [home, list(home) - before - Dir.glob(WASTE, base: home)]
+    Room.hold(key) do |room|
+      FileUtils.mkdir_p([File.join(room, "gems"), File.join(room, "specifications")])
+      FileUtils.cp_r(File.join(@zone.published, "gems", spec.full_name), File.join(room, "gems"))
+      FileUtils.cp(File.join(@zone.published, "specifications", spec.spec_name), File.join(room, "specifications"))
+      before = list(room)
+      @zone.rubygem(room, @compiler)
+      own = Gem::Specification.load(File.join(room, "specifications", spec.spec_name))
+      own.base_dir = room
+      Gem::Ext::Builder.new(own).build_extensions
+      FileUtils.mkdir_p(File.dirname(home))
+      FileUtils.cp_r(room, home, preserve: true)
+      made = list(home) - before - Dir.glob(WASTE, base: home)
+      Room.leave(room, made.map { |file| File.join(home, file) })
+      [home, made]
+    end
   end
 
   def list(home) = Dir.glob("**/*", base: home).select { |file| File.file?(File.join(home, file)) }.sort

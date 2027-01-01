@@ -156,11 +156,13 @@ class Core
   def flags = [*@cruby.flags, "-I#{FIXED}", "-include", PRELUDE]
 
   def fixed
-    %w[cruby ordinary].each { |name| system(*flags, *%w[-w -g -O1 -fPIC -c -o], place("#{name}.o"), File.join(FIXED, "#{name}.c"), exception: true) }
+    %w[cruby ordinary].each { |name| system(*flags, *%w[-w -g -O1 -fPIC -c -o], place("#{name}.o"), File.join(FIXED, "#{name}.c"), *anywhere, chdir: @work, exception: true) }
     places, types = @picoruby.maker.made
     File.write(place("made.h"), "#define MADE_PLACES #{places.map { |name| "offsetof(mrb_state, #{name})" }.join(", ")}\n#define MADE_TYPES #{types.join(", ")}\n#define MADE_LITERALS #{Literals.found(@picoruby.compilers).map { |words| "{#{words.map(&:dump).join(", ")}}, " }.join}\n")
-    system(*@picoruby.flags, "-I#{FIXED}", "-include", place("made.h"), *%w[-w -g -O1 -fPIC -c -o], place("picoruby.o"), File.join(FIXED, "picoruby.c"), exception: true)
+    system(*@picoruby.flags, "-I#{FIXED}", "-include", place("made.h"), *%w[-w -g -O1 -fPIC -c -o], place("picoruby.o"), File.join(FIXED, "picoruby.c"), *anywhere, chdir: @work, exception: true)
   end
+
+  def anywhere = { FIXED => "fixed", @work => "." }.map { |place, name| "-ffile-prefix-map=#{place}=#{name}" }
 
   def names_given
     fixed

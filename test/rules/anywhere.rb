@@ -1,0 +1,70 @@
+require "rubygems/package"
+require_relative "case"
+
+def built(room, file, place)
+  zone = Zone.new(File.join(room, place, "work"), File.join(room, place, "output"))
+  held = ENV.to_h
+  zone.enter
+  Gem::DefaultUserInteraction.use_ui(Gem::SilentUI.new) { Packages.new(File.dirname(file), zone, "gcc", File.join(room, "none")).write }
+  Dir.glob("**/*", base: zone.output).sort.map { |made| File.join(zone.output, made) }.select { |made| File.file?(made) }.to_h { |made| [made.delete_prefix(zone.output), File.binread(made)] }
+ensure
+  ENV.replace(held)
+end
+
+Case.plain("a RubyGem that keeps the place and the time of its build gives the same bytes wherever and whenever it is built") do |name|
+  Dir.mktmpdir do |room|
+    source = File.join(room, "source")
+    FileUtils.mkdir_p([File.join(source, "ext"), File.join(source, "lib"), File.join(room, "given"), File.join(room, "none", Packages::OWN)])
+    File.write(File.join(source, "ext", "extconf.rb"), <<~RUBY)
+      File.write("#{name}.log", Process.clock_gettime(Process::CLOCK_REALTIME, :nanosecond))
+      File.write("#{name}.txt", Dir.pwd)
+      File.write("Makefile", "all:\\n\\techo $(CURDIR) > ../#{name}.txt\\ninstall:\\nclean:\\n")
+    RUBY
+    spec = Gem::Specification.new { |own| own.name, own.version, own.summary, own.authors, own.files, own.extensions = name, "1", "one", ["one"], ["ext/extconf.rb"], ["ext/extconf.rb"] }
+    Dir.chdir(source) { Gem::DefaultUserInteraction.use_ui(Gem::SilentUI.new) { Gem::Package.build(spec, true, false, File.join(room, "given", "#{name}-1.gem")) } }
+    first, second = %w[one another].map { |place| built(room, File.join(room, "given", "#{name}-1.gem"), place) }
+    differing = (first.keys | second.keys).reject { |file| first[file] == second[file] }
+    kept = first.select { |file, _| file.end_with?("#{name}.txt") }.values
+    Case.expect([2, [], []], [kept.size, kept.grep_v(%r{\A/dev/null/}), differing])
+  end
+end
+
+Case.plain("what is written here gives the same bytes wherever it lies and wherever it is called from") do |_|
+  made = %w[one another].map do |place|
+    Dir.mktmpdir do |room|
+      here = File.join(room, place)
+      FileUtils.mkdir_p(here)
+      [*Made::PARTS, "test"].each { |part| FileUtils.cp_r(File.join(Made::ROOT, part), here) }
+      script = "require #{File.join(here, "test", "rules", "case").dump}; puts Digest::SHA256.file(File.join(Case.joined.output, \"engine\", \"core.so\")).hexdigest"
+      Case.alone { Open3.capture2e({ "JOINED_WORK" => ENV["JOINED_WORK"] || JSON.parse(File.read(Stand.place("inputs"))).fetch("work"), "GIT_DIR" => File.dirname(Stand.place("x"), 2) }, RbConfig.ruby, "-e", script, chdir: here).first.lines.first }
+    end
+  end
+  Case.expect(made.first, made.last) & Case.expect(true, made.first.to_s.match?(/\A\h{64}$/))
+end
+
+Case.plain("the place of a build belongs to one at a time, and what an earlier one left is gone") do |name|
+  place = Room.hold(name) { |room| room }
+  Dir.mkdir(place, 0o700)
+  File.write(File.join(place, "left"), "")
+  alone = 6.times.map do |number|
+    fork do
+      found = Room.hold(name) do |room|
+        File.write(File.join(room, number.to_s), "")
+        sleep(0.05)
+        Dir.children(room)
+      end
+      exit!(found == [number.to_s])
+    end
+  end.map { |pid| Process.wait2(pid).last.success? }
+  Case.expect([[true] * 6, false], [alone, File.exist?(place)])
+end
+
+Case.plain("a file that a build lacks ends the build") do |name|
+  tries = 0
+  told = begin
+    Room.hold(name) { (tries += 1) < 3 ? File.read(File.join(_1, name)) : "again" }
+  rescue Errno::ENOENT => error
+    error.message.include?(name)
+  end
+  Case.expect([1, true], [tries, told])
+end
