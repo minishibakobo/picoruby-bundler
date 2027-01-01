@@ -587,7 +587,7 @@ list_guarded(struct view *view, long count)
     struct RArray *ary = (struct RArray *)BODY(view);
     struct sheet *sheet = list_sheet(view);
     if (!sheet) return 0;
-    if (sheet->dirty) sheet_send(sheet, RARRAY_LEN(BODY(view)));
+    if (sheet->dirty && sheet_waits(sheet)) sheet_send(sheet, RARRAY_LEN(BODY(view)));
     if (count <= sheet->room) {
         sheet_shut(sheet, count);
         list_set(view, sheet->place, ary->as.heap.aux.capa > count ? ary->as.heap.aux.capa : sheet->room, count);
@@ -603,10 +603,12 @@ list_seen(struct view *view)
     const word *words;
     long count;
     side_list(view->object, &words, &count);
-    view->copy = realloc(view->copy, (count + 1) * sizeof(word));
+    view->copy = realloc(view->copy, (2 * count + 1) * sizeof(word));
     memcpy(view->copy, words, count * sizeof(word));
     view->count = count;
 }
+
+static void list_lent(struct view *view, const VALUE *values) { memcpy((word *)view->copy + view->count, values, view->count * sizeof(VALUE)); }
 
 static void
 list_open(struct view *view)
@@ -645,6 +647,7 @@ list_open(struct view *view)
         ary->as.heap.aux.capa = count;
     }
     for (i = 0; i < count; i++) place[i] = in(view->copy[i]);
+    list_lent(view, place);
     ary->as.heap.ptr = place;
     ary->as.heap.len = count;
     list_stamp(view);
@@ -670,7 +673,12 @@ list_close(struct view *view)
     struct sheet *sheet = view->born ? NULL : list_sheet(view);
     if (sheet) {
         sheet_send(sheet, count);
+        sheet->fresh = 1;
         view->count = count;
+        marks_close(view);
+        return;
+    }
+    if (!view->born && view->copy && count == view->count && !(ary->basic.flags & RUBY_ELTS_SHARED) && !memcmp(view->copy + count, values, count * sizeof(VALUE))) {
         marks_close(view);
         return;
     }
@@ -690,7 +698,10 @@ list_close(struct view *view)
         view->copy = NULL;
         view->count = count;
     }
-    else list_seen(view);
+    else {
+        list_seen(view);
+        list_lent(view, rb_array_const_ptr(raw));
+    }
     marks_close(view);
 }
 
@@ -1000,7 +1011,7 @@ settle(void)
         view->fresh = 0;
         view_close(view);
     }
-    for (sheet = sheets; sheet; sheet = sheet->next) if (sheet->dirty) sheet_send(sheet, sheet->count);
+    for (sheet = sheets; sheet; sheet = sheet->next) if (sheet->dirty && !sheet->fresh) sheet_rest(sheet); else sheet->fresh = 0;
 }
 
 static void
@@ -1158,7 +1169,7 @@ far_collect(void)
     struct sheet *sheet;
     long i;
     if (starting || waiting_count || gathering || releasing) return 0;
-    for (sheet = sheets; sheet; sheet = sheet->next) if (sheet->dirty) return 0;
+    for (sheet = sheets; sheet; sheet = sheet->next) if (sheet->dirty && sheet_waits(sheet)) return 0;
     __builtin_unwind_init();
     side_spans();
     gathering++;

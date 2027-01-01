@@ -146,6 +146,98 @@ Case.try("an object that only a variable of C has stays through a collection, wh
   } }.map(&:value).map { |way, text, status| Case.expect([way, [name], 0], [way, text.split.uniq - [way], status]) }.all?
 end
 
+Case.try("what a block costs does not grow with the list that C goes through") do |joined, name|
+  Case.expect(["same\n", 0], joined.run(<<~RUBY))
+    def #{name}(lists) = Array.new(3) { at = Process.clock_gettime(Process::CLOCK_MONOTONIC); lists.each { |list| list.each { |v| v } }; Process.clock_gettime(Process::CLOCK_MONOTONIC) - at }.min
+    wide, middle, narrow = [200_000, 900, 50].map { |size| #{name}(Array.new(200_000 / size) { (1..size).to_a }) }
+    puts [wide, middle].max < narrow * 4 ? "same" : "\#{(wide * 5).round(2)} and \#{(middle * 5).round(2)} us for each, in short lists \#{(narrow * 5).round(2)} us"
+  RUBY
+end
+
+Case.try("a block that changes the list that C goes through is seen, wherever it changes it") do |joined, name|
+  turns = ["a[i + 1] = -1 if i % 700 == 0", "a[i + 2000] = -1 if i % 900 == 0 && i < 7000", "a.pop if i % 3 == 0", "a << i if i < 3000", "a.slice!(i, 2) if i % 500 == 0", "a[i + 1], a[i + 1] = -1, i if i.even? && i < 9000", "a.sort! if i == 10", "a.replace([1, 2, 3] * 900) if i == 1500", "a.clear if i == 4000", "a.unshift(5) if i < 600", "GC.start if i % 3000 == 0; a[i + 1] = [i].size if i % 11 == 0 && i < 9000"]
+  program = <<~RUBY
+    #{turns.inspect}.each do |turn|
+      a = (1..10_000).to_a.reverse
+      found = []
+      eval("a.each_with_index { |v, i| found << v; \#{turn} }")
+      b = (1..10_000).to_a
+      made = eval("i = -1; b.map { |v| i += 1; a = b; \#{turn}; v }")
+      c = (1..10_000).to_a
+      eval("i = -1; c.map! { |v| i += 1; a = c; \#{turn.gsub("a.clear", "a.size").gsub("a.pop", "a.size")}; v + 1 }")
+      d = (1..10_000).to_a
+      i = -1
+      eval("d.reject! { |v| i += 1; a = d; \#{turn.start_with?("a[i +") ? turn : "0"}; v % 7 == 0 }")
+      puts [found, made, b, c, d].map { |list| list.each_with_index.sum { |v, at| (v || 0) * (at % 97 + 1) } }.inspect
+    end
+  RUBY
+  wanted, status = Open3.capture2e(RbConfig.ruby, "-e", program)
+  Case.expect([wanted, status.exitstatus], joined.run(program))
+end
+
+Case.try("a list that C has written and Ruby has changed since keeps what Ruby gave it, while C goes through others") do |joined, name|
+  program = <<~RUBY
+    a = (1..5000).to_a
+    b = a.map { |v| v + 1 }
+    b.pop(3000)
+    c = (1..3000).map { |v| [v].map { |one| one * 2 }.first }
+    b.push(7)
+    d = c.map { |v| b.map { |one| one }.size if v % 500 == 0 }
+    b[1500] = :changed
+    e = c.each_slice(7).map { |part| part.sum }
+    puts [a, b, c, d.compact, e].inspect.sum, b.size, b.last(3).inspect
+  RUBY
+  wanted, status = Open3.capture2e(RbConfig.ruby, "-e", program)
+  Case.expect([wanted, status.exitstatus], joined.run(program))
+end
+
+Case.try("a value that Ruby changes and gives back is what C sees and what C writes") do |joined, name|
+  joined.extension(name, <<~C)
+    #include <ruby.h>
+    static VALUE #{name}(VALUE self, VALUE list, VALUE places) {
+      const VALUE *values = RARRAY_CONST_PTR(list);
+      VALUE made = rb_ary_new();
+      long i;
+      for (i = 0; i < RARRAY_LEN(places); i++) {
+        rb_ary_push(made, values[NUM2LONG(rb_ary_entry(places, i))]);
+        rb_yield(LONG2NUM(i));
+      }
+      return made;
+    }
+    static VALUE #{name}_put(VALUE self, VALUE list) {
+      long i;
+      rb_ary_store(list, 0, INT2FIX(-1));
+      for (i = 0; i < 4; i++) { rb_yield(LONG2NUM(i)); rb_ary_entry(list, i * 1000); }
+      return rb_ary_entry(list, 3);
+    }
+    void Init_#{name}(void) {
+      rb_define_global_function("#{name}", #{name}, 2);
+      rb_define_global_function("#{name}_put", #{name}_put, 1);
+    }
+  C
+  program = <<~RUBY
+    a = (1..5000).to_a
+    seen = []
+    a.each { |v| seen << v if v.between?(5, 12); case v when 2 then a[5] = 777 when 4 then a[5] = 6 when 7 then a[9] = 5; a[9] = 10 end }
+    c = (1..5000).to_a
+    c.map! { |v| c[0] = 99 if v == 1; v }
+    d = (1..5000).to_a
+    d.map! { |v| d[1] = v == 2 ? 50 : d[1]; v }
+    p seen, c.first(3), d.first(3)
+  RUBY
+  wanted, status = Open3.capture2e(RbConfig.ruby, "-e", program)
+  own = <<~RUBY
+    require "#{joined.output}/made/#{name}"
+    e = (1..5000).to_a
+    #{name}(e, [0, 1100, 2200, 3300, 0]) { |i| e[3] = -3 if i == 0; e.push(8) if i == 1 }
+    f = (1..5000).to_a
+    last = #{name}_put(f) { |i| f[3] = i * 10; f.push(i) }
+    GC.start
+    p e[3], e.size, f[0], f[3], last, f.size
+  RUBY
+  Case.expect([wanted, status.exitstatus], joined.run(program)) & Case.expect(["-3\n5001\n-1\n30\n30\n5004\n", 0], joined.run(own))
+end
+
 Case.try("a large list and a content that is closed can be touched in turn, as often as wanted") do |joined, name|
   Case.expect(["#{"closed\n12497500\n" * 3}", 0], joined.run(<<~RUBY))
     3.times do
