@@ -46,7 +46,7 @@ class Telling
       next unless words == words.uniq && words.sort == [*0...words.size]
 
       next unless count == -1 || words.size == count
-      next unless uses.all? { |road, step| alone?(road, step, own) } && covered?(summary.roads, uses, count, words.size)
+      next unless uses.all? { |road, step| alone?(road, step, own, count) } && covered?(summary.roads, uses, count, words.size)
 
       uses = uses.select { |road, _| fits?(road, words.size) } if count == -1
       way = way(uses, seen(name)) or next
@@ -61,6 +61,10 @@ class Telling
       use = uses.find { |other, _| other.equal?(road) }
       use ? road.ended : (count == -1 && !fits?(road, size)) || nameless?(road)
     end
+  end
+
+  def renamed?(told)
+    told.is_a?(Array) && told[0] == :call && told.size == 4 && seen(told[2])&.kinds == ["ID"] && told[3].is_a?(Array) && told[3][0] == :call && seen(told[3][2])&.result.to_s.match?(/\bID\z/)
   end
 
   def fits?(road, size)
@@ -91,14 +95,15 @@ class Telling
 
   def touched?(part, own) = part.is_a?(Array) && ((%i[field load].include?(part[0]) && part[1] == own) || part.any? { |item| touched?(item, own) })
 
-  def alone?(road, step, own)
+  def alone?(road, step, own, count)
     return true if step.any? { |item| item.is_a?(Array) && item[0] == :at && item[2].nil? } && holds?(road, step, 0) && !holds?(road, step, 1)
     return true if seen(step[2]).result == "VALUE" && holds?(road, step, @marks[:undef]) && !holds?(road, step, THING)
 
     kept = [:given, own]
+    names = step.drop(3).map { |item| named(item, own, count) }.select { |item| item.is_a?(Array) && item[0] == :id }
     void = seen(step[2]).result == "void" || (!used?(road, step) && itself?(seen(step[2])))
     road.steps.all? do |item|
-      next true if item == step || (item == road.told && number?(item, step, seen(step[2]).result.to_s))
+      next true if item == step || names.include?(named(item, own, count)) || (void && item == road.told && renamed?(item)) || (item == road.told && number?(item, step, seen(step[2]).result.to_s))
       next item[1][0] == :local unless item[0] == :call
 
       list = item.drop(3)
@@ -168,7 +173,7 @@ class Telling
     kind = target.result.to_s.sub(/\A(?:static|inline|const| )+/, "")
     bare = uses.all? { |road, _| road.told.nil? || road.told.is_a?(Integer) || (road.told.is_a?(Array) && road.told[0] == :given) }
     bare &&= uses.map { |road, _| road.told }.uniq.size == 1
-    return (:done if bare) if kind == "void"
+    return (:done if bare || uses.all? { |road, _| renamed?(road.told) }) if kind == "void"
     return :kept if bare && uses.none? { |road, step| used?(road, step) } && itself?(target)
 
     flag = uses[0][1].drop(3).grep(Integer).find(&:positive?) if kind == "VALUE"

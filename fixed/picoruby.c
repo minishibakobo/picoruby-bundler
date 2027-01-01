@@ -1171,11 +1171,6 @@ word side_constant_get(word space, uint32_t name) { return kept(mrb_const_get(mr
 int side_constant_p(word space, uint32_t name, int here) { return here ? mrb_const_defined_at(mrb, value(space), name) : mrb_const_defined(mrb, value(space), name); }
 
 void side_constant_set(word space, uint32_t name, word held) { mrb_const_set(mrb, value(space), name, value(held)); }
-int side_constant_late(word space, uint32_t name) { return !mrb_nil_p(mrb_autoload_path(mrb, KLASS(space), name, FALSE)); }
-void side_constant_remove(word space, uint32_t name) { mrb_const_remove(mrb, value(space), name); }
-word side_shared(word space, uint32_t name) { return kept(mrb_cv_get(mrb, value(space), name)); }
-int side_shared_p(word space, uint32_t name) { return mrb_cv_defined(mrb, value(space), name); }
-void side_shared_set(word space, uint32_t name, word held) { mrb_cv_set(mrb, value(space), name, value(held)); }
 
 word side_global(uint32_t name) { return kept(mrb_gv_get(mrb, name)); }
 word side_globals(void) { return kept(mrb_f_global_variables(mrb, mrb_top_self(mrb))); }

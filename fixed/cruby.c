@@ -1975,17 +1975,6 @@ rb_const_set(VALUE space, ID name, VALUE val)
     side_constant_set(v, far_name(name), held);
 }
 
-VALUE
-rb_const_remove(VALUE space, ID name)
-{
-    VALUE held = side_constant_late(outward(space), far_name(name)) ? Qnil : rb_const_get(space, name);
-    side_constant_remove(outward(space), far_name(name));
-    return held;
-}
-
-VALUE rb_cvar_defined(VALUE klass, ID name) { return TRUTH(side_shared_p(outward(klass), far_name(name))); }
-VALUE rb_cvar_get(VALUE klass, ID name) { return in(side_shared(outward(klass), far_name(name))); }
-void rb_cvar_set(VALUE klass, ID name, VALUE val) { side_shared_set(outward(klass), far_name(name), outward(val)); }
 
 void
 rb_gc_register_address(VALUE *address)
