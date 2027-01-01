@@ -54,6 +54,7 @@ def serve(directory, *command, port)
       puts "== ended by TERM: #{status.termsig.inspect} #{status.exitstatus.inspect}"
     ensure
       Process.kill("KILL", -pid) rescue Errno::ESRCH
+      warn "what the server wrote:", File.read(log.path)
     end
   end
 end

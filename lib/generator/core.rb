@@ -1,6 +1,7 @@
 require "fileutils"
 require_relative "maker"
 require_relative "answer"
+require_relative "begun"
 require_relative "casts"
 require_relative "caught"
 require_relative "region"
@@ -751,22 +752,6 @@ class Core
 
   def linking(objects, path) = ["gcc", "-shared", "-Wl,--gc-sections", "-Wl,-Bsymbolic", "-Wl,-z,lazy", "-o", path, *objects.map { |object| place(object, !OBJECTS.include?(object)) }, *@cruby.libraries]
 
-  def starts(units)
-    functions = units.flat_map { |_, unit| unit.functions.select(&:source) }
-    center = functions.max_by { |function| function.source.scan(/void (\w+)\(void\);\s*\1\(\);/).size }
-    list = center.source.scan(/void (\w+)\(void\);\s*\1\(\);/).flatten
-    around = functions.select { |function| function.source.match?(/^\s*#{center.name}\(\);/) && function.source.match?(/\A[^{]*\bvoid\s*\)/) }.max_by { |function| function.source.scan(/^\s*\w+\(\);/).size }
-    return [*list, Start::NAME] unless around
-
-    [*around.source.scan(/^\s*(\w+)\(\);/).flatten.flat_map { |name| name == center.name ? list : name }, Start::NAME]
-  end
-
-  def later(units, first)
-    functions = units.flat_map { |_, unit| unit.functions.select(&:source) }
-    known = functions.select { |function| function.source.match?(/\A[^{]*\bvoid\s+Init_\w+\s*\(\s*void\s*\)/) }.map(&:name) - first
-    functions.reject { |function| first.include?(function.name) || known.include?(function.name) }.flat_map { |function| function.source.scan(/(?<=[;{}])\s*(\w+)\(\);/).flatten & known }.uniq
-  end
-
   def outermost(units)
     texts = units.flat_map { |_, unit| unit.functions.map(&:text) }.uniq
     held = texts.flat_map { |text| text.scan(/\b(rb_[a-z][A-Z]\w*)\s*=\s*\w+\s*\(([^";]*)"(\w+)"/) }
@@ -785,8 +770,8 @@ class Core
   end
 
   def ends(units, lost)
-    list = starts(units) & symbols(units.map(&:first), "T")
-    more = later(units, starts(units)) & symbols(units.map(&:first), "T")
+    begun = Begun.new(units)
+    list, more = [begun.first, begun.later].map { |names| names & symbols(units.map(&:first), "T") }
     lacks, makes, turns, parts, tells = [LACK, MAKE, TURN, PART, TELL].map { |mark| units.flat_map { |_, unit| unit.pieces.filter_map { |piece| piece.name if piece.kind == :variable && piece.name.to_s.start_with?(mark) } }.uniq.sort }
     ceded = Ceded.new(units.flat_map { |_, unit| unit.functions.filter_map(&:source) }, @picoruby.scripts)
     named = outermost(units)
