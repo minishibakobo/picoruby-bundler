@@ -51,12 +51,12 @@ class BundlerPicoRuby
     end
   end
 
-  def made? = told.then { |made| made["key"] && made["lock"] == lock_digest && File.executable?(program(made["key"])) }
+  def made? = told.then { |made| made["key"] && made["lock"] == lock_digest && stands?(made) }
 
   def enter
     made = told
     used = made["key"] && hold(made["key"])
-    raise Failure, "nothing is made for #{@gemfile} yet, run `bundle install`" unless used && File.executable?(program(made["key"]))
+    raise Failure, "nothing is made for #{@gemfile} yet, run `bundle install`" unless used && stands?(made)
     raise Failure, "#{@lockfile} is not the one that PicoRuby was made for, run `bundle install`" unless made["lock"] == lock_digest
 
     own = own(made["lock"])
@@ -76,7 +76,9 @@ class BundlerPicoRuby
 
   def program(key) = File.join(output(key), "bin", "ruby")
 
-  def own(lock) = File.join(@place, "locks", lock[0, 16])
+  def stands?(made) = File.executable?(program(made["key"])) && File.file?(File.join(own(made["lock"]), "Gemfile.lock"))
+
+  def own(lock) = File.join(@place, "locks", Digest::SHA256.hexdigest(lock + File.read(__FILE__))[0, 16])
 
   def used(key, &) = File.open("#{output(key)}.used", File::RDWR | File::CREAT, &)
 
@@ -135,6 +137,7 @@ class BundlerPicoRuby
     fresh = "#{lock}.new"
     FileUtils.cp(@lockfile, fresh)
     add(fresh) unless Bundler::LockfileParser.new(File.read(fresh)).platforms.include?(Gem::Platform::RUBY)
+    put(fresh, File.read(fresh).sub(/^CHECKSUMS\r?\n(?: .*\n)*(?:\r?\n)?/, ""))
     File.rename(fresh, lock)
   end
 

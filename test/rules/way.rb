@@ -45,3 +45,17 @@ Case.plain("a RubyGem of a group that is left out is not made, and what the othe
     Case.expect([%W[#{name}a #{name}b #{name}c], %W[#{name}a #{name}b]], [asked.({}), asked.({ "BUNDLE_WITHOUT" => "late" })])
   end
 end
+
+Case.plain("a lock that says no checksum of a RubyGem, as Bundler writes for one that was installed from a file, is one that PicoRuby starts with") do |name|
+  Dir.mktmpdir do |room|
+    gemfile, lockfile = %w[Gemfile Gemfile.lock].map { |file| File.join(room, file) }
+    File.write(gemfile, "source \"https://rubygems.org\"\ngem \"#{name}\"\n")
+    File.write(lockfile, "GEM\n  remote: https://rubygems.org/\n  specs:\n    #{name} (1)\n\nPLATFORMS\n  #{Gem::Platform.local}\n  ruby\n\nDEPENDENCIES\n  #{name}\n\nCHECKSUMS\n  #{name} (1)\n\nBUNDLED WITH\n  #{Bundler::VERSION}\n")
+    asked = lambda do |more, *words|
+      text, status = Open3.capture2e({ "BUNDLE_GEMFILE" => gemfile }.merge(more), RbConfig.ruby, "-rbundler", *words)
+      status.success? ? text : text.lines.first.to_s
+    end
+    own = asked.({}, "-e", "require ARGV[0]; entry = BundlerPicoRuby.new(Bundler.default_gemfile, Bundler.default_lockfile); entry.send(:locked); print File.join(entry.send(:own, entry.send(:lock_digest)), \"Gemfile.lock\")", File.expand_path("../../lib/bundler_picoruby", __dir__))
+    Case.expect("#{name} 1\n", asked.(BundlerPicoRuby::OURS.merge("BUNDLE_LOCKFILE" => own), "-e", "Bundler.definition.tap(&:ensure_equivalent_gemfile_and_lockfile).locked_gems.specs.each { |spec| puts [spec.name, spec.version].join(\" \") }"))
+  end
+end
