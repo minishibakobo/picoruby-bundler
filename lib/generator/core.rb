@@ -725,7 +725,7 @@ class Core
 
   def naming
     @naming ||= begin
-      found = @read.flat_map(&:functions).flat_map { |piece| piece.body.calls }.select { |call| call.given.size == 1 && call.kids[0].bare.type == "const char *(int)" && call.given[0].called && call.given[0].kids[0].bare.type == "enum ruby_value_type (VALUE)" }.map(&:called).uniq
+      found = @read.flat_map(&:functions).filter_map(&:body).flat_map(&:calls).select { |call| call.given.size == 1 && call.kids[0].bare.type == "const char *(int)" && call.given[0].called && call.given[0].kids[0].bare.type == "enum ruby_value_type (VALUE)" }.map(&:called).uniq
       found.size == 1 ? found.first : abort("the source of CRuby does not tell what names a type: #{found.join(" ")}")
     end
   end
