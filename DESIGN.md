@@ -58,19 +58,13 @@ A trial shows a way for the marks of values. The same Ruby expression runs on bo
 
 The same was tried for functions. Every public function of a given shape is read from the headers of each side and called with the same expressions, each twice in a process of its own, and two functions whose results are equal in every case are a pair.
 
-| Shape | Cases | PicoRuby | The CRuby functions that are equal to it |
+| Shape | Cases | Functions tried, CRuby and PicoRuby | Found |
 | --- | --- | --- | --- |
-| receiver, name, count, arguments | 15 | `mrb_funcall_argv` | `rb_funcallv`, alone of 4 |
-| one value | 16 | `mrb_check_array_type` | `rb_check_array_type`, alone |
-| one value | 16 | `mrb_check_string_type` | `rb_check_string_type`, alone |
-| one value | 16 | `mrb_ensure_float_type` | `rb_to_float`, alone |
-| one value | 16 | `mrb_obj_as_string` | `rb_obj_as_string`, `rb_String` |
-| one value | 16 | `mrb_ensure_int_type` | `rb_to_int`, `rb_num2fix` |
-| one value | 16 | `mrb_ensure_string_type` | 4, `rb_get_path` among them |
-| one value | 16 | `mrb_obj_itself` | `rb_str_encode_ospath`, `rb_big_norm` |
+| receiver, name, count, arguments | 15 | 4 and 1 | The call of a method is paired with one function alone |
+| one value | 16 | 124 and 71 | 4 functions of PicoRuby have one partner each, 1 has two partners with the same meaning, and the others have partners of which at least one is wrong |
 
 - A call from C is found this way, with its visibility and its errors. No line names either function.
-- Equal in all cases is not the same. The last rows are pairs that are wrong for a value that was not tried, so a pair found this way is a guess until the source of both confirms it.
+- Equal in all cases is not the same. The last ones are pairs that are wrong for a value that was not tried, so a pair found this way is a guess until the source of both confirms it.
 - The cases for the call were written for it: a public, a private, a missing and a raising method. So were the C functions that read each shape.
 - 50 of 124 functions of CRuby and 32 of 71 of PicoRuby ran through all cases of one value. The others crash or differ between two runs, and nothing is known of them.
 - It finds pairs of functions. What is long in `fixed/` is what has no pair: frames, blocks and errors that cross.
