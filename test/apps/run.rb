@@ -4,6 +4,7 @@ require "tmpdir"
 require_relative "../inputs"
 require_relative "../marked_picoruby"
 require_relative "../sandbox"
+require_relative "apart"
 
 def cruby_prefix(output, app)
   home = File.join(output, "home")
@@ -62,7 +63,7 @@ Inputs.apps.each do |app|
         File.write(File.join(Inputs::CACHE, "app-picoruby.txt"), actual)
         marked.prove_all(File.readlines(processes, chomp: true).map { |line| line.split("\t") })
         marked.prove
-        raise Inputs::Failure, "PicoRuby and CRuby differ, see app-cruby.txt and app-picoruby.txt in #{Inputs::CACHE}" unless actual == expected
+        raise Inputs::Failure, "PicoRuby and CRuby differ, see app-cruby.txt and app-picoruby.txt in #{Inputs::CACHE}\n#{Apart.told(expected, actual)}" unless actual == expected
       end
     end
   end

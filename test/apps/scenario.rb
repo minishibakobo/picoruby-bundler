@@ -83,8 +83,8 @@ end
 class Client
   attr_reader :body
 
-  def initialize(http, port)
-    @http, @port, @cookies = http, port, {}
+  def initialize(http, port, places)
+    @http, @port, @places, @cookies = http, port, places, {}
   end
 
   def request(method, path, form = nil, headers = {})
@@ -94,13 +94,13 @@ class Client
     response = @http.request(request)
     response.get_fields("Set-Cookie").to_a.each { |cookie| @cookies.store(*cookie[/\A[^;]*/].split("=", 2)) }
     @body = response.body.to_s.dup.force_encoding("UTF-8")
-    puts "== #{method} #{path}: #{response.code} #{response["Content-Type"]} #{normalize(response["Location"].to_s)}", (normalize(@body) if response.is_a?(Net::HTTPSuccess) && path != "/")
+    puts "== #{method} #{path}: #{response.code} #{response["Content-Type"]} #{normalize(response["Location"].to_s)}", normalize(@body)
   end
 
   def token = @body[/name="authenticity_token" value="([^"]+)"/, 1]
 
   def normalize(text)
-    text.gsub(":#{@port}", ":PORT").gsub(/((?:authenticity_token|csrf-token|csp-nonce)" (?:value|content)=")[^"]*/, "\\1TOKEN").gsub(/nonce="[^"]*"/, "nonce=\"NONCE\"").gsub(/\d{4}-\d\d-\d\dT[\d:.]+Z/, "TIME").gsub(/(?<=-)\h{8,64}(?=\.(?:js|css|png|svg))/, "DIGEST")
+    @places.reduce(text) { |made, (place, name)| made.gsub(place, name) }.gsub(":#{@port}", ":PORT").gsub(/((?:_csrf_token|session_id): &quot;|data-session-id=')[^&']*/, "\\1TOKEN").gsub(/((?:authenticity_token|csrf-token|csp-nonce)" (?:value|content)=")[^"]*/, "\\1TOKEN").gsub(/nonce="[^"]*"/, "nonce=\"NONCE\"").gsub(/\d{4}-\d\d-\d\dT[\d:.]+Z/, "TIME").gsub(/(?<=-)\h{8,64}(?=\.(?:js|css|png|svg))/, "DIGEST")
   end
 end
 
@@ -125,8 +125,10 @@ def rails
     show("db:prepare", run(app, "bin/rails", "db:prepare").then { |output, status| [steps_of(output), status] })
     output, status = run(app, "bin/rails", "test")
     show("test", [output.lines.grep(/abort|error|failure|\d+ runs,/i).join, status])
+    places, = run(app, "ruby", "-e", "puts Gem.dir, RbConfig::CONFIG.fetch('rubylibdir')")
+    places = places.split("\n").zip(%w[GEMS LIBRARY]).to_h
     port = free_port
-    serve(app, "bin/rails", "server", "-b", "127.0.0.1", "-p", port) { |http| use_posts(Client.new(http, port)) }
+    serve(app, "bin/rails", "server", "-b", "127.0.0.1", "-p", port) { |http| use_posts(Client.new(http, port, { app => "APP", **places })) }
   end
 end
 
