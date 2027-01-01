@@ -158,3 +158,14 @@ Case.try("a large list and a content that is closed can be touched in turn, as o
     end
   RUBY
 end
+
+Case.try("a number that PicoRuby keeps in an object leaves nothing behind when C is asked about it") do |joined, name|
+  Case.expect(["false\n", 0], joined.run(<<~RUBY))
+    #{name} = -> { GC.start; File.read("/proc/self/status")[/VmRSS:\\s*(\\d+)/, 1].to_i }
+    given = 1e200
+    given.nan?
+    before = #{name}.call
+    200_000.times { given.nan? }
+    p #{name}.call - before > 20_000
+  RUBY
+end

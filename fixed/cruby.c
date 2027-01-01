@@ -220,6 +220,8 @@ out(VALUE v)
     absent("value");
 }
 
+static void view_free(struct view *view);
+
 static VALUE
 in(word v)
 {
@@ -236,7 +238,9 @@ in(word v)
         bare = 1;
         made = rb_float_new(side_real(v));
         bare = 0;
-        return FLONUM_P(made) ? made : v;
+        if (FLONUM_P(made)) return made;
+        view_free(VIEW(made));
+        return v;
       default: return v;
     }
 }
