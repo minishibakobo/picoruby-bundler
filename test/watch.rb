@@ -196,6 +196,7 @@ class Watch
 end
 
 if $PROGRAM_NAME == __FILE__
+  ENV.delete_if { |name, _| name.start_with?("GIT_") }
   exit(Watch.wait(Integer(ARGV.fetch(1)))) if ARGV.first == "wait"
   exit(Watch.keep) if ARGV.first == "keep"
   words = $stdin.tty? ? "" : $stdin.read

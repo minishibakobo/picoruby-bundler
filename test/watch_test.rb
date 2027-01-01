@@ -76,7 +76,7 @@ class Place
     put("bin/generate", GENERATE)
     put("test/names/check.rb", CHECK)
     put("test/rules/one.rb", RULES)
-    { "apps/run" => 1, "unknown" => 0, "repeat" => 0 }.each { |name, code| put("test/#{name}.rb", "puts \"the log of #{name}\", ENV.fetch(\"CRUBY_SOURCE\")\nexit(#{code})\n") }
+    { "apps/run" => 1, "unknown" => 0, "repeat" => 0 }.each { |name, code| put("test/#{name}.rb", "puts \"the log of #{name}\", ENV.fetch(\"CRUBY_SOURCE\")\nsystem(\"git\", \"-C\", File.expand_path(\"..\", File.dirname(__FILE__)), \"ls-files\", exception: true)\nexit(#{code})\n") }
     put("fixed/told", "first")
     %w[app made rubygems cruby picoruby].each { |name| FileUtils.mkdir_p(File.join(work, name)) }
     File.write(File.join(work, "made", "one"), "")
@@ -299,7 +299,7 @@ try("a wait in which nothing changes ends, and says so") do |place|
 end
 
 def kept(place)
-  keeper = Process.spawn(RbConfig.ruby, File.join(place.root, "test", "watch.rb"), "keep", in: File::NULL, out: File::NULL, err: File::NULL)
+  keeper = Process.spawn({ "GIT_INDEX_FILE" => ".git/index", "GIT_DIR" => ".git", "GIT_PREFIX" => "" }, RbConfig.ruby, File.join(place.root, "test", "watch.rb"), "keep", in: File::NULL, out: File::NULL, err: File::NULL)
   yield keeper
 ensure
   Process.kill("KILL", keeper) && Process.wait(keeper) rescue nil
