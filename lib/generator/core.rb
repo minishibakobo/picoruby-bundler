@@ -225,6 +225,8 @@ class Core
     end
     unit.trim(flags_plain)
     unit.whole { |piece| start?(piece) }
+    unit.soften
+    unit.trim(flags_plain)
     save(object, unit)
     unit
   end
@@ -630,7 +632,7 @@ class Core
     list = objects.select { |object| File.file?("#{place(object)}.unread") }.flat_map { |object| File.readlines("#{place(object)}.unread", chomp: true).map { |line| "#{object}\t#{line}" } }.sort
     File.write(File.join(@work, "unread"), list.join("\n"))
     counts = list.group_by { |line| line.split("\t")[2] }.transform_values { |lines| lines.map { |line| line.split("\t").first(2) }.uniq.size }
-    warn("of CRuby #{counts.fetch("whole", 0)} functions raise an error with their name, #{counts.fetch("part", 0)} do in a part, and for #{counts.fetch("rule", 0)} the rule does not compile: #{File.join(@work, "unread")}")
+    warn("of CRuby #{counts.fetch("whole", 0)} functions raise an error with their name, #{counts.fetch("part", 0)} do in a part, #{counts.fetch("left", 0)} copies leave a statement out, and for #{counts.fetch("rule", 0)} the rule does not compile: #{File.join(@work, "unread")}")
     File.binwrite("#{place("world.o")}.c", world.text)
     compile("world.o", "-Werror=implicit-function-declaration", quiet: nil)
     ends(units, [])
@@ -650,6 +652,9 @@ class Core
       next [] unless piece.state.is_a?(Array)
 
       piece.state.select { |part| part.text.include?("absent(\"") && !part.plain.include?("absent(\"") }.map { |part| "#{piece.name}\tpart\t#{part.plain.gsub(/\s+/, " ").strip}" }
+    end
+    lines += unit.pieces.select { |piece| piece.soft && piece.state.is_a?(Array) }.flat_map do |piece|
+      piece.state.select { |part| part.level > 1 && !part.plain.strip.empty? }.map { |part| "#{piece.name}\tleft\t#{part.plain.gsub(/\s+/, " ").strip}" }
     end
     File.write("#{place(object)}.unread", [*broken.map { |name| "#{name}\trule\tthe rule that answers it does not compile" }, *lines].uniq.join("\n"))
   end
