@@ -79,8 +79,10 @@ class Core
   end
 
   def join(units, world, path)
-    lost = symbols(units.map(&:first), "U") - symbols(units.map(&:first), "TDBRVWCi")
-    @offered = offered(units) - symbols(units.map(&:first), "TDBRVWCi") - names_given - lost
+    own = symbols(units.map(&:first), "TDBRVWCi")
+    public = symbols(units.map(&:first), "T")
+    lost = symbols(units.map(&:first), "U") - own
+    @offered = offered(units) - own - names_given - lost
     lost += @offered
     world.find(units.map(&:last), missing(lost))
     given = names_given
@@ -109,7 +111,7 @@ class Core
     twin = Twin.new(world.brief, given_names, lost, world.entered, answer.checks)
     world.twins = twin.text
     world.shown = @offered.filter_map { |name| world.brief[name]&.then { |piece| "#{piece.head.strip} __attribute__((visibility(\"default\")));" } }.join("\n")
-    relays = relays(units, world, given, twin.made)
+    relays = relays(units, world, [*given, *public, *twin.made])
     @made = { "Twin" => twin.made, "Core#relays" => relays.map(&:name) }
     world.relays = relays.map { |piece| "#{piece.head}#{piece.tree.of(piece.body)}" }.join("\n")
     side = @sides.here(@sides.near)
@@ -353,8 +355,7 @@ class Core
     units.flat_map { |_, unit| unit.pieces.select { |piece| piece.kind == :prototype && piece.origin.to_s.start_with?(File.join(@cruby.root, "include", "")) && !piece.static? }.map(&:name) - unit.functions.map(&:name) }.uniq
   end
 
-  def relays(units, world, given, made)
-    ready = [*given, *symbols(units.map(&:first), "T"), *made]
+  def relays(units, world, ready)
     inline = units.flat_map { |_, unit| unit.functions.select { |piece| piece.origin.to_s.include?("/include/") }.map(&:name) }.uniq
     known = (offered(units) & ready | inline).to_h { |name| [name, true] }
     (@offered - ready).filter_map do |name|
@@ -641,6 +642,8 @@ class Core
 
   def place(object, done = @done) = File.join(@work, *("done" if done), object.tr("/", "_"))
 
+  def lying(object) = place(object, @done && !OBJECTS.include?(object))
+
   def save(object, unit)
     File.binwrite("#{place(object)}.c", unit.text)
     compile(object)
@@ -651,7 +654,7 @@ class Core
     abort("#{object} does not compile") unless done
   end
 
-  def symbols(objects, kinds) = `nm #{objects.map { |object| place(object) }.join(" ")}`.scan(/ ([#{kinds}]) (\w+)$/).map(&:last).uniq
+  def symbols(objects, kinds) = Open3.capture2("nm", *objects.map { |object| lying(object) }).then { |told, status| status.success? ? told : abort("nm cannot read #{objects.size > 1 ? "one of the objects" : objects.first}") }.scan(/ ([#{kinds}]) (\w+)$/).map(&:last).uniq
 
   def link(units, world, path)
     objects = units.map(&:first)
@@ -677,7 +680,7 @@ class Core
     ends = [["fixed/", Ledger::ANSWERED, defined[*OBJECTS]]]
     ends += @made.map { |rule, names| [rule, rule == "Twin" ? Ledger::ANSWERED : Ledger::CONVERTED, names.to_h { |name| [name, true] }] }
     ends << ["World", Ledger::CONVERTED, defined["world.o"]] << ["Core#agree", Ledger::CONVERTED, defined["agreed.o"]] << ["Core#ends", Ledger::FAILS, defined["ends.o"]]
-    faults = Ledger.new(@cruby, @named, units, @facts, ends).write(@ledger, unread, [*OBJECTS, "world.o", "agreed.o", *units.map(&:first), "ends.o"].to_h { |object| [object, symbols([object], "T")] })
+    faults = Ledger.new(@cruby, @named, units, @facts, ends).write(@ledger, unread, [*OBJECTS, "world.o", "agreed.o", *units.map(&:first), "ends.o"].to_h { |object| [object, symbols([object], "T")] }, objects.to_h { |object| [object, symbols([object], "U")] })
     abort("#{faults.size} functions of CRuby do not settle: #{@ledger}\n#{faults.join("\n")}") if faults.any?
   end
 
@@ -708,7 +711,7 @@ class Core
     steps.empty? || (steps.size == 1 && steps[0].kind == :ReturnStmt && (steps[0].kids.empty? || Answer.number(steps[0].kids[0].bare)))
   end
 
-  def linking(objects, path) = ["gcc", "-shared", "-Wl,--gc-sections", "-Wl,-Bsymbolic", "-Wl,-z,lazy", "-o", path, *objects.map { |object| place(object, !OBJECTS.include?(object)) }, *@cruby.libraries]
+  def linking(objects, path) = ["gcc", "-shared", "-Wl,--gc-sections", "-Wl,-Bsymbolic", "-Wl,-z,lazy", "-o", path, *objects.map { |object| lying(object) }, *@cruby.libraries]
 
   def plain(piece) = (@plain ||= {}.compare_by_identity)[piece] ||= Unit.segments(piece.body).filter_map { |role, nodes, _| nodes[0].called if role == :plain && nodes[0].called && nodes[0].given.empty? }
 

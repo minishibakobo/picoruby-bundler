@@ -28,7 +28,8 @@ class Ledger
     found + symbols.flat_map { |object, names| names.map { |name| [name, object] } }.group_by(&:first).select { |_, places| places.size > 1 }.map { |name, places| "#{name} has two destinations: #{places.map(&:last).join(" ")}" }
   end
 
-  def write(path, unread, symbols)
+  def write(path, unread, symbols, asked)
+    @asked = asked
     faults = faults(unread, symbols)
     counts = entries.group_by { |entry| [entry.kind || "no destination", entry.rule] }.transform_values(&:size).sort_by { |(kind, rule), size| [kind, -size, rule.to_s] }
     lines = faults.map { |fault| "fault\t#{fault}" }
@@ -59,6 +60,8 @@ class Ledger
     end
     return [OUT, "the part of CRuby that PicoRuby has in its own way"] if @cruby.replaced?(piece.origin)
     return [OUT, "the unit of the VM of CRuby, which nothing in the output calls"] if machine
+
+    return [OUT, "a static function that nothing in the output calls"] if piece.static? && !@asked.fetch(object).include?(piece.name)
 
     [nil, nil]
   end

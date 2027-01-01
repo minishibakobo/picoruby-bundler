@@ -7,7 +7,7 @@ class Rules
 
   def faults = @lines.select { |kind,| kind == "fault" }.map(&:last)
 
-  def single = fits.select { |_, names| names.size == 1 }.map { |rule, names| "#{rule} (#{names.first})" }.sort
+  def single = fits.select { |rule, names| rule.match?(/:\d+\z/) && names.size == 1 }.map { |rule, names| "#{rule} (#{names.first})" }.sort
 
   private
 
