@@ -201,9 +201,8 @@ class Unit
 
   def spread(piece, line, name)
     return unless piece.state.is_a?(Array)
-    return damage(piece, line) unless name
-
-    piece.state.each_index { |index| damage(piece, index) if piece.state.is_a?(Array) && index >= line && piece.state[index].words[name] }
+    named = name ? piece.state.each_index.select { |index| index >= line && piece.state[index].words[name] } : []
+    (named.empty? ? [line] : named).each { |index| damage(piece, index) }
   end
 
   def drop(piece)
