@@ -1,6 +1,7 @@
 require "fileutils"
 require "json"
 require "rbconfig"
+require "shellwords"
 require "tmpdir"
 require_relative "generator/core"
 require_relative "generator/cruby"
@@ -36,7 +37,7 @@ class Generator
     library = Library.new(@output, zone.published)
     library.write
     cruby = Cruby.new(@cruby, zone, "#{@output}.log")
-    interpreter = Interpreter.new(@picoruby, @cruby, library, zone)
+    interpreter = Interpreter.new(@picoruby, cruby.root, library, zone)
     cruby.prepare
     interpreter.prepare
     core = Core.new(cruby, interpreter, zone.core)
@@ -52,7 +53,8 @@ class Generator
     kept, file = %w[kept.json compiler].map { |name| File.join(work, name) }
     File.write(kept, JSON.generate(kept: core.half.kept, noted: core.noted))
     script = File.join(__dir__, "generator", "extension.rb")
-    File.write(file, "#!/bin/sh\nexec #{RbConfig.ruby} --disable-gems #{script} #{kept} gcc -ffile-prefix-map=#{cruby.root}=. -ffile-prefix-map=#{@output}=. -ffile-prefix-map=#{work}=. \"$@\" -g0\n")
+    hidden = [cruby.root, @output, work].map { |place| "-ffile-prefix-map=#{place}=." }
+    File.write(file, "#!/bin/sh\nexec #{[RbConfig.ruby, "--disable-gems", script, kept, "gcc", *hidden].shelljoin} \"$@\" -g0\n")
     FileUtils.chmod(0o755, file)
     file
   end

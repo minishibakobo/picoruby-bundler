@@ -10,8 +10,9 @@ class Cruby
   attr_reader :root, :build
 
   def initialize(source, zone, log)
-    @root, @build, @log = File.realpath(source), zone.cruby, log
+    @root, @build, @log = zone.source, zone.cruby, log
     FileUtils.mkdir_p(@build)
+    FileUtils.cp_r(File.realpath(source), @root, preserve: true) unless File.exist?(@root)
   end
 
   def prepare

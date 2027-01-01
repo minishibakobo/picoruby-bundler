@@ -10,6 +10,8 @@ class Zone
     @work, @output = work, output
   end
 
+  def source = File.join(@work, "source")
+
   def cruby = File.join(@work, "cruby")
 
   def picoruby = File.join(@work, "picoruby")
