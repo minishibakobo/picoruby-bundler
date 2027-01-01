@@ -44,6 +44,7 @@ class Place
     when "new"
       FileUtils.mkdir_p("judged")
       File.write("judged/one", "")
+      File.write(File.join(File.dirname(File.realpath($0)), "added"), "")
     end
   RUBY
   MAKER = Dir.glob("*/Gemfile", base: File.join(Made::ROOT, "test", "apps")).map { |file| File.dirname(file) }.first
@@ -237,6 +238,13 @@ try("where no hook fires, a wait ends by itself with the result of the next chan
   told = waiting.read
   waiting.close
   expect("#{$?}: #{told}", $?.exitstatus == 2 && told.include?("stopped: test"))
+end
+
+try("what rails new installs does not stay in the output") do |place|
+  _, told = place.hook
+  expect("rails new ran: #{told}", told.include?("reached: new"))
+  added = Dir.glob(File.join(place.root, ".git", "stand", "**", "added"))
+  expect("the output is as it was made: #{added}", added.empty?)
 end
 
 try("a wait in which nothing changes ends, and says so") do |place|

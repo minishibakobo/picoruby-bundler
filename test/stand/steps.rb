@@ -73,7 +73,10 @@ class Steps
   def new
     work = File.join(@place, "new")
     FileUtils.mkdir_p(work)
-    ended = finish("new", spawn("new", work, "rails", "new", "judged", "--skip-git"))
+    spare = File.join(@place, "spare")
+    system("cp", "-a", @output, spare, exception: true)
+    ended = finish("new", spawn("new", work, "rails", "new", "judged", "--skip-git", output: spare))
+    FileUtils.rm_rf(spare)
     filled = Steps.filled(@made)
     wanted, got = [@made, File.join(work, "judged")].map { |app| Steps.files(app).reject { |path| !path.end_with?("/.keep") && path.start_with?(*filled) } }
     lacks, more = wanted - got, got - wanted
@@ -89,8 +92,8 @@ class Steps
 
   def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
-  def spawn(name, directory, *command)
-    environment = { "PATH" => "#{@output}/bin:/usr/bin:/bin", "HOME" => File.join(@place, "home"), "LANG" => "C.UTF-8" }
+  def spawn(name, directory, *command, output: @output)
+    environment = { "PATH" => "#{output}/bin:/usr/bin:/bin", "HOME" => File.join(@place, "home"), "LANG" => "C.UTF-8" }
     Process.spawn(environment, *command, unsetenv_others: true, chdir: directory, in: File::NULL, out: log(name), err: [:child, :out], pgroup: true)
   end
 
