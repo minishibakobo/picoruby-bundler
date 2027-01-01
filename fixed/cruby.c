@@ -1362,7 +1362,7 @@ define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access
     uint32_t name = far_name(mid);
     struct own *entry;
     static word kept;
-    int telling = listed(root_telling, (void *)body), parted = listed(root_parted, (void *)body), turned = parted || telling || listed(root_turned, (void *)body);
+    int telling = listed(root_telling, (void *)body), parted = listed(root_parted, (void *)body), opens = parted || listed(root_turned, (void *)body), turned = opens || telling;
     if (starting && !allocating.body && side_defined_here(home, name) && listed(root_allocating, (void *)body)) {
         allocating.body = (void *)body;
         allocating.home = home;
@@ -1370,14 +1370,14 @@ define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access
         side_keep(home);
         own_name(&allocating);
     }
-    if (starting && (side_defined_here(home, name) || (!turned && near_own(klass) && !side_singleton_p(home) && !taken(home) && side_class_responds(home, name)) || (!turned && side_singleton_p(home) && side_class_responds(home, name))) && (turned || listed(root_lacks, (void *)body) || running(home, (void *)body) || makes_far((void *)body))) {
+    if (starting && (side_defined_here(home, name) || (!opens && near_own(klass) && !side_singleton_p(home) && !taken(home) && side_class_responds(home, name)) || (!opens && side_singleton_p(home) && side_class_responds(home, name))) && (turned || listed(root_lacks, (void *)body) || running(home, (void *)body) || makes_far((void *)body))) {
         entry = malloc(sizeof(struct own));
         entry->body = (void *)body;
         entry->home = home;
         if (home != kept) side_keep(kept = home);
         entry->name = name;
         entry->parted = parted;
-            entry->next = *own_place((void *)body);
+        entry->next = *own_place((void *)body);
         *own_place((void *)body) = entry;
         if (!turned || (!telling && (!side_class_filled(home) || told(home)))) return;
         own_name(entry);

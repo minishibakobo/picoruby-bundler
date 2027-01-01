@@ -121,6 +121,7 @@ class Core
     keeps |= side.scan(/^VALUE (\w+)\(VALUE (\w+), ID (\w+)\) \{ return (\w+)\(\2, \3\);/).filter_map { |name, _, _, inner| name if keeps.include?(inner) }
     looks = side.scan(/^VALUE (\w+)\(VALUE \w+, ID \w+\) \{ return in\(side_variable\(/).flatten
     looks |= side.scan(/^VALUE (\w+)\(VALUE (\w+), ID (\w+)\) \{ return (\w+)\(\2, \3\);/).filter_map { |name, _, _, inner| name if looks.include?(inner) }
+    abort("fixed/cruby.c: nothing there looks for an instance variable") if looks.empty?
     gone = units.flat_map { |object, unit| unit.functions.select { |piece| piece.source && blank?(piece) && !@facts[piece.name]&.whole }.flat_map { |piece| [[object, piece.name], (piece.name unless piece.source.match?(/\A[^{]*\bstatic\b/))].compact } }
     away = [*missing(lost - given - made), *gone, *instants(units), *barren(units, final)].to_h { |name| [name, true] }
     wrapped = units.flat_map { |_, unit| unit.functions.filter_map { |piece| [piece.name, true] if piece.source && piece.text.include?("root_half_begin(") } }.to_h
@@ -366,10 +367,9 @@ class Core
   def lack(object, unit, owners)
     bare = unit.functions.select { |piece| blank?(piece) }.map(&:name)
     unit.functions.select { |piece| owners[piece.name] && (@shut[[object, piece.name]] || bare.include?(piece.name)) }.each do |piece|
-      mark = { opens: TURN, strands: PART }[@shut[[object, piece.name]]]
-      mark = TELL if @reads[[object, piece.name]]
-      mark = LACK unless mark && piece.text.include?("root_owned((void *)#{piece.name},")
-      unit.pieces << Unit::Piece.new("void *const #{label(mark, object, piece.name)} = (void *)#{piece.name};", :variable, label(mark, object, piece.name), piece.origin)
+      marks = [{ opens: TURN, strands: PART }[@shut[[object, piece.name]]], (TELL if @reads[[object, piece.name]])].compact
+      marks = [LACK] if marks.empty? || !piece.text.include?("root_owned((void *)#{piece.name},")
+      marks.each { |mark| unit.pieces << Unit::Piece.new("void *const #{label(mark, object, piece.name)} = (void *)#{piece.name};", :variable, label(mark, object, piece.name), piece.origin) }
     end
   end
 
