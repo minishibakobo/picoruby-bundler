@@ -1889,7 +1889,7 @@ VALUE
 root_counted(rb_block_call_func_t body, VALUE extra, int least, int most)
 {
     VALUE made = in(block_new(body, extra));
-    side_block_count(outward(made), least, most);
+    side_block_strict(outward(made));
     return made;
 }
 
@@ -1977,11 +1977,8 @@ VALUE (rb_block_call)(VALUE obj, ID mid, int argc, const VALUE *argv, rb_block_c
 VALUE
 root_sent(VALUE obj, ID mid, int argc, const VALUE *argv, rb_block_call_func_t body, int least, int most, VALUE data)
 {
-    struct sending sending = {obj, mid, argc, argv, outward(root_counted(body, data, least, most)), 0};
-    return leap_over(sending_body, (VALUE)&sending, Qundef);
+    return (rb_block_call)(obj, mid, argc, argv, body, data);
 }
-
-VALUE (rb_block_call)(VALUE obj, ID mid, int argc, const VALUE *argv, rb_block_call_func_t body, VALUE data) { return rb_block_call_kw(obj, mid, argc, argv, body, data, 0); }
 
 void
 rb_iter_break_value(VALUE val)

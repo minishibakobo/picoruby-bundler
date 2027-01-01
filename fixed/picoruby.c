@@ -998,8 +998,6 @@ block_entry(mrb_state *state, mrb_value self)
 {
     struct call call = {0};
     mrb_value result;
-    mrb_int least = mrb_integer(mrb_proc_cfunc_env_get(mrb, 4)), most = mrb_integer(mrb_proc_cfunc_env_get(mrb, 5)), count = mrb_get_argc(mrb);
-    if (least >= 0 && (count < least || (most >= 0 && count > most))) mrb_argnum_error(mrb, count, (int)least, (int)most);
     call.home = mrb_nil_value().w;
     call.body = (void *)(uintptr_t)mrb_integer(mrb_proc_cfunc_env_get(mrb, 0));
     call.extra = mrb_proc_cfunc_env_get(mrb, 1).w;
@@ -1047,18 +1045,10 @@ side_block(void *body, word extra, uint32_t name, word given)
     env[1] = value(extra);
     env[2] = mrb_symbol_value(name);
     env[3] = value(given);
-    env[4] = env[5] = mrb_int_value(mrb, -1);
-    return kept(mrb_obj_value(mrb_proc_new_cfunc_with_env(mrb, block_entry, 6, env)));
+    return kept(mrb_obj_value(mrb_proc_new_cfunc_with_env(mrb, block_entry, 4, env)));
 }
 
-void
-side_block_count(word block, int least, int most)
-{
-    struct RProc *proc = mrb_proc_ptr(value(block));
-    MRB_PROC_ENV(proc)->stack[4] = mrb_int_value(mrb, least);
-    MRB_PROC_ENV(proc)->stack[5] = mrb_int_value(mrb, most);
-    proc->flags |= MRB_PROC_STRICT;
-}
+void side_block_strict(word block) { mrb_proc_ptr(value(block))->flags |= MRB_PROC_STRICT; }
 
 int side_block_p(word v) { return mrb_proc_p(value(v)); }
 
