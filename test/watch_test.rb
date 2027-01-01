@@ -228,6 +228,23 @@ try("the run sees the files as they were when it began") do |place|
   expect(told, told.include?("stopped: test, exit 1") && told.include?("check-A: passed"))
 end
 
+try("where no hook fires, a wait ends by itself with the result of the next change") do |place|
+  place.hook
+  waiting = IO.popen([RbConfig.ruby, File.join(place.root, "test", "watch.rb"), "wait", "20"], err: [:child, :out])
+  sleep(0.5)
+  expect("nothing changed, so it waits", Process.wait(waiting.pid, Process::WNOHANG).nil?)
+  place.shell("echo test-wait > fixed/told")
+  told = waiting.read
+  waiting.close
+  expect("#{$?}: #{told}", $?.exitstatus == 2 && told.include?("stopped: test"))
+end
+
+try("a wait in which nothing changes ends, and says so") do |place|
+  place.hook
+  told = IO.popen([RbConfig.ruby, File.join(place.root, "test", "watch.rb"), "wait", "1"], err: [:child, :out], &:read)
+  expect("#{$?}: #{told}", $?.exitstatus == 0 && told.include?("nothing changed"))
+end
+
 chosen = TESTS.select { |name, _| ARGV.empty? || name.include?(ARGV.first) }
 failed = chosen.reject do |name, body|
   Dir.mktmpdir { |work| body.call(Place.new(File.realpath(work))) }

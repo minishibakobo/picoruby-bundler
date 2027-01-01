@@ -5,8 +5,19 @@ require "open3"
 
 class Watch
   TELL = 2
+  PAUSE = 2
   ROOT = File.expand_path("..", __dir__)
   LACKS = "Rails was not run: "
+
+  def self.wait(seconds)
+    ends = Process.clock_gettime(Process::CLOCK_MONOTONIC) + seconds
+    until (code = new({}).run) == TELL
+      return puts("nothing changed in #{seconds} seconds, start the wait again") || 0 if Process.clock_gettime(Process::CLOCK_MONOTONIC) > ends
+
+      sleep(PAUSE)
+    end
+    code
+  end
 
   def initialize(asked)
     @asked = asked
@@ -137,6 +148,7 @@ class Watch
 end
 
 if $PROGRAM_NAME == __FILE__
+  exit(Watch.wait(Integer(ARGV.fetch(1)))) if ARGV.first == "wait"
   words = $stdin.tty? ? "" : $stdin.read
   exit(Watch.new(words.strip.empty? ? {} : JSON.parse(words)).run)
 end
