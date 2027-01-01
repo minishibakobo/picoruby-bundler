@@ -50,7 +50,7 @@ Case.plain("a method that does more or hands on less tells nothing of the functi
   ].map { |body| Case.expect([], ways(name, body)) }.all?
 end
 
-Case.plain("what turns a value is a conversion only when it leaves a value of the right kind as it is") do |name|
+Case.plain("what turns a value is a conversion only when the value itself decides whether it stays as it is") do |name|
   unit = Unit.new(<<~C)
     typedef unsigned long VALUE;
     int #{name}_right(VALUE);
@@ -73,9 +73,14 @@ Case.plain("what turns a value is a conversion only when it leaves a value of th
     VALUE #{name}_filled(VALUE own) { #{name}_fill(&own); return own; }
     VALUE #{name}_both(VALUE own) { if (#{name}_told) own = #{name}_first(own); else { return own; } return own; }
     VALUE #{name}_forced(VALUE own) { #{name}_right(own); if (!#{name}_right(own)) own = #{name}_other(own); return own; }
+    VALUE #{name}_fitted(VALUE own) { int held = #{name}_right(own), more; if (held && (more = #{name}_told) && !#{name}_right(own)) { own = #{name}_other(own); } return own; }
+    VALUE #{name}_never(VALUE own) { if (#{name}_told) { own = #{name}_other(own); } return own; }
+    VALUE #{name}_taken(VALUE own) { int held = #{name}_right(own); if (held) own = #{name}_other(own); return own; }
+    VALUE #{name}_half(VALUE own) { if (#{name}_told) { return #{name}_other(own); } return own; }
+    VALUE #{name}_looped(VALUE own) { do { return #{name}_other(own); } while (0); return own; }
   C
   names = unit.functions.map(&:name)
-  Case.expect([true] * 5 + [false] * 12, %w[first kept whole both forced mode none more often turned filled copied wrong lost less lesser other].map { |word| Settled.new { |inner, _| unit if names.include?(inner) }.settles?("#{name}_#{word}", unit) })
+  Case.expect([true] * 10 + [false] * 12, %w[first kept whole both forced none turned wrong fitted taken half looped mode more often never filled copied lost less lesser other].map { |word| Settled.new { |inner, _| unit if names.include?(inner) }.settles?("#{name}_#{word}", unit) })
 end
 
 Case.plain("a function that turns a value is looked up beside the one that calls it") do |name|

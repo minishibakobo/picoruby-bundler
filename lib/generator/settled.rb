@@ -1,6 +1,8 @@
 require_relative "tree"
 
 class Settled
+  Scene = Struct.new(:unit, :about)
+
   def initialize(&find)
     @find = find
     @known = {}
@@ -13,51 +15,61 @@ class Settled
     @known[[name, found]] = false
     node = Tree.of(found, [name])[name]
     own = Tree.parameters(node)
-    @known[[name, found]] = own.size == 1 && walk(Tree.inner(Tree.body(node)), [own.first["name"]], found) == true
+    @known[[name, found]] = own.size == 1 && walk(Tree.inner(Tree.body(node)), [own.first["name"]], Scene.new(found, about(node, own.first["name"]))) == true
   end
 
   private
 
-  def walk(steps, same, unit)
+  def walk(steps, same, scene)
     steps.each do |step|
       step = Tree.bare(step) || step
       return false if step["kind"] != "IfStmt" && step["kind"] != "CompoundStmt" && changes?(step, same)
 
       case step["kind"]
       when "NullStmt", "CallExpr" then next
-      when "DeclStmt" then Tree.inner(step).each { |one| same |= [one["name"]] if (from = Tree.inner(one).last) && left?(from, same, unit) }
+      when "DeclStmt" then Tree.inner(step).each { |one| same |= [one["name"]] if (from = Tree.inner(one).last) && left?(from, same, scene) }
       when "BinaryOperator"
         to, from = Tree.inner(step)
         name = Tree.bare(to).dig("referencedDecl", "name") if step["opcode"] == "=" && Tree.bare(to)["kind"] == "DeclRefExpr"
         return false unless name
 
-        same = left?(from, same, unit) ? same | [name] : same - [name]
+        same = left?(from, same, scene) ? same | [name] : same - [name]
       when "CompoundStmt", "IfStmt"
-        same = step["kind"] == "IfStmt" ? either(step, same, unit) : walk(Tree.inner(step), same, unit)
+        same = step["kind"] == "IfStmt" ? either(step, same, scene) : walk(Tree.inner(step), same, scene)
         return same unless same.is_a?(Array)
-      when "ReturnStmt" then return Tree.inner(step).any? && left?(Tree.inner(step).first, same, unit)
+      when "ReturnStmt" then return Tree.inner(step).any? && left?(Tree.inner(step).first, same, scene)
       else return false
       end
     end
     same
   end
 
-  def either(step, same, unit)
+  def either(step, same, scene)
     test, *ways = Tree.inner(step)
     return false if changes?(test, same)
 
-    asked = Tree.bare(test)
-    return ways[1] ? walk([ways[1]], same, unit) : same if asked["opcode"] == "!" && asks?(Tree.bare(Tree.inner(asked).first), same, unit)
+    ends = [ways[0], ways[1]].map { |one| one ? walk([one], same, scene) : same }
+    return ends.include?(true) || ends.grep(Array).reduce(:|) || false if names(test).intersect?(scene.about)
+    return false unless ends.all?
 
-    taken, other = [ways[0], ways[1]].map { |one| one ? walk([one], same, unit) : same }
-    return true if taken == true && asks?(asked, same, unit)
-    return false unless taken && other
-    return taken == true ? other : taken if [taken, other].include?(true)
-
-    taken & other
+    ends.reject { |one| one == true }.reduce(:&) || true
   end
 
-  def asks?(node, same, unit) = node["kind"] == "CallExpr" && Tree.inner(node).drop(1).any? { |one| left?(one, same, unit) }
+  def about(node, own)
+    steps = Tree.all(Tree.body(node)).filter_map do |one|
+      case one["kind"]
+      when "VarDecl" then [one["name"], names(one)]
+      when "BinaryOperator" then [names(Tree.inner(one).first).first, names(Tree.inner(one).last)] if one["opcode"] == "="
+      end
+    end
+    known = [own]
+    while (more = steps.select { |name, from| !known.include?(name) && from.intersect?(known) }.map(&:first)).any?
+      known |= more
+    end
+    known
+  end
+
+  def names(node) = Tree.all(node).filter_map { |one| one.dig("referencedDecl", "name") }
 
   def changes?(node, same)
     parts = Tree.all(node)
@@ -67,10 +79,10 @@ class Settled
     end
   end
 
-  def left?(node, same, unit)
+  def left?(node, same, scene)
     node = Tree.bare(node)
     return same.include?(node.dig("referencedDecl", "name")) if node["kind"] == "DeclRefExpr"
 
-    node["kind"] == "CallExpr" && Tree.inner(node).size == 2 && left?(Tree.inner(node).last, same, unit) && settles?(Tree.bare(Tree.inner(node).first).dig("referencedDecl", "name"), unit)
+    node["kind"] == "CallExpr" && Tree.inner(node).size == 2 && left?(Tree.inner(node).last, same, scene) && settles?(Tree.bare(Tree.inner(node).first).dig("referencedDecl", "name"), scene.unit)
   end
 end
