@@ -145,3 +145,16 @@ Case.try("an object that only a variable of C has stays through a collection, wh
     RUBY
   } }.map(&:value).map { |way, text, status| Case.expect([way, [name], 0], [way, text.split.uniq - [way], status]) }.all?
 end
+
+Case.try("a large list and a content that is closed can be touched in turn, as often as wanted") do |joined, name|
+  Case.expect(["#{"closed\n12497500\n" * 3}", 0], joined.run(<<~RUBY))
+    3.times do
+      begin
+        Thread.current.pending_interrupt?
+      rescue NotImplementedError => #{name}
+        puts #{name}.message.include?("content") ? "closed" : #{name}.message
+      end
+      puts Array.new(5000) { |one| one }.dup.sum
+    end
+  RUBY
+end

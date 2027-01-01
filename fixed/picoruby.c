@@ -251,18 +251,43 @@ side_lift(int count)
 #define CLOSED_COUNT 256
 static struct { const char *name; char text[128]; } closed[CLOSED_COUNT];
 static char *closed_place;
-static struct sigaction closed_before;
+
+static int (*guards[2])(void *);
+static int guard_count;
+static struct sigaction guard_before;
 
 static void
-closed_touched(int number, siginfo_t *info, void *context)
+guard_asked(int number, siginfo_t *info, void *context)
 {
-    char *at = info->si_addr;
+    int i;
+    for (i = 0; i < guard_count; i++) if (guards[i](info->si_addr)) return;
+    if (guard_before.sa_flags & SA_SIGINFO) guard_before.sa_sigaction(number, info, context);
+    else sigaction(number, &guard_before, NULL);
+}
+
+void
+side_faulted(int (*guard)(void *))
+{
+    struct sigaction action = {0};
+    if (guard_count == sizeof(guards) / sizeof(*guards)) mrb_raise(mrb, E_RUNTIME_ERROR, "no room for a guard");
+    guards[guard_count++] = guard;
+    if (guard_count > 1) return;
+    action.sa_sigaction = guard_asked;
+    action.sa_flags = SA_SIGINFO | SA_NODEFER;
+    sigemptyset(&action.sa_mask);
+    sigaction(SIGSEGV, &action, &guard_before);
+}
+
+static int
+closed_touched(void *place)
+{
+    char *at = place;
     if (closed_place && at >= closed_place && at < closed_place + (size_t)CLOSED_SIZE * CLOSED_COUNT) {
         char text[200];
         snprintf(text, sizeof(text), "content of %s for C is not on PicoRuby", closed[(at - closed_place) / CLOSED_SIZE].text);
         side_raise_named("NotImplementedError", text);
     }
-    sigaction(number, &closed_before, NULL);
+    return 0;
 }
 
 void *
@@ -270,12 +295,9 @@ side_closed(const char *name)
 {
     int i;
     if (!closed_place) {
-        struct sigaction action = {0};
         closed_place = mmap(NULL, (size_t)CLOSED_SIZE * CLOSED_COUNT, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
         if (closed_place == MAP_FAILED) mrb_raise(mrb, E_RUNTIME_ERROR, "no room for closed content");
-        action.sa_sigaction = closed_touched;
-        action.sa_flags = SA_SIGINFO | SA_NODEFER;
-        sigaction(SIGSEGV, &action, &closed_before);
+        side_faulted(closed_touched);
     }
     for (i = 0; i < CLOSED_COUNT && closed[i].name && strcmp(closed[i].text, name); i++) ;
     if (i == CLOSED_COUNT) mrb_raise(mrb, E_RUNTIME_ERROR, "no room for closed content");

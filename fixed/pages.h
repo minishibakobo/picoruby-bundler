@@ -16,7 +16,6 @@ enum { SHUT, SEEN, DIRTY };
 static struct sheet *sheets, *spares;
 static int spare_count;
 static uintptr_t sheet_first = UINTPTR_MAX, sheet_last;
-static struct sigaction sheet_before;
 
 static struct sheet *
 sheet_of(const void *place)
@@ -44,17 +43,14 @@ sheet_fill(struct sheet *sheet, long leaf)
     for (i = 0; i < SLOTS; i++) sheet->place[first + i] = first + i < count ? in(words[first + i]) : 0;
 }
 
-static void
-sheet_fault(int number, siginfo_t *info, void *context)
+static int
+sheet_fault(void *at)
 {
-    struct sheet *sheet = sheet_of(info->si_addr);
+    struct sheet *sheet = sheet_of(at);
     int held = errno;
     long leaf;
-    if (!sheet) {
-        sigaction(number, &sheet_before, NULL);
-        return;
-    }
-    leaf = ((VALUE *)info->si_addr - sheet->place) / SLOTS;
+    if (!sheet) return 0;
+    leaf = ((VALUE *)at - sheet->place) / SLOTS;
     if (sheet->state[leaf] == SHUT) {
         sheet_fill(sheet, leaf);
         sheet_guard(sheet, leaf, 1, PROT_READ);
@@ -67,6 +63,7 @@ sheet_fault(int number, siginfo_t *info, void *context)
         sheet->dirty++;
     }
     errno = held;
+    return 1;
 }
 
 static struct sheet *
@@ -76,13 +73,7 @@ sheet_guards(VALUE *place, word object, long count, int kept)
     long leaves = (long)(malloc_usable_size(place) / LEAF), i;
     if ((uintptr_t)place % LEAF || leaves * SLOTS < count) return NULL;
     sheet = calloc(1, sizeof(*sheet));
-    if (!sheet_last) {
-        struct sigaction action = {0};
-        action.sa_sigaction = sheet_fault;
-        action.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
-        sigemptyset(&action.sa_mask);
-        sigaction(SIGSEGV, &action, &sheet_before);
-    }
+    if (!sheet_last) side_faulted(sheet_fault);
     sheet->place = place;
     sheet->room = leaves * SLOTS;
     sheet->object = object;
