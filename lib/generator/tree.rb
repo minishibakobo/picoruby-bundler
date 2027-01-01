@@ -97,7 +97,7 @@ class Tree
       (text.size - 1).downto(0) do |place|
         level += 1 if text[place] == ")"
         level -= 1 if text[place] == "("
-        return place if level.zero? && text[place] == "(" && !text[0...place].end_with?("__attribute__")
+        return place if level.zero? && text[place] == "(" && text[place, 2] != "(("
       end
       text.size
     end
