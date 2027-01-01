@@ -826,6 +826,14 @@ side_native(word klass, uint32_t name)
     return !MRB_METHOD_UNDEF_P(method) && MRB_METHOD_CFUNC_P(method);
 }
 
+int
+side_arity(word klass, uint32_t name)
+{
+    struct RClass *home = KLASS(klass);
+    mrb_method_t method = mrb_method_search_vm(mrb, &home, name);
+    return MRB_METHOD_UNDEF_P(method) || !MRB_METHOD_PROC_P(method) ? -1 : (int)mrb_proc_arity(MRB_METHOD_PROC(method));
+}
+
 static mrb_value method_entry(mrb_state *state, mrb_value self);
 
 int

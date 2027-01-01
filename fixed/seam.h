@@ -155,6 +155,7 @@ int side_responds(word v, uint32_t name);
 int side_class_responds(word klass, uint32_t name);
 int side_method(word klass, uint32_t name, void **body, word *home);
 int side_native(word klass, uint32_t name);
+int side_arity(word klass, uint32_t name);
 void side_define(word klass, uint32_t name, void *body, int arity, enum access access, long index);
 void side_alias(word klass, uint32_t name, uint32_t old);
 void side_forget(word klass, uint32_t name, int whole);

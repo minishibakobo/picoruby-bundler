@@ -1794,13 +1794,22 @@ VALUE
     return rb_funcallv(recv, mid, n, argv);
 }
 
-int rb_obj_respond_to(VALUE obj, ID mid, int whole) { return BACK(AWAY(side_responds(outward(obj), far_name(mid)))); }
+int
+rb_obj_respond_to(VALUE obj, ID mid, int whole)
+{
+    static ID asked;
+    word own = outward(obj), klass = side_class_of(own);
+    if (!asked) asked = rb_intern("respond_to?");
+    if (!side_responds(own, far_name(asked)) || (whole && side_native(klass, far_name(asked)) && side_responds(own, far_name(mid)))) return BACK(AWAY(side_responds(own, far_name(mid))));
+    return RB_TEST(whole && side_arity(klass, far_name(asked)) != 1 ? rb_funcall(obj, asked, 2, ID2SYM(mid), Qtrue) : rb_funcall(obj, asked, 1, ID2SYM(mid)));
+}
+
 int rb_respond_to(VALUE obj, ID mid) { return rb_obj_respond_to(obj, mid, 0); }
 
 VALUE
 rb_check_funcall_kw(VALUE recv, ID mid, int argc, const VALUE *argv, int kw)
 {
-    return rb_respond_to(recv, mid) ? rb_funcallv_kw(recv, mid, argc, argv, kw) : Qundef;
+    return rb_obj_respond_to(recv, mid, 1) ? rb_funcallv_kw(recv, mid, argc, argv, kw) : Qundef;
 }
 
 VALUE rb_check_funcall(VALUE recv, ID mid, int argc, const VALUE *argv) { return rb_check_funcall_kw(recv, mid, argc, argv, 0); }
