@@ -21,6 +21,7 @@ require_relative "native"
 require_relative "passing"
 require_relative "through"
 require_relative "attribute"
+require_relative "missed"
 require_relative "unit"
 
 class Core
@@ -588,14 +589,19 @@ class Core
   end
 
   def bare(units, world)
-    units.flat_map { |_, unit| unit.functions.select(&:source) }.uniq(&:name).each do |piece|
-      given = Answer.parameters(piece.source)
-      head = Unit.without(Unit.unadorned(piece.source[/\A[^{]*/])[/\A[^(]*/], %w[static inline extern const struct]).strip
-      own, type = given.map(&:first)
-      test = if given.size == 2 && given[0].last.match?(/\AVALUE\b/) && given[1].last.match?(/\brb_data_type_t\b/) && head.match?(/\A(?:int|_Bool|bool)\s+#{piece.name}\z/)
-               "if (root_asks(#{own}) && root_closed(#{own}, #{type})) return 1;"
-             elsif given.any? && given[0].last.match?(/\AVALUE\s+\w+\z/) && given.drop(1).all? { |_, text| text.include?("*") } && (kind = head[/\A(\w+)\s*\*\s*#{piece.name}\z/, 1]) && world.shut.include?(world.types.fetch(kind, kind))
-               "if (root_asks(#{own}) && root_closed(#{own}, 0)) return 0;"
+    pieces = units.flat_map { |_, unit| unit.functions.select(&:source) }.uniq(&:name)
+    heads = pieces.to_h { |piece| [piece.name, Unit.without(Unit.unadorned(piece.source[/\A[^{]*/])[/\A[^(]*/], %w[static inline extern const struct]).strip] }
+    parts = pieces.select do |piece|
+      own, *rest = Answer.parameters(piece.source).map(&:last)
+      kind = heads[piece.name][/\A(\w+)\s*\*\s*#{piece.name}\z/, 1]
+      kind && own.to_s.match?(/\AVALUE\s+\w+\z/) && rest.all? { |text| text.include?("*") } && world.state.include?(world.types.fetch(kind, kind))
+    end.map(&:name)
+    missed = Crew.map(units) { |_, unit| Missed.new(unit, parts).names }.flatten.uniq
+    pieces.each do |piece|
+      own, type = Answer.parameters(piece.source).map(&:first)
+      kinds = Answer.parameters(piece.source).map(&:last)
+      test = if missed.include?(piece.name) then "if (root_closed(#{own}, 0)) return 0;"
+             elsif kinds.size == 2 && kinds[0].match?(/\AVALUE\b/) && kinds[1].match?(/\brb_data_type_t\b/) && heads[piece.name].match?(/\A(?:int|_Bool|bool)\s+#{piece.name}\z/) then "if (root_closed(#{own}, #{type})) return 1;"
              end or next
       @facts[piece.name] ||= Answer::Fact.new(piece.name, piece.source, "extern void *root_closed(unsigned long, const void *); #{test}", [])
     end
@@ -830,7 +836,7 @@ class World
   SPACE = /\brb_[cm][A-Z]\w*\s*=\s*\(*\w+\s*\([^;"]*"([A-Z]\w*)"[^;"]*;/
 
   attr_accessor :spread, :relays, :shown
-  attr_reader :wanted, :tags, :types, :told, :brief, :entered
+  attr_reader :state, :wanted, :tags, :types, :told, :brief, :entered
   attr_writer :entry, :context, :specials, :locks
   attr_accessor :caught, :twins, :titles
 

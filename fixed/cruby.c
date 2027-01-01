@@ -2482,8 +2482,9 @@ void *
 root_closed(VALUE self, const void *type)
 {
     int i;
+    if (bare || inner || SPECIAL_CONST_P(self) || loose(self)) return NULL;
     for (i = 0; root_types[i]; i++)
-        if ((!type || root_types[i][0] == type) && *(const VALUE *)root_types[i][1] && RTEST(rb_obj_is_kind_of(self, *(const VALUE *)root_types[i][1])) && !typed_half(self)) {
+        if ((!type || root_types[i][0] == type) && *(const VALUE *)root_types[i][1] && RTEST(rb_obj_is_kind_of(self, *(const VALUE *)root_types[i][1])) && side_kind(outward(self)) != KIND_FOREIGN && !typed_half(self)) {
             VALUE path = rb_class_path(*(const VALUE *)root_types[i][1]);
             return side_closed(StringValueCStr(path));
         }
