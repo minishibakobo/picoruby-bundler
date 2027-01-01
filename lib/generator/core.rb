@@ -10,6 +10,7 @@ require_relative "literals"
 require_relative "titles"
 require_relative "twin"
 require_relative "specials"
+require_relative "unread"
 require_relative "start"
 require_relative "ceded"
 require_relative "reach"
@@ -125,6 +126,7 @@ class Core
     looks |= side.scan(/^VALUE (\w+)\(VALUE (\w+), ID (\w+)\) \{ return (\w+)\(\2, \3\);/).filter_map { |name, _, _, inner| name if looks.include?(inner) }
     abort("fixed/cruby.c: nothing there looks for an instance variable") if looks.empty?
     gone = units.flat_map { |object, unit| unit.functions.select { |piece| piece.source && blank?(piece) && !@facts[piece.name]&.whole }.flat_map { |piece| [[object, piece.name], (piece.name unless piece.source.match?(/\A[^{]*\bstatic\b/))].compact } }
+    unread = Unread.new(side)
     away = [*missing(lost - given - made), *gone, *instants(units), *barren(units, final)].to_h { |name| [name, true] }
     wrapped = units.flat_map { |_, unit| unit.functions.filter_map { |piece| [piece.name, true] if piece.source && piece.text.include?("root_half_begin(") } }.to_h
     reach = Reach.new(functions, final, owners, @tags - Core.opened - [base], asked, keeps, given_names.merge(wrapped), away, @facts.select { |_, fact| fact.whole || fact.methods.empty? })
@@ -141,7 +143,7 @@ class Core
     @whole = whole(units, reach)
     _, members = running(units)
     @runners = members ? units.flat_map { |_, unit| unit.functions.filter_map { |piece| piece.name if piece.source && owners[piece.name] && answer.runner?(piece, members) } }.uniq.select { |name| pieces.keys.count { |_, other| other == name } == 1 }.sort : []
-    units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :fails if piece.source && (answer.standing?(piece) || answer.reads?(piece) || (owners[piece.name] && answer.waits?(piece)) || reach.lost?([object, piece.name]) || reach.vain?([object, piece.name]) ||  (answer.hands[piece.name] && !@whole.include?(answer.hands[piece.name]))) } }
+    units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :fails if piece.source && (answer.standing?(piece) || answer.reads?(piece) || (owners[piece.name] && (answer.waits?(piece) || unread.asked?(piece.source))) || reach.lost?([object, piece.name]) || reach.vain?([object, piece.name]) ||  (answer.hands[piece.name] && !@whole.include?(answer.hands[piece.name]))) } }
     units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :opens if piece.source && answer.twice.include?(piece.name) } }
     @reads = units.flat_map { |object, unit| unit.functions.filter_map { |piece| [object, unit] if @shut[[object, piece.name]] && !blank?(piece) } }.uniq(&:first)
     @reads = Crew.map(@reads) { |object, unit| Attribute.new(unit, unit.functions.filter_map { |piece| piece.name if owners[piece.name] && @shut[[object, piece.name]] && !blank?(piece) }, looks).reads.map { |name, list| [[object, name], list] } }.flatten(1).to_h
