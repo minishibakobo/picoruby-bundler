@@ -140,7 +140,7 @@ class Core
 
   def self.entry(call)
     *, body, count = call.given
-    [reference(body), Answer.number(count)] if body && reference(body) && Answer.number(count)
+    [reference(body), Answer.number(count)] if count && reference(body) && Answer.number(count)
   end
 
   def self.defined(call)
@@ -523,7 +523,7 @@ class Core
   def ups(piece)
     sets(piece.body).filter_map do |name, call|
       *, word, up = call.given
-      [name, up.name] if word&.each&.any? { |node| node.kind == :StringLiteral } && up.kind == :DeclRefExpr
+      [name, up.name] if word&.each&.any? { |node| node.kind == :StringLiteral } && up&.kind == :DeclRefExpr
     end
   end
 
