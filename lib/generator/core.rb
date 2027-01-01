@@ -113,7 +113,7 @@ class Core
     world.twins = Twin.new(world.brief, given_names, lost, world.entered, answer.checks) { |kind, text| answer.seen(kind, text) }.text
     world.shown = @offered.filter_map { |name| world.brief[name]&.[](/\A[^{]*/)&.then { |head| "#{head.strip} __attribute__((visibility(\"default\")));" } }.join("\n")
     world.relays = relays(units, world, given, [world.caught, world.twins, world.spread].join("\n"))
-    made = [world.caught, world.twins, world.spread, world.relays].join("\n").scan(/^(?!static\b)[\w *]*?\b(\w+)\s*\([^{};]*\)\s*\{/).flatten
+    made = Core.made([world.caught, world.twins, world.spread, world.relays].join("\n"))
     functions = units.flat_map { |object, unit| unit.functions.select(&:source).map { |piece| [object, piece.name, piece.source] } }
     final = units.flat_map { |_, unit| unit.pieces.filter_map { |piece| piece.name if %i[prototype function].include?(piece.kind) && (piece.source || piece.text)[/\A[^{;]*/].match?(/\b_*[Nn]oreturn_*\b/) } }.uniq
     side = File.read(File.join(FIXED, "cruby.c"))
@@ -178,6 +178,8 @@ class Core
     elsif piece.kind == :type && piece.text =~ /\Atypedef\s+struct\s+(\w+)\s*\{/ && tags.include?($1) then piece.text = "typedef struct #{$1} #{piece.name};"
     end
   end
+
+  def self.made(text) = Unit.new(text).functions.reject { |piece| piece.text.match?(/\A[^{]*\bstatic\b/) }.map(&:name)
 
   def self.sized(text) = text.gsub(/\b(?:sizeof|__builtin_offsetof)\s*\(\s*struct\s+(?=(?:#{closed.join("|")})\b(?!\s*\*))/) { |head| head + SIZED }
 
