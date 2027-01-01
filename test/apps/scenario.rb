@@ -125,7 +125,7 @@ def rails
     show("db:prepare", run(app, "bin/rails", "db:prepare").then { |output, status| [steps_of(output), status] })
     output, status = run(app, "bin/rails", "test")
     show("test", [output.lines.grep(/abort|error|failure|\d+ runs,/i).join, status])
-    places, = run(app, "ruby", "-e", "puts Gem.dir, RbConfig::CONFIG.fetch('rubylibdir')")
+    places, = run(app, "ruby", "-e", "turns = 0; turns += 1 while turns < 2_000_000; puts Gem.dir, RbConfig::CONFIG.fetch('rubylibdir')")
     places = places.split("\n").zip(%w[GEMS LIBRARY]).to_h
     port = free_port
     serve(app, "bin/rails", "server", "-b", "127.0.0.1", "-p", port) { |http| use_posts(Client.new(http, port, { app => "APP", **places }), app) }
