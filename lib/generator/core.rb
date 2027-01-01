@@ -5,7 +5,6 @@ require_relative "answer"
 require_relative "casts"
 require_relative "region"
 require_relative "indexed"
-require_relative "lacking"
 require_relative "twin"
 require_relative "specials"
 require_relative "ceded"
@@ -85,7 +84,7 @@ class Core
     makers = units.flat_map { |_, unit| unit.functions.flat_map { |piece| piece.text.scan(MAKER).flatten } }.uniq
     given_names = given.to_h { |name| [name, true] }
     summaries = Summaries.new(Crew.map(@cruby.files) { |_, file| Summary.taken(file, @cruby.flags) })
-    answer = Answer.new(units.map(&:last), owners, makers, Core.opened, @tags - closed - [base], Unit.preprocess(File.join(FIXED, "shapes.c"), flags), given_names, @native.methods, @picoruby.maker.named.keys.map { |name| "rb_c#{name}" }, summaries, (signs = Telling.marks(File.join(FIXED, "marks.c"), @cruby.flags)), yields)
+    answer = Answer.new(units.map(&:last), owners, makers, Core.opened, @tags - closed - [base], Unit.preprocess(File.join(FIXED, "shapes.c"), flags), given_names, @native.methods, @picoruby.maker.named.keys.map { |name| "rb_c#{name}" }, summaries, Telling.marks(File.join(FIXED, "marks.c"), @cruby.flags), yields)
     @standers = standers(units, answer.standers)
     @types = types(units, answer.types)
     @facts = answer.facts
@@ -94,7 +93,6 @@ class Core
     answer.homes = @picoruby.maker.made.first.map { |name| name.delete_suffix("_class") }
     world.context = @native.context
     world.twins = Twin.new(world.brief, given_names, lost, world.entered, answer.checks) { |kind, text| answer.seen(kind, text) }.text
-    world.twins += "\n#{Lacking.new(summaries, given_names, lost, lost.to_h { |name| [name, world.brief[name].to_s[/\A[^{]*/]] }.reject { |_, head| head.to_s.empty? }, signs[:undef]).text}"
     world.shown = @offered.filter_map { |name| world.brief[name]&.[](/\A[^{]*/)&.then { |head| "#{head.strip} __attribute__((visibility(\"default\")));" } }.join("\n")
     world.relays = relays(units, world, given, world.twins)
     made = [world.twins, world.relays].join("\n").scan(/^(?!static\b)[\w *]*?\b(\w+)\s*\([^{};]*\)\s*\{/).flatten
@@ -129,10 +127,10 @@ class Core
   def self.window?(origin) = origin == PRELUDE || File.basename(origin.to_s) == Crossing::NEAR
 
   def fixed
-    %w[cruby ordinary].each { |name| system(*flags, *%w[-w -g -O1 -fPIC -c -o], place("#{name}.o"), File.join(FIXED, "#{name}.c"), exception: true) }
+    %w[cruby ordinary].each { |name| system(*flags, *%w[-w -Werror=implicit-function-declaration -g -O1 -fPIC -c -o], place("#{name}.o"), File.join(FIXED, "#{name}.c"), exception: true) }
     places, types = @picoruby.maker.made
     File.write(place("made.h"), "#define MADE_PLACES #{places.map { |name| "offsetof(mrb_state, #{name})" }.join(", ")}\n#define MADE_TYPES #{types.join(", ")}\n")
-    system(*@picoruby.flags, "-I#{FIXED}", "-I#{@work}", "-include", place("made.h"), *%w[-w -g -O1 -fPIC -c -o], place("picoruby.o"), File.join(FIXED, "picoruby.c"), exception: true)
+    system(*@picoruby.flags, "-I#{FIXED}", "-I#{@work}", "-include", place("made.h"), *%w[-w -Werror=implicit-function-declaration -g -O1 -fPIC -c -o], place("picoruby.o"), File.join(FIXED, "picoruby.c"), exception: true)
   end
 
   def names_given
@@ -144,7 +142,10 @@ class Core
 
   def yields
     side = File.read(File.join(FIXED, "cruby.c"))
-    [side.scan(/^VALUE (\w+)\(VALUE (\w+)\) \{[^\n]* yield\(1, &\)/).map(&:first), side.scan(/^VALUE (\w+)\(int (\w+), const VALUE \*(\w+)\) \{ return yield\(, \); \}/).map(&:first)]
+    one = side.scan(/^VALUE (\w+)\(VALUE (\w+)\) \{[^\n]* yield\(1, &\2\)/).map(&:first)
+    many = side.scan(/^VALUE (\w+)\(int (\w+), const VALUE \*(\w+)\) \{ return yield\(\2, \3\); \}/).map(&:first)
+    abort("fixed/ does not show which function yields one value and which yields many") if one.empty? || many.empty?
+    [one, many]
   end
 
   def self.base = File.read(PRELUDE)[/^struct (\w+);/, 1]
@@ -224,8 +225,6 @@ class Core
     end
     unit.trim(flags_plain)
     unit.whole { |piece| start?(piece) }
-    unit.soften
-    unit.trim(flags_plain)
     save(object, unit)
     unit
   end
@@ -630,7 +629,8 @@ class Core
     objects = units.map(&:first)
     list = objects.select { |object| File.file?("#{place(object)}.unread") }.flat_map { |object| File.readlines("#{place(object)}.unread", chomp: true).map { |line| "#{object}\t#{line}" } }.sort
     File.write(File.join(@work, "unread"), list.join("\n"))
-    warn("#{list.map { |line| line.split("\t").first(2) }.uniq.size} functions of CRuby raise an error with their name: #{File.join(@work, "unread")}")
+    counts = list.group_by { |line| line.split("\t")[2] }.transform_values { |lines| lines.map { |line| line.split("\t").first(2) }.uniq.size }
+    warn("of CRuby #{counts.fetch("whole", 0)} functions raise an error with their name, #{counts.fetch("part", 0)} do in a part, and for #{counts.fetch("rule", 0)} the rule does not compile: #{File.join(@work, "unread")}")
     File.binwrite("#{place("world.o")}.c", world.text)
     compile("world.o", "-Werror=implicit-function-declaration", quiet: nil)
     ends(units, [])
@@ -649,7 +649,7 @@ class Core
       next ["#{piece.name}\twhole\t#{text}"] if blank?(piece)
       next [] unless piece.state.is_a?(Array)
 
-      piece.state.select { |part| part.level > 1 && !part.plain.strip.empty? }.map { |part| "#{piece.name}\tpart\t#{part.plain.gsub(/\s+/, " ").strip}" }
+      piece.state.select { |part| part.text.include?("absent(\"") && !part.plain.include?("absent(\"") }.map { |part| "#{piece.name}\tpart\t#{part.plain.gsub(/\s+/, " ").strip}" }
     end
     File.write("#{place(object)}.unread", [*broken.map { |name| "#{name}\trule\tthe rule that answers it does not compile" }, *lines].uniq.join("\n"))
   end
@@ -820,7 +820,19 @@ class World
   end
 
   JUMPS = /\b\w*(?:set|long)jmp\s*\(/
-  FRAME = /\A[^{]*\brb_control_frame_t\b|\brb_(?:iseq|cref)_t\b|\bcfp\b[\s)]*(?:->|\+|-|\[)|\brb_control_frame_struct\b[^;]*\)\s*->/
+
+  def framed?(text)
+    @frame ||= begin
+      parts = shut.flat_map { |tag| members(tag).filter_map(&:last) }.uniq - shut
+      named = ->(tags) { [*tags, *@types.filter_map { |name, tag| name if tags.include?(tag) }].uniq.join("|") }
+      fields = @state.flat_map { |tag| members(tag).filter_map { |name, kind| name if shut.include?(kind) } }.uniq.join("|")
+      abort("the source of CRuby does not show the frame of its VM") if shut.empty? || parts.empty? || fields.empty?
+      { own: /\b(?:#{named[shut]})\b/, parts: /\b(?:#{named[parts]})\b/, place: /\b(?:#{named[shut]})\s*\*\s*(?:const\s+)?(\w+)/, fields: fields }
+    end
+    return true if text[/\A[^{]*/].match?(@frame[:own]) || text.match?(@frame[:parts])
+
+    text.match?(/\b(?:#{[@frame[:fields], *text.scan(@frame[:place]).flatten.uniq].join("|")})\b[\s)]*(?:->|\+|-|\[)/) || text.match?(/#{@frame[:own]}[^;]*\)\s*->/)
+  end
 
   def landing(unit, main)
     all = unit.functions.select { |piece| piece.text.match?(/\A[^{(]*\b#{piece.name}\s*\((?!\s*\*)/) }.to_h { |piece| [piece.name, piece] }
@@ -831,7 +843,7 @@ class World
       found = [piece]
       found.each { |item| found.concat(words[item.name].filter_map { |word| held[word] } - found) }
     end
-    still = parts.select { |_, found| found.none? { |item| item.text.match?(FRAME) } }
+    still = parts.select { |_, found| found.none? { |item| framed?(item.text) } }
     leaps = still.select { |_, found| found.any? { |item| ([item.name] + words[item.name]).intersect?(jumps) } }
     starts = held.values.select { |piece| piece.text.match?(Core::START) && piece.text.include?("\"") && words[piece.name].intersect?(leaps.keys) }
     shown = leaps.reject { |name, _| held[name].text.match?(/\A[^{]*\bstatic\b/) }.keys

@@ -269,6 +269,7 @@ class Answer
 
       own = names(piece)
       calls(body(piece)).each do |name, list|
+        next unless body(piece).match?(/\A\{ (?:return )?#{name} (?<round>\((?:[^()]|\g<round>)*\)) ; \}\z/)
         other = callee(piece, name)
         next unless other && other.name != piece.name && !@given[name] && result(other) == result(piece) && list.size == names(other).size
         next unless list.first(own.size) == own && list.drop(own.size).all? { |item| item.match?(/\A\d+\z/) }
@@ -314,28 +315,6 @@ class Answer
 
       @facts[piece.name] ||= Fact.new(piece.name, piece.source, "extern int root_known(void); return root_known();", [], true)
     end
-  end
-
-  LEVEL = /\b(?<level>\w+) = (?<range>\w+) \( (?<state>\w+) , argc , argv , (?<least>\w+) , \w+ , & (?<count>\w+) \) ;/
-  LISTED = /\Areturn \w+ \( [^;]*?, argc , argv , \w+ , \w+ , (?<way>[01]) \) ;\z/
-
-  def reaches?(piece, name, depth)
-    return false unless piece && depth.positive?
-
-    words = body(piece).scan(/\b[A-Za-z_]\w*/).uniq
-    words.include?(name) || words.any? { |word| (other = callee(piece, word)) && other != piece && other.origin == piece.origin && reaches?(other, name, depth - 1) }
-  end
-
-  def ending(piece, own)
-    _, list = calls(body(piece)[/[^;{}]*; \}\z/].to_s).first
-    list = list.to_a.last(own.size + 1)
-    list.first if own.any? && list.size == own.size + 1 && list.drop(1) == own && list.first.match?(/\A\w+\z/)
-  end
-
-  def tells(piece, name)
-    calls(body(piece)).filter_map { |inner, list| callee(piece, inner) if list == [names(piece).first] }.filter_map do |other|
-      body(other)[/& (\w+)/, 1] if body(other).match?(/\breturn #{name} \( \w+ -> \w+ \) ; \}\z/)
-    end.first
   end
 
   def frameds
@@ -508,24 +487,6 @@ class Answer
     end
   end
 
-  def under(piece, seen = {})
-    return seen if seen.key?(piece.name)
-
-    seen[piece.name] = piece
-    calls(body(piece)).each { |name, _| (other = callee(piece, name)) && other.origin == piece.origin && under(other, seen) }
-    seen
-  end
-
-  def stored(piece, own, key, word)
-    loop do
-      name, list = nested(body(piece)).find { |inner, given| given.include?(own) && given.include?(key) && given.include?(word) && inner != piece.name && callee(piece, inner) }
-      return piece unless name
-
-      piece = callee(piece, name)
-      own, key, word = [own, key, word].map { |item| names(piece)[list.index(item)] }
-    end
-  end
-
   def flagged
     flag = @shapes.fetch("part_flagged")
     setters = @methods.select { |piece| @owners[piece.name] == 0 && last(piece) == names(piece).first }.filter_map do |piece|
@@ -563,17 +524,4 @@ class Answer
 
   def typed = @typed ||= @units.flat_map(&:pieces).filter_map { |piece| piece.name if piece.kind == :prototype && piece.text.match?(/\bVALUE\s+#{piece.name}\s*\(\s*VALUE\b[^;]*\brb_data_type_t\b/) }.uniq
 
-  def copies(made)
-    @functions.each_value do |other|
-      next unless other.origin == made.first.origin
-
-      found = seen("whole_copy", body(other)) or next
-      list = Answer.split(found[:given])
-      next unless made.any? { |piece| piece.name == found[:make] } && names(other).values_at(0, 1) == [found[:from], list.first]
-
-      piece = @methods.find { |item| @owners[item.name] == 1 && calls(body(item)).include?([found[:name], names(item)]) } or next
-      label = Answer.label(piece.name)
-      add(other, "if (root_owned(#{label}, #{found[:from]}) && root_makes(#{list.first})) { unsigned long made = root_make(#{list.first}); root_own(#{label}, made, 1, &#{found[:from]}); return made; }", piece)
-    end
-  end
 end

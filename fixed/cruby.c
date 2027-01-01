@@ -1842,8 +1842,6 @@ root_fresh(uintptr_t end)
     if (ready) rb_set_errinfo(Qnil);
 }
 
-static struct lead { int (*body)(void *, int); void *thread; int given; } lead;
-
 static void
 strand_begin(void (*step)(void *), void *data, word end)
 {
@@ -2269,8 +2267,6 @@ far_call(struct call *call)
     return result;
 }
 
-static int strayed;
-
 static int
 yielded(VALUE name)
 {
@@ -2296,9 +2292,7 @@ variables_meet(void)
         uint32_t far = far_name(SYM2ID(name));
         int error = 0;
         if (side_global_bound(far)) continue;
-        strayed = 0;
         rb_protect(variable_read, name, &error);
-        if (strayed) continue;
         if (!error && !yielded(name) && !variable_taken(far) && RTEST(rb_ary_includes(in(held), name))) rb_protect(variable_give, name, &error);
         if (error) rb_set_errinfo(Qnil);
         else side_global_bind(far, (void *)variable_read, (void *)variable_write);
@@ -2525,12 +2519,14 @@ begin(void)
     side_collect_stop(1);
     starting = 1;
     frame_enter(&frame, NULL);
-    *root_chain() = root_ground();
     side_keep(brought = side_send(names_now(), side_intern("-", 1), 1, &opened, side_constant(KIND_NIL), 0));
     classes_set(1);
     setlocale(LC_CTYPE, "");
     ruby_sysinit(&given_count, &given_words);
-    for (i = 0; root_inits[i]; i++) root_try(root_inits[i], "Init");
+    for (i = 0; root_inits[i]; i++) {
+        root_land();
+        root_try(root_inits[i], "Init");
+    }
     classes_set(0);
     root_try(locale_meet, "locale");
     root_try(variables_meet, "variables");

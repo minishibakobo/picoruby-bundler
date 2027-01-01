@@ -1,7 +1,7 @@
 require "open3"
 
 class Unit
-  Piece = Struct.new(:text, :kind, :name, :origin, :state, :source, :soft)
+  Piece = Struct.new(:text, :kind, :name, :origin, :state, :source)
   Segment = Struct.new(:text, :plain, :level, :guard)
   TOKEN = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\n(?:\#[^\n]*)?|[A-Za-z_]\w*|\d[\w.]*|->|\+\+|--|[ \t]+|./m
   MARK = /\A\n\#\s*(\d+)\s+"([^"]*)"/
@@ -114,26 +114,6 @@ class Unit
     error.b.scan(/^piece(\d+):(\d+):(?:\d+:)? (?:fatal )?error:(?: \S*?(\w+)\S* undeclared| (expected) )?/).map { |index, line, name, broken| [index.to_i, line.to_i - 1, name, broken] }.uniq
   end
 
-  def soften
-    return if pieces.none?(&:soft)
-
-    lost = functions.select { |piece| piece.text.include?("absent(\"") }.map(&:name)
-    loop do
-      wrong = /\b(?:#{lost.join("|")})\s*\(/
-      more = functions.reject(&:soft).select { |piece| piece.state.is_a?(Array) && !lost.include?(piece.name) && piece.text.match?(wrong) && hopeless?(piece, wrong, /\A(?:for|if)\s*\(/) }.map(&:name)
-      break if more.empty?
-
-      lost |= more
-    end
-    wrong = /\b(?:#{lost.join("|")})\b/
-    loop do
-      changed = pieces.select(&:soft).sum do |piece|
-        piece.state.each_index.count { |index| index.positive? && piece.state[index].level < 4 && piece.state[index].text.match?(wrong) && damage(piece, index) }
-      end
-      return if changed.zero?
-    end
-  end
-
   def spread(piece, line, name)
     return unless piece.state.is_a?(Array)
     return damage(piece, line) unless name
@@ -162,22 +142,12 @@ class Unit
       part.level = 1
     else
       part.level = [part.level, 1].max + 1
-      part.text = (piece.soft ? softened(part.plain, part.level) : broken(piece.name, part.plain, part.level)) or return close(piece)
+      part.text = broken(piece.name, part.plain, part.level) or return close(piece)
     end
     assemble(piece)
   end
 
   private
-
-  def softened(text, level)
-    case text.strip
-    when /\A(if|while|switch)\s*\(/ then "#{$1} (0)"
-    when /\Afor\s*\(/ then "for (; 0; )"
-    when /;\z/m
-      head, = Unit.parted(text) if level < 3 && text.match?(DECLARATION)
-      head ? "#{head};" : ";"
-    end
-  end
 
   def broken(name, text, level)
     call = "absent(\"#{name}\")"

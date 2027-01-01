@@ -63,10 +63,6 @@ class Telling
     end
   end
 
-  def renamed?(told)
-    told.is_a?(Array) && told[0] == :call && told.size == 4 && seen(told[2])&.kinds == ["ID"] && told[3].is_a?(Array) && told[3][0] == :call && seen(told[3][2])&.result.to_s.match?(/\bID\z/)
-  end
-
   def fits?(road, size)
     road.known.all? do |told, yes|
       next true unless told.is_a?(Array) && told[0] == :op && told[2] == [:given, 0] && told[3].is_a?(Integer)
@@ -103,7 +99,7 @@ class Telling
     names = step.drop(3).map { |item| named(item, own, count) }.select { |item| item.is_a?(Array) && item[0] == :id }
     void = seen(step[2]).result == "void" || (!used?(road, step) && itself?(seen(step[2])))
     road.steps.all? do |item|
-      next true if item == step || names.include?(named(item, own, count)) || (void && item == road.told && renamed?(item)) || (item == road.told && number?(item, step, seen(step[2]).result.to_s))
+      next true if item == step || names.include?(named(item, own, count)) || (item == road.told && number?(item, step, seen(step[2]).result.to_s))
       next item[1][0] == :local unless item[0] == :call
 
       list = item.drop(3)
@@ -173,7 +169,7 @@ class Telling
     kind = target.result.to_s.sub(/\A(?:static|inline|const| )+/, "")
     bare = uses.all? { |road, _| road.told.nil? || road.told.is_a?(Integer) || (road.told.is_a?(Array) && road.told[0] == :given) }
     bare &&= uses.map { |road, _| road.told }.uniq.size == 1
-    return (:done if bare || uses.all? { |road, _| renamed?(road.told) }) if kind == "void"
+    return (:done if bare) if kind == "void"
     return :kept if bare && uses.none? { |road, step| used?(road, step) } && itself?(target)
 
     flag = uses[0][1].drop(3).grep(Integer).find(&:positive?) if kind == "VALUE"

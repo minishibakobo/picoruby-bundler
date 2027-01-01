@@ -40,12 +40,6 @@ VALUE part_fresh(void)
     struct any_kind *(any_object) = (struct any_kind *)any_fresh(list_context, (any_class), (any_type), sizeof(struct any_kind));
 }
 
-VALUE whole_copy(void)
-{
-    VALUE any_kept = any_make(list_given);
-    return any_name(any_kept, any_from);
-}
-
 static void
 part_alloc(void)
 {
