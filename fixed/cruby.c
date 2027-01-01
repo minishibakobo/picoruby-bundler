@@ -1248,6 +1248,7 @@ far_collect(void)
     long i;
     if (starting || waiting_count || gathering || releasing) return 0;
     shelf_clear();
+    side_literals_drop();
     for (sheet = sheets; sheet; sheet = sheet->next) if (sheet->dirty && sheet_waits(sheet)) return 0;
     __builtin_unwind_init();
     side_spans();

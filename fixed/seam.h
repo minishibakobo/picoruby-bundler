@@ -126,6 +126,7 @@ void root_unstack(const struct stack *stack);
 void root_keep(struct stack *stack);
 void root_back(const struct stack *stack);
 int far_collect(void);
+void side_literals_drop(void);
 long far_stack(const struct stack *stack, const word **words);
 void far_stack_drop(const struct stack *stack);
 void far_stack_renew(const struct stack *stack);

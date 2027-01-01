@@ -80,6 +80,7 @@ void side_foreign_each(void (*step)(void *)) { mrb_objspace_each_objects(mrb, fo
 
 static void natives_begin(void);
 static void ceiling_set(void);
+static void literals_open(void);
 
 void
 side_begin(void *state)
@@ -89,6 +90,7 @@ side_begin(void *state)
     mallopt(M_MMAP_MAX, 0);
     mallopt(M_ARENA_MAX, 1);
     ceiling_set();
+    literals_open();
     natives_begin();
 }
 
@@ -1049,16 +1051,146 @@ enter(struct call *call, mrb_value self)
     return value(far_call(call));
 }
 
+#ifndef MADE_LITERALS
+#define MADE_LITERALS
+#endif
+
+struct literal {
+    const mrb_code *at;
+    mrb_irep *irep;
+    long next;
+};
+
+static const char *const literal_names[][2] = { MADE_LITERALS {0, 0} };
+static mrb_sym literal_words[sizeof(literal_names) / sizeof(literal_names[0])][2];
+static struct literal *literals;
+static long literal_lines[1 << 10], literal_count, literal_room, literal_spare = -1;
+static mrb_value literal_values;
+
+static int
+step_is(const mrb_code **at, int wanted, const mrb_irep *irep, mrb_sym name)
+{
+    const mrb_code *pc = *at;
+    int wide = *pc >= OP_EXT1 && *pc <= OP_EXT3 ? *pc++ - OP_EXT1 + 1 : 0, word;
+    if (*pc++ != wanted) return 0;
+    pc += wide & 1 ? 2 : 1;
+    if (wanted != OP_OCLASS) {
+        word = wide & 2 ? PEEK_S(pc) : PEEK_B(pc);
+        pc += wide & 2 ? 2 : 1;
+        if (name && irep->syms[word] != name) return 0;
+    }
+    if (wanted == OP_SEND) pc++;
+    *at = pc;
+    return 1;
+}
+
+static int
+literal_written(const mrb_irep *irep, const mrb_code *end, const mrb_sym *words, int argc)
+{
+    const mrb_code *from, *pc;
+    int i;
+    for (from = end - 9 - argc * 3; from >= irep->iseq && from >= end - 17 - argc * 6; from--) {
+        pc = from;
+        if (!step_is(&pc, OP_OCLASS, irep, 0) || !step_is(&pc, OP_GETMCNST, irep, words[0])) continue;
+        for (i = 0; i < argc && step_is(&pc, OP_STRING, irep, 0); i++) ;
+        if (i == argc && step_is(&pc, OP_SEND, irep, words[1]) && pc == end) return 1;
+    }
+    return 0;
+}
+
+static long *literal_line(const mrb_code *at) { return &literal_lines[((uintptr_t)at * 2654435761UL >> 12) % (sizeof(literal_lines) / sizeof(literal_lines[0]))]; }
+
+static int
+literal_kept(const mrb_code *at, mrb_value *made)
+{
+    long place;
+    for (place = *literal_line(at); place >= 0; place = literals[place].next) {
+        if (literals[place].at != at) continue;
+        *made = RARRAY_PTR(literal_values)[place];
+        return 1;
+    }
+    return 0;
+}
+
+static void
+literal_keep(mrb_irep *irep, const mrb_code *at, mrb_value made)
+{
+    long place = literal_spare, *line = literal_line(at);
+    mrb_obj_freeze(mrb, made);
+    mrb_irep_incref(mrb, irep);
+    if (place >= 0) literal_spare = literals[place].next;
+    else {
+        if (literal_count == literal_room) literals = realloc(literals, (literal_room = literal_room * 2 + 64) * sizeof(*literals));
+        place = literal_count++;
+    }
+    literals[place] = (struct literal){at, irep, *line};
+    *line = place;
+    mrb_ary_set(mrb, literal_values, place, made);
+}
+
+void
+side_literals_drop(void)
+{
+    size_t i;
+    for (i = 0; i < sizeof(literal_lines) / sizeof(literal_lines[0]); i++) {
+        long *line = &literal_lines[i];
+        while (*line >= 0) {
+            long place = *line;
+            struct literal *literal = &literals[place];
+            if (literal->irep->flags & MRB_IREP_NO_FREE || literal->irep->refcnt > 1) {
+                line = &literal->next;
+                continue;
+            }
+            *line = literal->next;
+            mrb_ary_set(mrb, literal_values, place, mrb_nil_value());
+            mrb_irep_decref(mrb, literal->irep);
+            literal->next = literal_spare;
+            literal_spare = place;
+        }
+    }
+}
+
+static mrb_irep *
+literal_at(mrb_callinfo *ci, mrb_value self)
+{
+    const struct RProc *around;
+    int i;
+    for (i = 0; literal_words[i][1] && literal_words[i][1] != ci->mid; i++) ;
+    if (!literal_words[i][1] || ci == mrb->c->cibase || ci->n == 15 || ci->kw || !mrb_class_p(self)) return NULL;
+    around = ci[-1].proc;
+    if (!around || MRB_PROC_CFUNC_P(around) || !literal_written(around->body.irep, ci[-1].pc, literal_words[i], ci->n)) return NULL;
+    return (mrb_irep *)around->body.irep;
+}
+
+static void
+literals_open(void)
+{
+    size_t i;
+    for (i = 0; literal_names[i][0]; i++) {
+        literal_words[i][0] = mrb_intern_cstr(mrb, literal_names[i][0]);
+        literal_words[i][1] = mrb_intern_cstr(mrb, literal_names[i][1]);
+    }
+    for (i = 0; i < sizeof(literal_lines) / sizeof(literal_lines[0]); i++) literal_lines[i] = -1;
+    literal_values = mrb_ary_new(mrb);
+    mrb_gc_register(mrb, literal_values);
+}
+
 static mrb_value
 method_entry(mrb_state *state, mrb_value self)
 {
     struct call call = {0};
+    mrb_irep *irep = literal_at(mrb->c->ci, self);
+    const mrb_code *at = irep ? mrb->c->ci[-1].pc : NULL;
+    mrb_value made;
+    if (irep && literal_kept(at, &made)) return made;
     call.home = klass_word(mrb_vm_ci_target_class(mrb->c->ci));
     call.body = (void *)(uintptr_t)mrb_integer(mrb_proc_cfunc_env_get(mrb, 0));
     call.arity = (int)mrb_integer(mrb_proc_cfunc_env_get(mrb, 1));
     call.name = mrb_symbol(mrb_proc_cfunc_env_get(mrb, 2));
     call.index = mrb_integer(mrb_proc_cfunc_env_get(mrb, 3));
-    return enter(&call, self);
+    made = enter(&call, self);
+    if (irep && !mrb_immediate_p(made)) literal_keep(irep, at, made);
+    return made;
 }
 
 static mrb_value
