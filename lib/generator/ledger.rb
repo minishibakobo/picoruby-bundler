@@ -17,8 +17,7 @@ class Ledger
 
   def faults(unread, symbols)
     found = entries.select { |entry| entry.kind.nil? }.map { |entry| "#{entry.name} of #{entry.origin} has no destination" }
-    known = @read.flat_map { |object, unit| unit.functions.map { |piece| [object, piece.origin.to_s, piece.name] } }.to_h { |key| [key, true] }
-    found += @finished.keys.reject { |key| known[key] }.map { |object, origin, name| "#{name} in #{object} is not in the source that was read: #{origin}" }
+    found += @finished.keys.map(&:first).uniq.reject { |object| @read.any? { |name, unit| name == object && inside(object, unit).any? } }.map { |object| "no function of #{object} was read" }
     found += unread.filter_map do |line|
       object, name, kind, text = line.split("\t", 4)
       case kind
@@ -44,7 +43,7 @@ class Ledger
 
   def inside(object, unit)
     machine = unit.pieces.any? { |piece| @cruby.machine?(piece.origin) }
-    unit.functions.select { |piece| piece.origin.to_s.start_with?(@cruby.root) }.map do |piece|
+    unit.functions.select { |piece| piece.nodes && piece.origin.to_s.start_with?(@cruby.root) }.map do |piece|
       kind, rule, detail = told(object, piece, machine)
       Entry.new(origin: piece.origin.to_s.delete_prefix("#{@cruby.root}/"), name: piece.name, kind:, rule: rule.to_s, detail: detail.to_s)
     end
