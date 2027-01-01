@@ -12,7 +12,7 @@ class Watch
 
   def self.wait(seconds)
     ends = Process.clock_gettime(Process::CLOCK_MONOTONIC) + seconds
-    until (code = new({}).run) == TELL
+    until (code = new({}, ends).run) == TELL
       return puts("nothing changed in #{seconds} seconds, start the wait again") || 0 if Process.clock_gettime(Process::CLOCK_MONOTONIC) > ends
 
       sleep(PAUSE)
@@ -28,19 +28,17 @@ class Watch
       return 0 unless 3.times.any? { |time| lock.flock(File::LOCK_EX | File::LOCK_NB) || (sleep(0.2 * time) && false) }
 
       while File.directory?(ROOT)
-        now = new({})
-        exec(RbConfig.ruby, __FILE__, "keep") if now.state != began && readable?
-        now.work
+        new({}).work { |state| exec(RbConfig.ruby, __FILE__, "keep") if state != began && readable? }
         sleep(PAUSE)
       end
     end
     0
   end
 
-  def self.readable? = Dir.glob("{test/{watch,stand}.rb,test/stand/*.rb,lib/generator/{made,pin}.rb}", base: ROOT).all? { |file| system(RbConfig.ruby, "-c", File.join(ROOT, file), out: File::NULL, err: File::NULL) }
+  def self.readable? = system(RbConfig.ruby, "-r", __FILE__, "-r", File.join(ROOT, "test", "stand.rb"), "-e", "exit(Watch.respond_to?(:keep) && Stand.respond_to?(:alone))", out: File::NULL, err: File::NULL)
 
-  def initialize(asked)
-    @asked = asked
+  def initialize(asked, ends = nil)
+    @asked, @ends = asked, ends
   end
 
   def run
@@ -49,7 +47,7 @@ class Watch
     require_relative "stand"
     alone = nil
     until (told = news)
-      return 0 unless (alone ||= waiter) && pending?
+      return 0 unless (alone ||= waiter) && pending? && !(@ends && Process.clock_gettime(Process::CLOCK_MONOTONIC) > @ends)
 
       Stand.alone(false) { go(*due.first) if due.first } || sleep(PAUSE)
       @state = @inputs = nil
@@ -60,10 +58,10 @@ class Watch
   end
 
   def news
-    ready = [*Dir.glob(File.join(held, "*", "result")).sort_by { |file| File.mtime(file) }.last, Stand.result(Made.here)].uniq.find { |file| File.file?(file) && !told?(File.read(file)) }
+    ready = Dir.glob(File.join(held, "*", "result")).sort_by { |file| File.mtime(file) }.find { |file| !told?(File.read(file)) }
     return tell(File.read(ready)) { compared(File.basename(File.dirname(ready))) } if ready
 
-    checked = Dir.glob(File.join(held, "*", "checks", "*", "*")).grep_v(/\.log\z/).sort.find { |file| !told?(File.read(file)) }
+    checked = Dir.glob(File.join(held, "*", "checks", "*", "*")).grep_v(/\.log(?:\.new)?\z/).sort.find { |file| !told?(File.read(file)) }
     tell(File.read(checked)) if checked
   end
 
@@ -79,6 +77,7 @@ class Watch
   def unchecked = text(Stand.result(digest = Made.here)).start_with?("stand: passed\n") && CHECKS.find { |one| !File.file?(ended_at(digest, one)) }
 
   def work
+    yield state
     require_relative "stand"
     Stand.alone(false) { due.first ? go(*due.first) : check }
   rescue StandardError, ScriptError, SystemExit => error
@@ -98,9 +97,10 @@ class Watch
   def told?(text) = File.exist?(mark(text))
 
   def tell(text, more = "")
+    added = block_given? ? yield : []
     FileUtils.mkdir_p(File.join(held, "told"))
     File.open(mark(text, more), File::WRONLY | File::CREAT | File::EXCL).close
-    warn text, *(yield if block_given?)
+    warn text, *added
     TELL
   rescue Errno::EEXIST
     0
@@ -147,7 +147,8 @@ class Watch
     began = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     system(environment.merge("CRUBY_SOURCE" => inputs.fetch("cruby"), "GENERATOR_WORK" => nil), inputs.fetch("ruby"), File.join(tree, "test", "#{name}.rb"), in: File::NULL, out: "#{ended}.log", err: [:child, :out])
     seconds = (Process.clock_gettime(Process::CLOCK_MONOTONIC) - began).round
-    File.write(ended, "#{name}: #{$?.success? ? "passed" : "FAILED"}, #{$?.exitstatus ? "exit #{$?.exitstatus}" : "signal #{$?.termsig}"}, #{seconds}s, #{ended}.log\ngenerator: #{digest}\n")
+    File.write("#{ended}.log.new", "#{name}: #{$?.success? ? "passed" : "FAILED"}, #{$?.exitstatus ? "exit #{$?.exitstatus}" : "signal #{$?.termsig}"}, #{seconds}s, #{ended}.log\ngenerator: #{digest}\n")
+    File.rename("#{ended}.log.new", ended)
   end
 
   def clear(digest)

@@ -79,7 +79,8 @@ class Stand
     reached = steps.take_while(&:passed).size
     passed = @lost.empty? && reached >= Steps::NAMES.index(standing["reached"]).to_i + (standing.empty? ? 0 : 1)
     result = told(steps, reached, standing, passed, named)
-    File.write(Stand.result(@digest), result)
+    File.write("#{Stand.result(@digest)}.new", result)
+    File.rename("#{Stand.result(@digest)}.new", Stand.result(@digest))
     File.write(FILE, result.lines.grep(/\A(?:reached|stopped|commit|generator|cruby|picoruby): /).join + (@kept ? "kept: #{@kept.join("; ")}\n" : "")) if passed && (@sources ? named : standing.empty?)
     puts result
     passed

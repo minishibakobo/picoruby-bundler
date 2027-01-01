@@ -305,6 +305,46 @@ try("a wait in which nothing changes ends, and says so") do |place|
   expect("#{$?}: #{told}", $?.exitstatus == 0 && told.include?("nothing changed"))
 end
 
+try("a file of rules says that it ended only when it did, also after a case that fails") do |_|
+  file = File.join(Made::ROOT, "test", "rules", "case.rb")
+  told = ->(more) { Open3.capture3(RbConfig.ruby, "-r", file, "-e", "Case.plain(\"one\") { false }\n#{more}").then { |text, _, status| [text.include?("\nended\n"), status.exitstatus] } }
+  found = ["", "raise \"one\"", "abort(\"one\")", "exit(0)"].map(&told)
+  expect("ended only once: #{found}", found == [[true, 1], [false, 1], [false, 1], [false, 1]])
+  expect("and without a failure", Open3.capture2(RbConfig.ruby, "-r", file, "-e", "Case.plain(\"one\") { true }").then { |text, status| text.end_with?("ended\n") && status.success? })
+end
+
+try("three results that no session has heard come one by one, the oldest first") do |place|
+  place.hook
+  %w[1 2 3].each do |name|
+    FileUtils.mkdir_p(File.join(place.root, ".git", "stand", name * 64))
+    File.write(file = File.join(place.root, ".git", "stand", name * 64, "result"), "stand: FAILED\nreached: start\ngenerator: #{name * 64}\n")
+    File.utime(Time.at(name.to_i), Time.at(name.to_i), file)
+  end
+  told = Array.new(4) { place.hook }
+  expect("each once: #{told}", told.map(&:first) == [2, 2, 2, 0] && told.first(3).each_with_index.all? { |(_, text), index| text.include?("generator: #{(index + 1).to_s * 64}") })
+end
+
+try("a result that could not be told is told later") do |place|
+  place.hook
+  place.put("fixed/told", "test-lost")
+  File.write(last = File.join(place.root, ".git", "stand", "last"), "{")
+  first = place.hook.last
+  File.delete(last)
+  expect("it comes: #{first}", !first.include?("reached:") && place.hook.last.include?("stopped: test"))
+end
+
+try("a wait ends at its time, also while nothing comes") do |place|
+  place.hook
+  kept(place) do
+    place.put("fixed/told", "start-long 6")
+    soon { place.runs.last == "begin start-long" }
+    began = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    system(RbConfig.ruby, File.join(place.root, "test", "watch.rb"), "wait", "1", out: File::NULL, err: File::NULL)
+    took = Process.clock_gettime(Process::CLOCK_MONOTONIC) - began
+    expect("it took #{took}", took < 4.5)
+  end
+end
+
 def kept(place)
   keeper = Process.spawn({ "GIT_INDEX_FILE" => ".git/index", "GIT_DIR" => ".git", "GIT_PREFIX" => "" }, RbConfig.ruby, File.join(place.root, "test", "watch.rb"), "keep", in: File::NULL, out: File::NULL, err: File::NULL)
   yield keeper
@@ -320,8 +360,10 @@ try("a session at rest gets what the keeper runs, and a keeper that cannot be re
     code, told = place.hook
     expect("the hook stays until the run ends: #{code} #{told}", code == 2 && told.include?("reached: used") && place.runs.last == "end start-rest")
     good = File.read(File.join(place.root, "test", "watch.rb"))
-    place.put("test/watch.rb", "class Watch\n")
-    sleep(4)
+    ["class Watch\n", "", "raise\n"].each do |bad|
+      place.put("test/watch.rb", bad)
+      sleep(3)
+    end
     place.put("test/watch.rb", "#{good}\n")
     place.put("fixed/told", "test-after")
     expect("it goes on: #{place.runs}", soon { place.runs.include?("end test-after") })

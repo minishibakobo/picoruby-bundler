@@ -4,9 +4,12 @@ require "tmpdir"
 require_relative "../stand"
 require_relative "joined"
 
-at_exit { puts "ended" if $!.nil? || $!.is_a?(SystemExit) }
-
 module Case
+  at_exit do
+    puts "ended" if $!.nil?
+    exit(1) if @lacks
+  end
+
   def self.joined
     @joined ||= begin
       given = JSON.parse(File.read(Stand.place("inputs")))
@@ -24,7 +27,7 @@ module Case
     @failed = nil
     passed = yield("n#{SecureRandom.hex(6)}")
     puts "#{passed ? "ok  " : "FAIL"} #{title}#{"\n     #{@failed}" unless passed}"
-    at_exit { exit(1) } unless passed
+    @lacks ||= !passed
   end
 
   def self.same(title, program, source = nil)
