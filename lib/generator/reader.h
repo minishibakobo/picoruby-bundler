@@ -9,3 +9,5 @@ int __builtin_mul_overflow_p();
 unsigned __int128 __builtin_bswap128(unsigned __int128);
 #define __malloc__(...) __malloc__
 #define assume(...) nomerge
+void reader_goes(void);
+_Noreturn void reader_ends(void);

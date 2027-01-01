@@ -127,7 +127,7 @@ class Core
     counts = pieces.keys.map(&:last).tally
     @runners = running ? functions.filter_map { |_, piece| piece.name if owners[piece.name] && answer.runner?(piece, running.last) }.uniq.select { |name| counts[name] == 1 }.sort : []
     functions.each { |object, piece| @shut[[object, piece.name]] = :fails if answer.standing?(piece) || answer.reads?(piece) || (owners[piece.name] && answer.waits?(piece)) || reach.lost?([object, piece.name]) || reach.vain?([object, piece.name]) }
-    world.specials = Specials.new(world.brief, @picoruby.asks, functions.reject { |_, piece| piece.static? }.to_h { |_, piece| [piece.name, piece.without(%w[extern inline], OWN).strip] }).text
+    world.specials = Specials.new(world.brief, @picoruby.asks, functions.reject { |_, piece| piece.static? }.to_h { |_, piece| [piece.name, piece.without(%w[extern inline], OWN).strip] }, marks).text
     units = Crew.map(units) { |object, unit| [object, finish(object, unit, given, owners)] }
     link(units, world, path)
   end
@@ -148,7 +148,7 @@ class Core
     [home.bare.name, name, reference(body), Answer.number(count)] if call.given.size == 4 && home.bare.kind == :DeclRefExpr && reference(body) && Answer.number(count)
   end
 
-  def self.allocators(node) = node.calls.filter_map { |call| [call.given[0].bare.name, reference(call.given[1])] if call.called == "rb_define_alloc_func" && reference(call.given[1]) }
+  def self.allocators(node) = node.calls.filter_map { |call| [call.given[0].bare.name, reference(call.given[1])] if call.kids[0].bare.type == "void (VALUE, rb_alloc_func_t)" && reference(call.given[1]) }
 
   OWN = %i[AlwaysInlineAttr ArtificialAttr GNUInlineAttr].freeze
 
@@ -178,7 +178,7 @@ class Core
     [one, many]
   end
 
-  def marks
+  def marks = @marks ||= begin
     file = File.join(FIXED, "marks.c")
     names = Unit.preprocess(file, @cruby.flags).functions.select { |piece| piece.origin == file }.map(&:name)
     File.write("#{place("marks")}.c", "#include \"#{file}\"\n#include <stdio.h>\nint main(void) { #{names.map { |name| "printf(\"%lu\\n\", #{name}());" }.join(" ")} return 0; }\n")
@@ -296,7 +296,7 @@ class Core
 
   def yielded(units, given, lost)
     public = units.flat_map { |_, unit| unit.pieces.select { |piece| piece.kind == :prototype && piece.origin.to_s.include?("/include/") }.map(&:name) }.to_h { |name| [name, true] }
-    uses = units.map { |_, unit| unit.functions.select(&:source).map { |piece| [piece.name, piece.static?, broken?(piece), alive(piece).flat_map(&:names).uniq] } }
+    uses = units.map { |_, unit| unit.functions.select(&:source).map { |piece| [piece.name, piece.static?, broken?(piece), [*alive(piece).flat_map(&:names), *piece.cast&.words].uniq] } }
     known = uses.flatten(1).to_h { |name, *| [name, true] }
     outer = lost.to_h { |name| [name, true] }
     uses.each { |list| list.each { |entry| entry[3].select! { |word| known[word] || outer[word] } } }
@@ -725,7 +725,7 @@ class Core
 
   def naming
     @naming ||= begin
-      found = @read.flat_map(&:functions).flat_map { |piece| piece.body.calls }.select { |call| call.given.size == 1 && call.type == "const char *" && call.given[0].called == "RB_BUILTIN_TYPE" }.map(&:called).uniq
+      found = @read.flat_map(&:functions).flat_map { |piece| piece.body.calls }.select { |call| call.given.size == 1 && call.type == "const char *" && call.given[0].called && call.given[0].kids[0].bare.type == "enum ruby_value_type (VALUE)" }.map(&:called).uniq
       found.size == 1 ? found.first : abort("the headers of CRuby do not tell what names a type: #{found.join(" ")}")
     end
   end

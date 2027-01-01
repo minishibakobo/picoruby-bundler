@@ -5,9 +5,8 @@ require_relative "crew"
 
 class Built
   Part = Struct.new(:file, :functions, :sets, :homes, :tables, :brings, :asks, :fields)
-  Function = Struct.new(:name, :static, :kinds, :words, :calls, :told)
+  Function = Struct.new(:name, :static, :kinds, :words, :calls, :told, :result)
   SYMBOL = "MRB_SYM"
-  OTHER = "MRC_SYM_1"
   MARKS = { "" => "", "_Q" => "?", "_B" => "!", "_E" => "=" }.freeze
 
   attr_reader :parts
@@ -15,9 +14,23 @@ class Built
   def initialize(list)
     entries = JSON.parse(File.read(list)).select { |entry| entry["file"].end_with?(".c") }.uniq { |entry| entry["file"] }.sort_by { |entry| entry["file"] }
     @parts = Crew.map(entries) { |entry| Built.read(entry) }
+    @parts.each { |part| part.brings = part.brings.filter_map { |called, name| openers[called] && [openers[called], name] }.uniq }
   end
 
-  def machine = @machine ||= parts.find { |part| part.functions.any? { |function| function.name == "mrb_obj_alloc" && function.told } }.then { |part| parts.select { |other| File.dirname(other.file) == File.dirname(part.file) } }
+  def machine = @machine ||= parts.find { |part| part.functions.any? { |function| allocate.include?(function.name) } }.then { |part| parts.select { |other| File.dirname(other.file) == File.dirname(part.file) } }
+
+  def allocate = @allocate ||= own.values.select { |function| !function.static && function.kinds.size == 3 && function.kinds[1].start_with?("enum ") && function.kinds[2] == "struct RClass *" }.map(&:name)
+
+  def openers
+    @openers ||= own.each_value.select { |function| function.kinds[1] && !function.kinds[1].start_with?("struct ") && function.result == "struct RClass *" }.filter_map do |function|
+      seen = [function.name]
+      seen.each { |name| seen.concat(own[name].calls.map(&:first).select { |inner| own[inner]&.result == "struct RClass *" } - seen) }
+      kinds = seen.flat_map { |name| own[name].calls.filter_map { |called, list| list[1][1] if allocate.include?(called) && list[1]&.first == :far } }.uniq
+      [function.name, kinds.first[/[^_]+\z/].downcase] if kinds.size == 1
+    end.to_h
+  end
+
+  def own = @own ||= parts.flat_map(&:functions).select { |function| function.told == true }.to_h { |function| [function.name, function] }
 
   def self.read(entry)
     words = Shellwords.split(entry["command"])
@@ -48,8 +61,8 @@ class Built
     def function(piece)
       own = piece.parameters
       calls = piece.body.calls.map { |call| [call.called, call.given.map { |item| term(item, piece, own) }] }.select { |_, list| list.any? }
-      told = piece.body.all(:ReturnStmt).filter_map { |step| step.kids[0]&.bare&.name if step.kids[0]&.bare&.kind == :MemberExpr }.uniq
-      Function.new(piece.name, piece.static?, own.map { |item| @types.first_of(item.type) }, piece.body.names, calls, piece.origin == @file || told)
+      told = piece.body.all(:ReturnStmt).filter_map { |step| step.kids[0]&.bare&.name if step.kids[0] && state?(step.kids[0].bare) }.uniq
+      Function.new(piece.name, piece.static?, own.map { |item| @types.first_of(item.type) }, piece.body.names, calls, piece.origin == @file || told, @types.first_of(piece.result))
     end
 
     def term(item, piece, own)
@@ -99,9 +112,8 @@ class Built
 
     def brings(nodes)
       nodes.filter_map do |_, node|
-        kind = { "mrb_define_class" => "class", "mrb_define_class_id" => "class", "mrb_define_module" => "module", "mrb_define_module_id" => "module" }[node.called] or next
-        name = named(node.given[1])
-        [kind, name] if name
+        name = named(node.given[1]) if node.called && node.given.size > 1
+        [node.called, name] if name
       end.uniq
     end
 

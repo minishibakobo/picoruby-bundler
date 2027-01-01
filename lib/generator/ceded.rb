@@ -13,9 +13,16 @@ class Ceded
 
   def fixed(call)
     word = call.given[0]&.value
-    return unless word.is_a?(String) && (call.called == "rb_define_readonly_variable" || (call.called == "rb_define_virtual_variable" && call.given[2].value == 0))
+    return unless word.is_a?(String) && shut?(call)
 
     Ruby::Prism.parse(word).value.statements.body[0].unescaped
+  end
+
+  def shut?(call)
+    kinds = call.takes
+    return false unless kinds[0] == "const char *" && kinds[-1] && kinds.size == call.given.size
+
+    kinds.include?("const VALUE *") || (kinds.last.match?(/_setter_t \*\z/) && call.given.last.value == 0)
   end
 
   def walk(node) = node.is_a?(Ruby::Prism::DefNode) ? [] : [node, *node.compact_child_nodes.flat_map { |child| walk(child) }]

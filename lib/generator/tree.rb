@@ -7,7 +7,6 @@ class Tree
   FOLDED = %w[ImplicitCastExpr ParenExpr ConstantExpr FullExpr].to_h { |name| [name, true] }.freeze
   BARE = %w[BuiltinType PointerType ElaboratedType RecordType TypedefType ConstantArrayType FunctionProtoType FunctionNoProtoType ParenType QualType VectorType EnumType IncompleteArrayType DecayedType AttributedType VariableArrayType TypeOfExprType TypeOfType ComplexType BuiltinAttr FullComment].to_h { |name| [name, true] }.freeze
   FIELDS = { "BinaryOperator" => "opcode", "CompoundAssignOperator" => "opcode", "UnaryOperator" => "opcode" }.freeze
-  FINAL = " __attribute__((noreturn))"
   NONE = [].freeze
 
   class Node
@@ -48,6 +47,8 @@ class Tree
     def called = call? && kids.first.kind == :DeclRefExpr ? kids.first.name : nil
 
     def given = kids.drop(1)
+
+    def takes = kids[0].bare.type.to_s[/\((.*)\)\z/, 1].to_s.split(", ")
 
     def names = each.filter_map { |node| node.name if node.kind == :DeclRefExpr }.uniq
 
@@ -130,6 +131,8 @@ class Tree
     @text = text
     @file, @line, @depth = nil, nil, 0
     @homes, @names, @inside = {}, {}, []
+    goes, ends = %w[reader_goes reader_ends].map { |name| told["inner"].find { |item| item["name"] == name }["type"]["qualType"] }
+    @final = ends.delete_prefix(goes)
     @tops = told["inner"].filter_map { |item| node(item) }.select { |top| top.from && !top[:isImplicit] && top[:origin] != READER }
     @tops.each { |top| top.each { |one| bind(one) } }
     @homes = @names = @inside = nil
@@ -204,9 +207,9 @@ class Tree
   end
 
   def ended(made)
-    return unless made.type.end_with?(FINAL)
+    return unless made.type.end_with?(@final)
 
-    made.type = word(made.type.delete_suffix(FINAL))
+    made.type = word(made.type.delete_suffix(@final))
     made.hold(:final, true)
   end
 
@@ -269,6 +272,8 @@ class Pen
   def put?(node) = @puts.any? { |_, _, other, _| other.equal?(node) }
 
   def any? = @puts.any?
+
+  def words = @puts.flat_map { |_, _, _, parts| parts.grep(String).flat_map { |part| part.scan(/[A-Za-z_]\w*/) } }.uniq
 
   def left(node)
     _, _, _, parts = @puts.find { |_, _, other, _| other.equal?(node) }
