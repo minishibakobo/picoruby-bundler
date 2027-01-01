@@ -58,6 +58,7 @@ uint32_t side_names(void);
 const char *side_spelling(uint32_t name, long *length);
 double side_real(word v);
 word side_real_new(double value);
+void side_real_set(word v, double number);
 
 word side_make(enum kind kind, word klass);
 word side_make_foreign(void *place, word klass);

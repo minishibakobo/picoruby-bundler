@@ -154,6 +154,7 @@ side_spelling(uint32_t name, long *length)
 }
 
 double side_real(word v) { return mrb_float(value(v)); }
+void side_real_set(word v, double number) { mrb_rfloat_set(mrb_val_union(value(v)).fp, number); }
 word side_real_new(double number) { return kept(mrb_float_value(mrb, number)); }
 
 static enum mrb_vtype

@@ -11,3 +11,19 @@ Case.same("whether a constant is there is told as true and false", <<~RUBY)
   class Made; Inner = 1; end
   p Object.const_defined?(:Made), Object.const_defined?(:Lost), Made.const_defined?(:Inner), Made.const_defined?(:Made, false), Object.const_defined?("Made::Inner")
 RUBY
+
+Case.same("a number that one side keeps in the word and the other in an object is the same on both", <<~RUBY, <<~C)
+  given = [Float::INFINITY, -Float::INFINITY, -0.0, 0.0, Float::NAN, Float::MAX, Float::MIN, 5e-324, 1.5e-154, 1e200, 1.7272337110188893e-77, 2.0**-256, 2.0**257]
+  given.each { |one| p [one, -one, NAME(one), one.infinite?, one.nan?, [one].pack("G").unpack1("H*"), { one => 1 }[one], one.eql?(NAME(one))] }
+  p NAME(nil), NAME(nil), [1.0, Float::INFINITY].sum, [Float::INFINITY].include?(NAME(nil))
+  p [2**61, 2**62 - 1, 2**62, 2**63, -2**62, -2**62 - 1, 2**64].map { |one| [one, NAME(one), one == NAME(one)] }
+RUBY
+  #include <ruby.h>
+  #include <math.h>
+  static VALUE kept;
+  static VALUE NAME(VALUE self, VALUE one) {
+    if (NIL_P(one)) return kept;
+    return RB_FLOAT_TYPE_P(one) ? rb_float_new(RFLOAT_VALUE(one)) : rb_funcall(one, '+', 1, INT2FIX(0));
+  }
+  void Init_NAME(void) { rb_gc_register_address(&kept); kept = rb_float_new(HUGE_VAL); rb_define_global_function("NAME", NAME, 1); }
+C

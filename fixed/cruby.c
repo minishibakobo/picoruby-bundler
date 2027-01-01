@@ -726,15 +726,19 @@ number_close(struct view *view)
 {
     VALUE raw = BODY(view);
     word made;
+    size_t length;
+    uint8_t *bytes;
+    int sign;
     if (!view->born) return;
-    if (view->kind == KIND_INTEGER) {
-        size_t length = rb_absint_size(raw, NULL);
-        uint8_t *bytes = malloc(length + 1);
-        int sign = rb_integer_pack(raw, bytes, length, 1, 0, INTEGER_PACK_BIG_ENDIAN);
-        made = side_integer_new(bytes, length, sign < 0 ? -1 : 1);
-        free(bytes);
+    if (view->kind == KIND_FLOAT) {
+        side_real_set(view->object, RFLOAT_VALUE(raw));
+        return;
     }
-    else made = side_real_new(RFLOAT_VALUE(raw));
+    length = rb_absint_size(raw, NULL);
+    bytes = malloc(length + 1);
+    sign = rb_integer_pack(raw, bytes, length, 1, 0, INTEGER_PACK_BIG_ENDIAN);
+    made = side_integer_new(bytes, length, sign < 0 ? -1 : 1);
+    free(bytes);
     if (side_kind(made) == view->kind) side_become(view->object, made);
 }
 
@@ -2416,7 +2420,8 @@ void root_inner(void) { inner = 1; }
 VALUE root_inner_end(VALUE made) { inner = 0; return made; }
 int root_makes(VALUE klass) { return !bare && !inner && !SPECIAL_CONST_P(klass) && (!side_class_filled(outward(klass)) || told(outward(klass))); }
 VALUE root_new(VALUE klass) { return rb_class_new_instance(0, NULL, klass); }
-static int asked_near(VALUE self) { return !bare && !inner && !(now->call && now->call->native && now->call->self == outward(self)) && !loose(self) && (SPECIAL_CONST_P(self) || !side_foreign_p(outward(self))); }
+static int self_near(VALUE self) { return now->call && now->call->native && (now->call->self == outward(self) || (SPECIAL_CONST_P(self) && in(now->call->self) == self)); }
+static int asked_near(VALUE self) { return !bare && !inner && !self_near(self) && !loose(self) && (SPECIAL_CONST_P(self) || !side_foreign_p(outward(self))); }
 
 int
 root_asks(VALUE self)
