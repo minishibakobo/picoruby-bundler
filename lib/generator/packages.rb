@@ -5,9 +5,12 @@ require_relative "crew"
 class Packages
   HOME = Gem.default_dir.delete_prefix("#{RbConfig::CONFIG.fetch("prefix")}/")
 
+  OWN = Gem.default_specifications_dir.delete_prefix("#{Gem.default_dir}/")
+
   WASTE = "**/{gem_make.out,mkmf.log,Makefile,*.o,*.a,*.time}"
 
-  def initialize(directory, zone, compiler)
+  def initialize(directory, zone, compiler, given = Gem.default_dir)
+    @given = given
     @directory = directory
     @compiler = compiler
     @zone = zone
@@ -38,14 +41,20 @@ class Packages
   end
 
   def held
-    place = File.join(@zone.published, Gem.default_specifications_dir.delete_prefix("#{Gem.default_dir}/"))
+    place = File.join(@zone.published, OWN)
     FileUtils.mkdir_p([place, File.join(@zone.published, "gems")])
-    Dir.glob(File.join(Gem.default_specifications_dir, "*.gemspec")).sort.map do |file|
+    Dir.glob(File.join(@given, OWN, "*.gemspec")).sort.map do |file|
       FileUtils.cp(file, place)
       spec = Gem::Specification.load(file)
-      FileUtils.cp_r(spec.full_gem_path, File.join(@zone.published, "gems")) if File.directory?(spec.full_gem_path)
+      spec.executables.sort.each { |name| carry(spec, File.join(spec.bindir, name)) }
       spec
     end
+  end
+
+  def carry(spec, file)
+    to = File.join(@zone.published, "gems", spec.full_name, file)
+    FileUtils.mkdir_p(File.dirname(to))
+    FileUtils.cp(File.join(@given, "gems", spec.full_name, file), to)
   end
 
   def build(spec)
