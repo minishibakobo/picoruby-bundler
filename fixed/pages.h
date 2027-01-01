@@ -278,10 +278,35 @@ sheet_spare(word object, long count)
     return NULL;
 }
 
+static struct sheet *asides;
+
+static void
+sheet_aside(struct sheet *sheet)
+{
+    struct sheet **place;
+    for (place = &sheets; *place != sheet; place = &(*place)->next) ;
+    *place = sheet->next;
+    sheet->next = asides;
+    asides = sheet;
+}
+
+static void
+sheet_back(const VALUE *values)
+{
+    struct sheet **place, *sheet;
+    for (place = &asides; (sheet = *place) && sheet->place != values; place = &sheet->next) ;
+    if (!sheet) return;
+    *place = sheet->next;
+    sheet->next = sheets;
+    sheets = sheet;
+}
+
 static void
 release(void *place)
 {
-    struct sheet *sheet = sheet_of(place), **slot;
+    struct sheet *sheet, **slot;
+    sheet_back(place);
+    sheet = sheet_of(place);
     if (sheet && sheet->place == place && spare_count < 8) {
         sheet_forget(sheet);
         sheet_shut(sheet, 0);

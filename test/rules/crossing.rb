@@ -238,6 +238,53 @@ Case.try("a value that Ruby changes and gives back is what C sees and what C wri
   Case.expect([wanted, status.exitstatus], joined.run(program)) & Case.expect(["-3\n5001\n-1\n30\n30\n5004\n", 0], joined.run(own))
 end
 
+Case.try("what a call on a list costs does not grow with the list") do |joined, name|
+  Case.expect(["same\n", 0], joined.run(<<~RUBY))
+    def #{name} = Array.new(3) { at = Process.clock_gettime(Process::CLOCK_MONOTONIC); yield; Process.clock_gettime(Process::CLOCK_MONOTONIC) - at }.min
+    lists = [200_000, 900, 50].map { |size| (1..size).to_a }
+    took = lists.map { |list| [#{name} { 20_000.times { |i| list[i % 50] } }, #{name} { 20_000.times { |i| list[i % 50] = i } }, #{name} { 20_000.times { list << 1; list.pop } }] }.transpose
+    grown = took.map { |wide, middle, narrow| ([wide, middle].max / narrow).round(1) }
+    puts grown.max < 4 ? "same" : "times as long to read, write and push: \#{grown.inspect}, in short lists \#{took.map { |times| (times.last * 50).round(2) }.inspect} us"
+  RUBY
+end
+
+Case.try("lists that are changed in turn hold what they hold on CRuby, short ones and long ones") do |joined, name|
+  program = <<~RUBY
+    class #{name.capitalize} < Array; end
+    seed = 77
+    pick = ->(most) { seed = (seed * 1103515245 + 12345) % 2147483648; seed / 7 % most }
+    lists = [3, 40, 900, 1020, 1030, 3000, 6000].flat_map { |size| [(1..size).to_a, #{name.capitalize}.new(size) { |i| i.odd? ? i.to_s : nil }] }
+    told = []
+    30_000.times do |turn|
+      a = lists[pick.(lists.size)]
+      pick.(3).succ.times do
+        i = pick.(a.size + 2)
+        case pick.(16)
+        when 0, 1 then told << a[i]
+        when 2, 3 then a[i] = turn
+        when 4 then a << turn.to_s
+        when 5 then told << a.pop
+        when 6 then told << a.shift
+        when 7 then a.unshift(turn)
+        when 8 then a.insert(i, :one, false) if a.size < 7000
+        when 9 then told << a.delete_at(i)
+        when 10 then a.concat([1, nil]) if a.size < 7000
+        when 11 then told << a.size << a.last
+        when 12 then told << a.slice!(i, 3) if a.size > 20
+        when 13 then told << a.each_slice(50).map(&:size).sum if turn % 20 == 0
+        when 14 then told << a.class << a.frozen? << a.dup.freeze.frozen?
+        when 15 then a = lists[lists.index { |one| one.equal?(a) }] = a.dup if turn % 10 == 0
+        end
+      end
+      GC.start if turn % 5000 == 0
+    end
+    puts lists.map(&:size).inspect, [told, lists].inspect.sum, lists.map { |list| list.inspect.sum }.inspect
+    puts((lists.last.freeze << 1 rescue $!.class))
+  RUBY
+  wanted, status = Open3.capture2e(RbConfig.ruby, "-e", program)
+  Case.expect([wanted, status.exitstatus], joined.run(program))
+end
+
 Case.try("a large list and a content that is closed can be touched in turn, as often as wanted") do |joined, name|
   Case.expect(["#{"closed\n12497500\n" * 3}", 0], joined.run(<<~RUBY))
     3.times do

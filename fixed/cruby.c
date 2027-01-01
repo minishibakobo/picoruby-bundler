@@ -663,6 +663,26 @@ words_of(const VALUE *values, long count)
 }
 
 static void
+list_send(struct view *view, const VALUE *values, long count)
+{
+    long held = view->count, both = held < count ? held : count, first = 0, last = count, i;
+    VALUE *lent = (VALUE *)view->copy + held;
+    if (!memcmp(lent, values, both * sizeof(VALUE))) first = both;
+    else while (lent[first] == values[first]) first++;
+    if (held == count) while (last > first && lent[last - 1] == values[last - 1]) last--;
+    if (held != count) {
+        if (count > held) view->copy = realloc(view->copy, (2 * count + 1) * sizeof(word)), lent = (VALUE *)view->copy + held;
+        memmove(view->copy + count, lent, both * sizeof(VALUE));
+        side_list_length(view->object, count);
+        view->count = count;
+    }
+    if (last == first) return;
+    for (i = first; i < last; i++) view->copy[i] = outward(values[i]);
+    memcpy(view->copy + count + first, values + first, (last - first) * sizeof(VALUE));
+    side_list_put(view->object, first, view->copy + first, last - first);
+}
+
+static void
 list_close(struct view *view)
 {
     VALUE raw = BODY(view);
@@ -678,7 +698,8 @@ list_close(struct view *view)
         marks_close(view);
         return;
     }
-    if (!view->born && view->copy && count == view->count && !(ary->basic.flags & RUBY_ELTS_SHARED) && !memcmp(view->copy + count, values, count * sizeof(VALUE))) {
+    if (!view->born && view->copy && !(ary->basic.flags & RUBY_ELTS_SHARED) && (count <= LARGE || !lone(ary))) {
+        list_send(view, values, count);
         marks_close(view);
         return;
     }
@@ -878,6 +899,57 @@ lasting(word object)
     return side_kind(object) == KIND_FOREIGN ? side_foreign(object) : half_find(object);
 }
 
+static struct view *shelf[32];
+
+static struct view **shelved(word object) { return &shelf[(object >> 4) * 2654435761UL % COUNT(shelf)]; }
+
+static void
+list_drop(struct view *view)
+{
+    struct RArray *ary = (struct RArray *)BODY(view);
+    if (lone(ary)) release((void *)ary->as.heap.ptr);
+    view_free(view);
+}
+
+static void
+list_shelve(struct view *view)
+{
+    struct view **place = shelved(view->object);
+    struct sheet *sheet = list_sheet(view);
+    if (releasing || view->born || !lone((struct RArray *)BODY(view))) {
+        list_drop(view);
+        return;
+    }
+    if (sheet) sheet_aside(sheet);
+    if (*place) list_drop(*place);
+    *place = view;
+}
+
+static void
+shelf_clear(void)
+{
+    size_t i;
+    for (i = 0; i < COUNT(shelf); i++) {
+        if (shelf[i]) list_drop(shelf[i]);
+        shelf[i] = NULL;
+    }
+}
+
+static struct view *
+list_again(word object)
+{
+    struct view **place = shelved(object), *view = *place;
+    if (!view || view->object != object) return NULL;
+    *place = NULL;
+    sheet_back(((struct RArray *)BODY(view))->as.heap.ptr);
+    view->fresh = view->stale = 0;
+    bind(view, object, KIND_LIST);
+    ((struct RBasic *)BODY(view))->flags = 0;
+    list_stamp(view);
+    list_open(view);
+    return view;
+}
+
 static struct view *
 view_open(word object)
 {
@@ -889,6 +961,7 @@ view_open(word object)
         text_open(view);
         break;
       case KIND_LIST:
+        if ((view = list_again(object))) break;
         bind(view = view_new(sizeof(struct RArray)), object, kind);
         list_open(view);
         break;
@@ -1117,8 +1190,11 @@ frame_drop(struct frame *frame)
         frame->views = view->line;
         for (place = slot(view->object); *place != view; place = &(*place)->next) ;
         *place = view->next;
-        if (view->kind == KIND_LIST && !(((struct RBasic *)raw)->flags & (RARRAY_EMBED_FLAG | RUBY_ELTS_SHARED))) release((void *)((struct RArray *)raw)->as.heap.ptr);
-        else if (view->kind == KIND_INTEGER) rb_gc_obj_free(NULL, raw);
+        if (view->kind == KIND_LIST) {
+            list_shelve(view);
+            continue;
+        }
+        if (view->kind == KIND_INTEGER) rb_gc_obj_free(NULL, raw);
         view_free(view);
     }
     while ((scrap = frame->scraps)) {
@@ -1169,6 +1245,7 @@ far_collect(void)
     struct sheet *sheet;
     long i;
     if (starting || waiting_count || gathering || releasing) return 0;
+    shelf_clear();
     for (sheet = sheets; sheet; sheet = sheet->next) if (sheet->dirty && sheet_waits(sheet)) return 0;
     __builtin_unwind_init();
     side_spans();
@@ -1184,6 +1261,7 @@ far_collect(void)
     stack_gather(now, depth(), stack_end);
     for (stack = stacks; stack; stack = stack->next) stack_gather(stack->now, stack->low, stack->high);
     frame_leave(&frame, side_constant(KIND_NIL));
+    shelf_clear();
     gathering--;
     side_collect(gathered, gathered_count);
     gathered_count = 0;
