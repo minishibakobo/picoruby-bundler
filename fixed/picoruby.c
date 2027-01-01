@@ -1,4 +1,5 @@
 #include <mruby.h>
+#include <malloc.h>
 #include <mruby/array.h>
 #include <mruby/class.h>
 #include <mruby/compile.h>
@@ -78,12 +79,16 @@ foreign_step(mrb_state *state, struct RBasic *object, void *data)
 void side_foreign_each(void (*step)(void *)) { mrb_objspace_each_objects(mrb, foreign_step, (void *)step); }
 
 static void natives_begin(void);
+static void ceiling_set(void);
 
 void
 side_begin(void *state)
 {
     mrb = state;
     mrb->gc.disabled = TRUE;
+    mallopt(M_MMAP_MAX, 0);
+    mallopt(M_ARENA_MAX, 1);
+    ceiling_set();
     natives_begin();
 }
 
@@ -665,6 +670,18 @@ strands_gather(void)
 static struct { word from, to; } *spans;
 static long span_count, span_room;
 static int stopped;
+static char *ceiling;
+
+#define LEAST_GROWTH ((size_t)1 << 24)
+#define STRAND_COST ((size_t)1 << 16)
+
+static void
+ceiling_set(void)
+{
+    struct mallinfo2 held = mallinfo2();
+    size_t growth = held.uordblks > held.fordblks ? held.uordblks - held.fordblks : 0;
+    ceiling = (char *)sbrk(0) + (growth > LEAST_GROWTH ? growth : LEAST_GROWTH);
+}
 
 static int
 span_step(mrb_state *state, struct RBasic *at, void *data)
@@ -715,14 +732,10 @@ side_collect(const word *words, long count)
     mrb->gc.disabled = TRUE;
     side_spans();
     mrb_gc_arena_restore(mrb, held);
+    ceiling_set();
 }
 
-static int
-overdue(void)
-{
-    mrb_gc *gc = &mrb->gc;
-    return (gc->gc_debt > 0 || (gc->malloc_threshold && gc->malloc_increase > gc->malloc_threshold + gc->live * mrb_objspace_page_slot_size())) && !stopped;
-}
+static int overdue(void) { return (char *)sbrk(0) > ceiling && !stopped; }
 
 int
 side_collect_stop(int stop)
@@ -1487,6 +1500,7 @@ side_strand_resume(word fiber, int argc, const word *argv, void (*begin)(void (*
     held->failed = 0;
     strand = held;
     if (!held->stack) {
+        ceiling -= STRAND_COST;
         held->stack = mmap(NULL, STRAND_ROOM, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_STACK, -1, 0);
         if (held->stack == MAP_FAILED) {
             held->stack = NULL;
