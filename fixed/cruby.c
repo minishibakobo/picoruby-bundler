@@ -509,7 +509,7 @@ text_close(struct view *view)
         bytes.room = str->as.heap.aux.capa;
         side_text_adopt(view->object, &bytes);
     }
-    else if (given || view->born || (!heap && view->freed) || held.reading != bytes.reading || held.length != bytes.length || (bytes.length && memcmp(held.place, bytes.place, bytes.length))) {
+    else if (given || view->born || view->freed || held.reading != bytes.reading || held.length != bytes.length || (bytes.length && memcmp(held.place, bytes.place, bytes.length))) {
         if (!heap && !held.inside && held.place && !side_text_leave(view->object) && !view->freed && !handed(view, held.place)) side_release(held.place);
         side_text_copy(view->object, &bytes);
     }

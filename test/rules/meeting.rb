@@ -56,3 +56,10 @@ Case.same("an empty String has a place also when it is a copy", <<~RUBY)
   one = "".clone
   p one, one.size, "".dup.clone.length, File.read("/dev/null").clone, (one << "a")
 RUBY
+
+Case.same("a String whose content was given back has a content of its own again", <<~RUBY)
+  one, other = "foo" * 100, "bar" * 100
+  one.replace(other)
+  one.setbyte(0, 65)
+  p one[0, 4], other[0, 4]
+RUBY
