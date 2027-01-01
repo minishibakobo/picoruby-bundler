@@ -106,8 +106,8 @@ extern const char *const root_spaces[], *const root_waits[], *const root_frames[
 VALUE rb_yield_splat(VALUE ary);
 
 static uint32_t maker(void) { return side_intern("__make__", 8); }
-static int inside(word v) { return v - REGION < SPAN; }
-static int loose(word v) { return inside(v) || v - (word)__builtin_frame_address(0) < stack_end - (word)__builtin_frame_address(0); }
+static int inside(word v) { return v - REGION < SPAN && !(v % UNIT); }
+static int loose(word v) { return inside(v) || (!(v % sizeof(VALUE)) && v - (word)__builtin_frame_address(0) < stack_end - (word)__builtin_frame_address(0)); }
 
 void
 absent(const char *name)

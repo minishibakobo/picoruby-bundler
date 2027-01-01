@@ -38,3 +38,9 @@ RUBY
   }
   void Init_NAME(void) { rb_gc_register_address(&kept); kept = rb_float_new(HUGE_VAL); rb_define_global_function("NAME", NAME, 1); }
 C
+
+Case.same("a number whose word looks like the place of a value of CRuby or of the stack is that number", <<~RUBY)
+  near = File.read("/proc/self/maps").lines.filter_map { |line| line[/\\A\\h+/].to_i(16) / 2 if line.include?("[stack]") }.first
+  given = (30..62).flat_map { |bits| [2**bits - 1, 2**bits, 2**bits + 32, -2**bits] } + (0..100).map { |step| near + step * 1000 }
+  p given.map { |one| [one.bit_length - one.to_s(2).delete("-").size, [one].pack("q").unpack1("q") == one, format("%d", one) == one.to_s, one.dup.equal?(one), one.fdiv(1) == one.to_f] }.uniq
+RUBY
