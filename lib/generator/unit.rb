@@ -4,7 +4,7 @@ require_relative "tree"
 
 class Unit
   class Piece
-    attr_accessor :text, :kind, :name, :origin, :state, :source, :soft, :nodes, :tree, :top, :rest, :cast
+    attr_accessor :text, :kind, :name, :origin, :state, :source, :soft, :nodes, :tree, :top, :rest, :cast, :rule
 
     def initialize(text, kind, name, origin, nodes = nil, tree = nil, rest = "")
       @text, @kind, @name, @origin, @nodes, @tree, @rest = text, kind, name, origin, nodes, tree, rest
@@ -134,7 +134,7 @@ class Unit
       wrong = wrong.reject { |place| last && place.first > last }.map { |place| place[0, 3] }
       wrong.group_by(&:first).each do |index, places|
         piece = pieces.fetch(index)
-        if piece.state.is_a?(Array) then places.each { |_, line, name| spread(piece, line, name) }
+        if piece.state.is_a?(Array) then places.each { |_, line, name| spread(piece, line, name, "trim") }
         else drop(piece)
         end
       end
@@ -143,7 +143,7 @@ class Unit
   end
 
   def whole
-    functions.each { |piece| close(piece) if piece.state.is_a?(Array) && !yield(piece) && hopeless?(piece, &:lost) }
+    functions.each { |piece| close(piece, "whole") if piece.state.is_a?(Array) && !yield(piece) && hopeless?(piece, &:lost) }
   end
 
   def hopeless?(piece, through = [])
@@ -193,16 +193,16 @@ class Unit
     end
     loop do
       changed = pieces.select { |piece| piece.soft && piece.state.is_a?(Array) }.sum do |piece|
-        piece.state.each_index.count { |index| index.positive? && piece.state.is_a?(Array) && piece.state[index].level < 4 && !piece.state[index].lost && piece.state[index].words.keys.any? { |name| lost[name] } && damage(piece, index) }
+        piece.state.each_index.count { |index| index.positive? && piece.state.is_a?(Array) && piece.state[index].level < 4 && !piece.state[index].lost && piece.state[index].words.keys.any? { |name| lost[name] } && damage(piece, index, "soften") }
       end
       return if changed.zero?
     end
   end
 
-  def spread(piece, line, name)
+  def spread(piece, line, name, rule)
     return unless piece.state.is_a?(Array)
     named = name ? piece.state.each_index.select { |index| index >= line && piece.state[index].words[name] } : []
-    (named.empty? ? [line] : named).each { |index| damage(piece, index) }
+    (named.empty? ? [line] : named).each { |index| damage(piece, index, rule) }
   end
 
   def drop(piece)
@@ -210,23 +210,24 @@ class Unit
     piece.text = ""
   end
 
-  def close(piece)
+  def close(piece, rule)
+    piece.rule = rule
     piece.text = "#{piece.top}{ absent(\"#{piece.name}\"); }"
     piece.state = :absent
   end
 
-  def damage(piece, line)
+  def damage(piece, line, rule)
     return unless piece.state.is_a?(Array)
 
     part = piece.state[line]
-    return close(piece) if part.nil? || part.level > 3 || line.zero?
+    return close(piece, rule) if part.nil? || part.level > 3 || line.zero?
 
     if part.text != part.plain && part.level.zero?
       part.text = part.plain
       part.level = 1
     else
       part.level = [part.level, 1].max + 1
-      part.text = (piece.soft ? softened(part) : broken(piece.name, part)) or return close(piece)
+      part.text = (piece.soft ? softened(part) : broken(piece.name, part)) or return close(piece, rule)
       part.lost = !piece.soft && part.text != ";"
     end
     assemble(piece)

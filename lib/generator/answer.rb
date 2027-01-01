@@ -4,7 +4,7 @@ require_relative "telling"
 require_relative "walking"
 
 class Answer
-  Fact = Struct.new(:name, :source, :text, :methods, :whole, :made)
+  Fact = Struct.new(:name, :source, :text, :methods, :whole, :made, :rule, :more)
 
   attr_reader :facts, :standers, :types
   attr_writer :homes
@@ -171,7 +171,13 @@ class Answer
 
   def listed(words) = "#{words.size}, (const unsigned long[]){#{[*words, 0].join(", ")}}"
 
-  def fact(piece, text, methods = [], whole = false, made = false) = @facts[piece.name] ||= Fact.new(piece.name, piece.source, text, methods, whole, made)
+  def fact(piece, text, methods = [], whole = false, made = false)
+    from = caller_locations(1, 1).first
+    rule = "#{self.class}##{from.base_label}:#{from.lineno}"
+    known = @facts[piece.name] or return @facts[piece.name] = Fact.new(piece.name, piece.source, text, methods, whole, made, rule, [])
+    known.more |= [rule] unless known.rule == rule
+    known
+  end
 
   def tellings
     telling = Telling.new(@summaries, @owners, @given, @signs)

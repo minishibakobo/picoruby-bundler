@@ -40,7 +40,7 @@ class Generator
     cruby.prepare
     interpreter.prepare
     core = Core.new(cruby, interpreter, zone.core)
-    core.write(File.join(@output, "engine", "core.so"))
+    core.write(File.join(@output, "engine", "core.so"), "#{@output}.ledger")
     compiler = compiler(core, cruby, zone)
     library.extend(cruby.extend(compiler))
     Packages.new(@rubygems, zone, compiler).write

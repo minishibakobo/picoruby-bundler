@@ -10,6 +10,7 @@ require_relative "specials"
 require_relative "ceded"
 require_relative "reach"
 require_relative "idle"
+require_relative "ledger"
 require_relative "reads"
 require_relative "crew"
 require_relative "half"
@@ -39,11 +40,15 @@ class Core
     @sides = Crossing.new(@work, FIXED, flags, border)
   end
 
-  def write(path) = join(*converted, path)
+  def write(path, ledger)
+    @ledger = ledger
+    join(*converted, path)
+  end
 
   def converted
     given = names_given.to_h { |name| [name, true] }
     units = share(Crew.map(@cruby.files) { |object, file| [object, Unit.preprocess(file, flags) { |origin| @cruby.replaced?(origin) }] })
+    @named = units
     @read = units.map(&:last)
     @table = table_of(@read)
     machine, kept = units.partition { |_, unit| unit.pieces.any? { |piece| @cruby.machine?(piece.origin) } }
@@ -105,6 +110,7 @@ class Core
     world.twins = twin.text
     world.shown = @offered.filter_map { |name| world.brief[name]&.then { |piece| "#{piece.head.strip} __attribute__((visibility(\"default\")));" } }.join("\n")
     relays = relays(units, world, given, twin.made)
+    @made = { "Twin" => twin.made, "Core#relays" => relays.map(&:name) }
     world.relays = relays.map { |piece| "#{piece.head}#{piece.tree.of(piece.body)}" }.join("\n")
     side = @sides.here(@sides.near)
     asked = side.flat_map { |piece| piece.body.each.filter_map { |node| (node.kind == :VarDecl && node.name == MADE ? node.init : node.assign? && node.kids[0].name == MADE ? node.kids[1] : nil)&.called } }.uniq
@@ -261,7 +267,7 @@ class Core
         next unless line.positive? && handed?(part, outside, inside, world)
 
         target = part.nodes[0].kind == :DeclStmt ? "#{part.bare} #{part.nodes[0].kids[0].name}" : part.nodes[0].assign? && piece.tree.of(part.nodes[0].kids[0])
-        next unit.damage(piece, line) unless target
+        next unit.damage(piece, line, "handed?") unless target
 
         part.text, part.value = "#{target} = 0;", ("0" if part.value)
       end
@@ -662,7 +668,17 @@ class Core
     lost = error.b.scan(/undefined reference to `(\w+)'/).flatten.uniq - @asked
     File.write(File.join(@work, "lost"), lost.sort.join("\n"))
     ends(units, lost | (@offered - symbols([*OBJECTS, "world.o", "agreed.o", *objects], "TDBRVWCi")))
+    settle(units, list)
     system(*linking(all, path), exception: true)
+  end
+
+  def settle(units, unread)
+    defined = ->(*objects) { symbols(objects, "TW").to_h { |name| [name, true] } }
+    ends = [["fixed/", Ledger::ANSWERED, defined[*OBJECTS]]]
+    ends += @made.map { |rule, names| [rule, rule == "Twin" ? Ledger::ANSWERED : Ledger::CONVERTED, names.to_h { |name| [name, true] }] }
+    ends << ["World", Ledger::CONVERTED, defined["world.o"]] << ["Core#agree", Ledger::CONVERTED, defined["agreed.o"]] << ["Core#ends", Ledger::FAILS, defined["ends.o"]]
+    faults = Ledger.new(@cruby, @named, units, @facts, ends).write(@ledger, unread, [*OBJECTS, "world.o", "agreed.o", *units.map(&:first), "ends.o"].to_h { |object| [object, symbols([object], "T")] })
+    abort("#{faults.size} functions of CRuby do not settle: #{@ledger}\n#{faults.join("\n")}") if faults.any?
   end
 
   def unread(object, unit, broken)
