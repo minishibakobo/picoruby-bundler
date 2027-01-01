@@ -20,6 +20,7 @@ require_relative "frameless"
 require_relative "native"
 require_relative "passing"
 require_relative "through"
+require_relative "attribute"
 require_relative "unit"
 
 class Core
@@ -28,6 +29,7 @@ class Core
   MAKE = "root_making_"
   TURN = "root_turned_"
   PART = "root_parted_"
+  TELL = "root_telling_"
   FIXED = File.expand_path("../../fixed", __dir__)
   OBJECTS = %w[cruby.o ordinary.o picoruby.o].freeze
   PRELUDE = File.join(FIXED, "window.h")
@@ -115,6 +117,8 @@ class Core
     asked = side.scan(/\bmade = (\w+)\(/).flatten.uniq
     keeps = side.scan(/^VALUE (\w+)\(VALUE \w+, ID \w+[^)]*\)\s*\{[^\n]*\bside_variable/).flatten
     keeps |= side.scan(/^VALUE (\w+)\(VALUE (\w+), ID (\w+)\) \{ return (\w+)\(\2, \3\);/).filter_map { |name, _, _, inner| name if keeps.include?(inner) }
+    looks = side.scan(/^VALUE (\w+)\(VALUE \w+, ID \w+\) \{ return in\(side_variable\(/).flatten
+    looks |= side.scan(/^VALUE (\w+)\(VALUE (\w+), ID (\w+)\) \{ return (\w+)\(\2, \3\);/).filter_map { |name, _, _, inner| name if looks.include?(inner) }
     gone = units.flat_map { |object, unit| unit.functions.select { |piece| piece.source && blank?(piece) && !@facts[piece.name]&.whole }.flat_map { |piece| [[object, piece.name], (piece.name unless piece.source.match?(/\A[^{]*\bstatic\b/))].compact } }
     away = [*missing(lost - given - made), *gone, *instants(units), *barren(units, final)].to_h { |name| [name, true] }
     wrapped = units.flat_map { |_, unit| unit.functions.filter_map { |piece| [piece.name, true] if piece.source && piece.text.include?("root_half_begin(") } }.to_h
@@ -134,6 +138,8 @@ class Core
     @runners = members ? units.flat_map { |_, unit| unit.functions.filter_map { |piece| piece.name if piece.source && owners[piece.name] && answer.runner?(piece, members) } }.uniq.select { |name| pieces.keys.count { |_, other| other == name } == 1 }.sort : []
     units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :fails if piece.source && (answer.standing?(piece) || answer.reads?(piece) || (owners[piece.name] && answer.waits?(piece)) || reach.lost?([object, piece.name]) || reach.vain?([object, piece.name]) ||  (answer.hands[piece.name] && !@whole.include?(answer.hands[piece.name]))) } }
     units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :opens if piece.source && answer.twice.include?(piece.name) } }
+    @reads = units.flat_map { |object, unit| unit.functions.filter_map { |piece| [object, unit] if @shut[[object, piece.name]] && !blank?(piece) } }.uniq(&:first)
+    @reads = Crew.map(@reads) { |object, unit| Attribute.new(unit, unit.functions.filter_map { |piece| piece.name if owners[piece.name] && @shut[[object, piece.name]] && !blank?(piece) }, looks).reads.map { |name, list| [[object, name], list] } }.flatten(1).to_h
     world.locks = answer.locks
     world.specials = Specials.new(world.brief, @picoruby.compilers, functions.reject { |_, _, source| source.match?(/\A[^{]*\bstatic\b/) }.to_h { |_, name, source| [name, Unit.unadorned(source[/\A[^{]*/]).strip] }).text
     units = Crew.map(units) { |object, unit| [object, finish(object, unit, given, owners)] }
@@ -304,7 +310,7 @@ class Core
     inside(unit)
     ruled = unit.functions.select { |piece| (fact = @facts[piece.name]) && piece.text.include?(fact.text) }.to_h { |piece| [piece.name, true] }
     literal(unit, given)
-    own(unit, owners)
+    own(object, unit, owners)
     lack(object, unit, owners)
     make(object, unit, owners)
     unit.trim(flags_plain)
@@ -359,6 +365,7 @@ class Core
     bare = unit.functions.select { |piece| blank?(piece) }.map(&:name)
     unit.functions.select { |piece| owners[piece.name] && (@shut[[object, piece.name]] || bare.include?(piece.name)) }.each do |piece|
       mark = { opens: TURN, strands: PART }[@shut[[object, piece.name]]]
+      mark = TELL if @reads[[object, piece.name]]
       mark = LACK unless mark && piece.text.include?("root_owned((void *)#{piece.name},")
       unit.pieces << Unit::Piece.new("void *const #{label(mark, object, piece.name)} = (void *)#{piece.name};", :variable, label(mark, object, piece.name), piece.origin)
     end
@@ -664,7 +671,7 @@ class Core
     unit.assemble(piece)
   end
 
-  def own(unit, owners)
+  def own(object, unit, owners)
     unit.functions.each do |piece|
       count = owners[piece.name] or next
       empty = blank?(piece)
@@ -677,7 +684,8 @@ class Core
         elsif names.size == count + 1 then [names[0], count, "(const unsigned long[]){#{[*names.drop(1), 0].join(", ")}}"]
         else next
         end
-      given = "{ if (root_owned((void *)#{piece.name}, #{self_name})) return root_own((void *)#{piece.name}, #{self_name}, #{size}, #{values});"
+      none = @reads[[object, piece.name]].to_a.map { |asked, what| " && RB_NIL_P(#{asked}(#{self_name}, #{what}))" }.join
+      given = "{ if (root_owned((void *)#{piece.name}, #{self_name})#{none}) return root_own((void *)#{piece.name}, #{self_name}, #{size}, #{values});"
       next piece.text = "#{head}#{given} absent(\"#{piece.name}\"); }" if empty
 
       piece.state[1].text = given
@@ -772,7 +780,7 @@ class Core
   def ends(units, lost)
     list = starts(units) & symbols(units.map(&:first), "T")
     more = later(units, starts(units)) & symbols(units.map(&:first), "T")
-    lacks, makes, turns, parts = [LACK, MAKE, TURN, PART].map { |mark| units.flat_map { |_, unit| unit.pieces.filter_map { |piece| piece.name if piece.kind == :variable && piece.name.to_s.start_with?(mark) } }.uniq.sort }
+    lacks, makes, turns, parts, tells = [LACK, MAKE, TURN, PART, TELL].map { |mark| units.flat_map { |_, unit| unit.pieces.filter_map { |piece| piece.name if piece.kind == :variable && piece.name.to_s.start_with?(mark) } }.uniq.sort }
     ceded = Ceded.new(units.flat_map { |_, unit| unit.functions.filter_map(&:source) }, @picoruby.scripts)
     named = outermost(units)
     kept = (classes(units) | @leans.map(&:last)) & symbols(units.map(&:first), "DBRC") & named.keys
@@ -785,7 +793,7 @@ class Core
       #{kept.map { |name| "extern unsigned long #{name};" }.join("\n")}
       void (*const root_inits[])(void) = { #{list.join(", ")}, 0 };
       void (*const root_later[])(void) = { #{[*more, 0].join(", ")} };
-      #{[*lacks, *turns, *parts].map { |name| "extern void *const #{name};" }.join("\n")}
+      #{[*lacks, *turns, *parts, *tells].map { |name| "extern void *const #{name};" }.join("\n")}
       #{makes.map { |name| "extern void *const #{name}[];" }.join("\n")}
       void *const *const root_making[] = { #{[*makes, 0].join(", ")} };
       #{@allocating.map { |name| "extern void *const #{Answer.label(name)};" }.join("\n")}
@@ -801,6 +809,7 @@ class Core
       const struct root_stander { unsigned long *const *place; const char *name; } root_standers[] = { #{@standers.map { |label, name| "{&#{label}, \"#{name}\"}, " }.join}{0, 0} };
       void *const *const root_turned[] = { #{[*turns.map { |name| "&#{name}" }, 0].join(", ")} };
       void *const *const root_parted[] = { #{[*parts.map { |name| "&#{name}" }, 0].join(", ")} };
+      void *const *const root_telling[] = { #{[*tells.map { |name| "&#{name}" }, 0].join(", ")} };
       void *const *const root_lacks[] = { #{[*lacks.map { |name| "&#{name}" }, 0].join(", ")} };
       #{Passing.new(@cruby.root).text}
       const char *const root_waits[] = { #{@picoruby.waits(File.join(FIXED, "seat.h")).flatten.map { |word| "#{word.dump}, " }.join}0 };

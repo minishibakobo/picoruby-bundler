@@ -1295,7 +1295,7 @@ root_truth(void *body, VALUE self, int argc, const VALUE *argv)
 long root_count(void *body, VALUE self) { return NUM2LONG(own_with(body, self, 0, NULL, side_constant(KIND_NIL))); }
 
 extern void *const *const root_allocating[];
-extern void *const *const root_lacks[], *const *const root_turned[], *const *const root_making[], *const *const root_parted[], *const *const root_whole[];
+extern void *const *const root_lacks[], *const *const root_turned[], *const *const root_making[], *const *const root_parted[], *const *const root_telling[], *const *const root_whole[];
 extern const char *const root_yielded[];
 
 static int
@@ -1362,7 +1362,7 @@ define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access
     uint32_t name = far_name(mid);
     struct own *entry;
     static word kept;
-    int parted = listed(root_parted, (void *)body), turned = parted || listed(root_turned, (void *)body);
+    int telling = listed(root_telling, (void *)body), parted = listed(root_parted, (void *)body), turned = parted || telling || listed(root_turned, (void *)body);
     if (starting && !allocating.body && side_defined_here(home, name) && listed(root_allocating, (void *)body)) {
         allocating.body = (void *)body;
         allocating.home = home;
@@ -1379,7 +1379,7 @@ define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access
         entry->parted = parted;
             entry->next = *own_place((void *)body);
         *own_place((void *)body) = entry;
-        if (!turned || !side_class_filled(home) || told(home)) return;
+        if (!turned || (!telling && (!side_class_filled(home) || told(home)))) return;
         own_name(entry);
     }
     if (body == (VALUE (*)(ANYARGS))rb_f_notimplement) return;

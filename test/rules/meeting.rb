@@ -71,3 +71,11 @@ Case.same("a String whose content was given back has a content of its own again"
   one.setbyte(0, 65)
   p one[0, 4], other[0, 4]
 RUBY
+
+Case.same("an error that C makes tells what C wrote into it, and one of Ruby what Ruby gave", <<~RUBY)
+  [-> { Struct.new(:a).new(1)[:b] }, -> { Class.new.send(:remove_const, :a) }, -> { raise NameError.new("text", :name) }, -> { raise "plain" }].each do |one|
+    one.call
+  rescue => error
+    p error.class, error.message, (error.name if error.respond_to?(:name))
+  end
+RUBY
