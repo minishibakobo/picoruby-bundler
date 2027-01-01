@@ -125,6 +125,7 @@ class Unit
   def guarded(name, text, head = "") = "#{head} { long guard[64]; if (!root_mark(root_guard(guard))) { #{text} } root_unguard(guard, \"#{name}\"); }"
 
   def trim(flags)
+    wrong = nil
     40.times do
       wrong = errors(flags)
       return self if wrong.empty?
@@ -138,7 +139,7 @@ class Unit
         end
       end
     end
-    abort("a part of the source of CRuby does not settle")
+    abort("a part of the source of CRuby does not settle\n#{wrong.map { |index, line, name| "#{pieces[index].origin}: #{pieces[index].name}: #{[name, pieces[index].text.split("\n", -1)[line]].compact.join(": ")}" }.join("\n")}")
   end
 
   def whole
