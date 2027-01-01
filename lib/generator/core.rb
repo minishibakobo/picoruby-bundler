@@ -5,6 +5,7 @@ require_relative "casts"
 require_relative "region"
 require_relative "indexed"
 require_relative "titles"
+require_relative "lacking"
 require_relative "twin"
 require_relative "specials"
 require_relative "ceded"
@@ -86,7 +87,7 @@ class Core
     makers = units.flat_map { |_, unit| unit.functions.flat_map { |piece| piece.text.scan(MAKER).flatten } }.uniq
     given_names = given.to_h { |name| [name, true] }
     summaries = Summaries.new(Crew.map(@cruby.files) { |_, file| Summary.taken(file, @cruby.flags) })
-    answer = Answer.new(units.map(&:last), owners, makers, Core.opened, @tags - closed - [base], Unit.preprocess(File.join(FIXED, "shapes.c"), flags), given_names, @native.methods, @picoruby.maker.named.keys.map { |name| "rb_c#{name}" }, summaries, Telling.marks(File.join(FIXED, "marks.c"), @cruby.flags), yields)
+    answer = Answer.new(units.map(&:last), owners, makers, Core.opened, @tags - closed - [base], Unit.preprocess(File.join(FIXED, "shapes.c"), flags), given_names, @native.methods, @picoruby.maker.named.keys.map { |name| "rb_c#{name}" }, summaries, (signs = Telling.marks(File.join(FIXED, "marks.c"), @cruby.flags)), yields)
     @standers = standers(units, answer.standers)
     @types = types(units, answer.types)
     pass(units, answer)
@@ -96,6 +97,7 @@ class Core
     answer.homes = @picoruby.maker.made.first.map { |name| name.delete_suffix("_class") }
     world.context = @native.context
     world.twins = Twin.new(world.brief, given_names, lost, world.entered, answer.checks) { |kind, text| answer.seen(kind, text) }.text
+    world.twins += "\n#{Lacking.new(summaries, given_names, lost, lost.to_h { |name| [name, world.brief[name].to_s[/\A[^{]*/]] }.reject { |_, head| head.to_s.empty? }, signs[:undef]).text}"
     world.shown = @offered.filter_map { |name| world.brief[name]&.[](/\A[^{]*/)&.then { |head| "#{head.strip} __attribute__((visibility(\"default\")));" } }.join("\n")
     world.relays = relays(units, world, given, world.twins)
     made = [world.twins, world.relays].join("\n").scan(/^(?!static\b)[\w *]*?\b(\w+)\s*\([^{};]*\)\s*\{/).flatten
