@@ -79,3 +79,11 @@ Case.same("an error that C makes tells what C wrote into it, and one of Ruby wha
     p error.class, error.message, (error.name if error.respond_to?(:name))
   end
 RUBY
+
+Case.same("a thread that waits for a pipe reads what another thread writes", <<~RUBY)
+  from, into = IO.pipe
+  reads = Thread.new { [from.gets(2), from.gets, from.readpartial(9), from.gets] }
+  writes = Thread.new { ["one\\n", "two"].each { |text| (sleep 0.05; into.write(text)) }; into.close }
+  [writes, reads].each(&:join)
+  p reads.value
+RUBY
