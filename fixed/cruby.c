@@ -26,7 +26,7 @@
 struct view {
     struct view *next;
     struct view *line;
-    struct frame *holder;
+    unsigned long holder;
     struct bytes seen;
     int freed;
     word *copy;
@@ -37,6 +37,7 @@ struct view {
     int fresh;
     int born;
     int lasts;
+    int stale;
     VALUE marks;
     struct {
         word space[UNIT / sizeof(word) - 1];
@@ -49,6 +50,7 @@ _Static_assert(offsetof(struct view, object) + sizeof(word) == sizeof(struct vie
 struct frame {
     struct frame *below;
     struct call *call;
+    unsigned long serial;
     struct view *views;
     struct scrap *scraps;
     word *touched;
@@ -70,7 +72,7 @@ struct leap {
 };
 
 
-static struct frame ground;
+static struct frame ground = { .serial = -1 };
 static struct frame *now = &ground;
 static struct leap *leaps;
 static struct view *table[1 << 14];
@@ -79,14 +81,15 @@ static char *edge;
 static unsigned long epoch = 1;
 static int bare, inner;
 static int starting, ready;
-static int grown;
+static struct stack *stacks;
+static word *stales;
+static long stale_count, stale_room;
 static word adopting;
 static int gathering;
 static word *gathered;
 static long gathered_count, gathered_room;
 static VALUE **addresses;
 static long address_count, address_room;
-static word *address_seen;
 static ID *near_names;
 static size_t near_room;
 static struct { ID id; uint32_t name; } *far_names;
@@ -220,6 +223,7 @@ in(word v)
 {
     VALUE made;
     switch (side_kind(v)) {
+      case KIND_SMALL: return v;
       case KIND_NIL: return Qnil;
       case KIND_FALSE: return Qfalse;
       case KIND_TRUE: return Qtrue;
@@ -317,7 +321,7 @@ bind(struct view *view, word object, enum kind kind)
     if (kind == KIND_FOREIGN) return;
     view->next = *slot(object);
     *slot(object) = view;
-    view->holder = now;
+    view->holder = now->serial;
     view->line = now->views;
     now->views = view;
     side_shield(object);
@@ -353,10 +357,10 @@ static void
 touch(struct view *view)
 {
     long i;
-    if (releasing) return;
+    if (releasing || gathering) return;
     for (i = now->touched_count; i > 0 && i > now->touched_count - 8; i--) if (now->touched[i - 1] == view->object) return;
-    if (view->holder == now) return;
-    view->holder = now;
+    if (view->holder == now->serial) return;
+    view->holder = now->serial;
     side_shield(view->object);
     if (now->touched_count == now->touched_room) {
         now->touched_room = now->touched_room * 2 + 16;
@@ -1020,49 +1024,58 @@ hold(word object)
     gathered_count = base;
 }
 
+static int bodied(VALUE v);
+
 static void
-addresses_hold(void)
+renew(word *list, long count)
 {
-    static word keeper;
+    struct view *view;
     long i;
-    int changed = 0;
-    if (!keeper) side_keep(keeper = side_make(KIND_OTHER, side_constant(KIND_NIL)));
-    for (i = 0; i < address_count; i++) {
-        word v = addresses[i] && !SPECIAL_CONST_P(*addresses[i]) ? out(*addresses[i]) : side_constant(KIND_NIL);
-        if (address_seen[i] == v) continue;
-        address_seen[i] = v;
-        changed = 1;
-    }
-    if (changed) side_hold(keeper, address_seen, address_count);
+    for (i = 0; i < count; i++) if ((view = lasting(list[i]))) view->stale = 0, hold(list[i]);
 }
 
 static void
-roots_hold(void)
+stack_renew(struct frame *frame)
 {
-    static word keeper;
-    static word *held;
-    static long held_count;
-    long base = gathered_count, count;
-    if (!grown || starting) return;
-    grown = 0;
-    if (!keeper) side_keep(keeper = side_make(KIND_OTHER, side_constant(KIND_NIL)));
-    gathering++;
-    rb_gc_mark_roots(NULL, NULL);
-    gathering--;
-    count = gathered_count - base;
-    if (count != held_count || memcmp(held, gathered + base, count * sizeof(word))) {
-        held = realloc(held, (count + 1) * sizeof(word));
-        memcpy(held, gathered + base, count * sizeof(word));
-        held_count = count;
-        side_hold(keeper, held, count);
-    }
-    gathered_count = base;
+    for (; frame; frame = frame->below) renew(frame->touched, frame->touched_count);
 }
+
+static void
+stack_gather(struct frame *frame, word low, word high)
+{
+    struct view *view;
+    long i;
+    for (; frame; frame = frame->below) {
+        for (view = frame->views; view; view = view->line) gather_push(view->object);
+        for (i = 0; i < frame->touched_count; i++) gather_push(frame->touched[i]);
+    }
+    for (low &= -sizeof(word); low < high; low += sizeof(word)) {
+        word v = *(word *)low;
+        if (inside(v) ? v > REGION && v < (word)edge && bodied(v) : side_within(v)) gather_push(v);
+    }
+}
+
+long
+far_stack(const struct stack *stack, const word **words)
+{
+    gathered_count = 0;
+    gathering++;
+    stack_gather(stack->now, stack->low, stack->high);
+    gathering--;
+    *words = gathered;
+    return gathered_count;
+}
+
+void far_stack_renew(const struct stack *stack) { stack_renew(stack->now); }
+
+static __attribute__((noinline)) word depth(void) { return (word)__builtin_frame_address(0); }
 
 static void
 frame_enter(struct frame *frame, struct call *call)
 {
+    static unsigned long serial;
     memset(frame, 0, sizeof(struct frame));
+    frame->serial = ++serial;
     inner = 0;
     frame->below = now;
     frame->call = call;
@@ -1073,21 +1086,10 @@ frame_enter(struct frame *frame, struct call *call)
 }
 
 static void
-frame_leave(struct frame *frame, word kept)
+frame_drop(struct frame *frame)
 {
     struct view *view, **place;
     struct scrap *scrap;
-    long i;
-    now = frame;
-    bare = 0;
-    for (view = frame->views; view; view = view->line) side_shield(view->object);
-    for (i = 0; i < frame->touched_count; i++) side_shield(frame->touched[i]);
-    settle();
-    for (i = 0; i < frame->touched_count; i++) hold(frame->touched[i]);
-    addresses_hold();
-    roots_hold();
-    settle();
-    for (i = 0; i < frame->touched_count; i++) if ((view = lasting(frame->touched[i]))) view->holder = NULL;
     free(frame->touched);
     while ((view = frame->views)) {
         VALUE raw = BODY(view);
@@ -1104,6 +1106,24 @@ frame_leave(struct frame *frame, word kept)
         else release(scrap->place);
         free(scrap);
     }
+}
+
+static void
+frame_leave(struct frame *frame, word kept)
+{
+    struct view *view;
+    long i;
+    now = frame;
+    bare = 0;
+    settle();
+    for (i = 0; i < frame->touched_count; i++) {
+        if (!(view = lasting(frame->touched[i]))) continue;
+        if (view->stale) continue;
+        view->stale = 1;
+        if (stale_count == stale_room) stales = realloc(stales, (stale_room = stale_room * 2 + 256) * sizeof(word));
+        stales[stale_count++] = frame->touched[i];
+    }
+    frame_drop(frame);
     now = frame->below;
     side_arena_back(frame->arena, kept);
     epoch++;
@@ -1117,6 +1137,45 @@ far_release(void *place)
     if (view->lasts) half_drop(view);
     else if (((struct RBasic *)BODY(view))->flags) rb_gc_obj_free(NULL, BODY(view));
     view_free(view);
+    releasing--;
+}
+
+int
+far_collect(void)
+{
+    struct frame frame;
+    struct stack *stack;
+    struct sheet *sheet;
+    long i;
+    if (starting || waiting_count || gathering || releasing) return 0;
+    for (sheet = sheets; sheet; sheet = sheet->next) if (sheet->dirty) return 0;
+    __builtin_unwind_init();
+    side_spans();
+    gathering++;
+    frame_enter(&frame, NULL);
+    renew(stales, stale_count);
+    stale_count = 0;
+    stack_renew(now);
+    for (stack = stacks; stack; stack = stack->next) stack_renew(stack->now);
+    side_strands_renew();
+    rb_gc_mark_roots(NULL, NULL);
+    for (i = 0; i < address_count; i++) if (addresses[i]) gather_push(*addresses[i]);
+    stack_gather(now, depth(), stack_end);
+    for (stack = stacks; stack; stack = stack->next) stack_gather(stack->now, stack->low, stack->high);
+    frame_leave(&frame, side_constant(KIND_NIL));
+    gathering--;
+    side_collect(gathered, gathered_count);
+    gathered_count = 0;
+    epoch++;
+    return 1;
+}
+
+void
+far_stack_drop(const struct stack *stack)
+{
+    struct frame *frame;
+    releasing++;
+    for (frame = stack->now; frame; frame = frame->below) frame_drop(frame);
     releasing--;
 }
 
@@ -1861,13 +1920,9 @@ attempt(VALUE (*body)(VALUE), VALUE data, int *error)
     struct trial trial = {body, data};
     struct frame *frame = now;
     struct leap *leap = leaps;
-    struct view *view, *before = now->views;
-    long count = now->touched_count;
     word result = BACK(AWAY(side_protect(trial_body, &trial, error)));
     now = frame;
     leaps = leap;
-    for (view = now->views; view && view != before; view = view->line) side_shield(view->object);
-    for (; count < now->touched_count; count++) side_shield(now->touched[count]);
     return *error || (!SPECIAL_CONST_P(trial.plain) && living(trial.plain)) ? in(result) : trial.plain;
 }
 
@@ -1916,6 +1971,8 @@ rb_block_call_kw(VALUE obj, ID mid, int argc, const VALUE *argv, rb_block_call_f
     struct sending sending = {obj, mid, argc, argv, body ? block_new(body, data) : given(), kw};
     return leap_over(sending_body, (VALUE)&sending, Qundef);
 }
+
+VALUE (rb_block_call)(VALUE obj, ID mid, int argc, const VALUE *argv, rb_block_call_func_t body, VALUE data) { return rb_block_call_kw(obj, mid, argc, argv, body, data, 0); }
 
 VALUE
 root_sent(VALUE obj, ID mid, int argc, const VALUE *argv, rb_block_call_func_t body, int least, int most, VALUE data)
@@ -2030,21 +2087,35 @@ int root_seated(void) { return side_seated(); }
 int root_known(void) { return side_known(); }
 
 void
-root_keep(uintptr_t *room)
+root_stack(struct stack *stack)
 {
     settle();
-    room[0] = (uintptr_t)now;
-    room[1] = (uintptr_t)leaps;
-    room[2] = stack_end;
+    *stack = (struct stack){ .now = now, .leaps = leaps, .low = (word)__builtin_frame_address(0), .high = stack_end };
 }
 
 void
-root_back(const uintptr_t *room)
+root_unstack(const struct stack *stack)
 {
-    now = (struct frame *)room[0];
-    leaps = (struct leap *)room[1];
-    stack_end = room[2];
+    now = stack->now;
+    leaps = stack->leaps;
+    stack_end = stack->high;
     epoch++;
+}
+
+void
+root_keep(struct stack *stack)
+{
+    root_stack(stack);
+    stack->place = &stacks;
+    if ((stack->next = stacks)) stacks->place = &stack->next;
+    stacks = stack;
+}
+
+void
+root_back(const struct stack *stack)
+{
+    if ((*stack->place = stack->next)) stack->next->place = stack->place;
+    root_unstack(stack);
 }
 
 void
@@ -2113,17 +2184,11 @@ VALUE rb_fiber_alive_p(VALUE fiber) { return TRUTH(side_strand_alive(outward(fib
 VALUE
 rb_fiber_resume(VALUE fiber, int argc, const VALUE *argv)
 {
-    struct frame *frame = now;
-    struct leap *leap = leaps;
-    word end = stack_end, *words = ALLOCA_N(word, argc + 1), result;
+    word *words = ALLOCA_N(word, argc + 1), result;
     int i, failed;
     for (i = 0; i < argc; i++) words[i] = outward(argv[i]);
     settle();
     result = side_strand_resume(outward(fiber), argc, words, strand_begin, &failed);
-    now = frame;
-    leaps = leap;
-    stack_end = end;
-    epoch++;
     if (failed) side_raise(result);
     return in(BACK(result));
 }
@@ -2131,17 +2196,11 @@ rb_fiber_resume(VALUE fiber, int argc, const VALUE *argv)
 VALUE
 rb_fiber_yield(int argc, const VALUE *argv)
 {
-    struct frame *frame = now;
-    struct leap *leap = leaps;
-    word end = stack_end, *words = ALLOCA_N(word, argc + 1), result;
+    word *words = ALLOCA_N(word, argc + 1), result;
     int i;
     for (i = 0; i < argc; i++) words[i] = outward(argv[i]);
     settle();
     result = side_strand_yield(argc, words);
-    now = frame;
-    leaps = leap;
-    stack_end = end;
-    epoch++;
     return in(BACK(result));
 }
 
@@ -2327,9 +2386,7 @@ rb_gc_register_address(VALUE *address)
     if (address_count == address_room) {
         address_room = address_room * 2 + 256;
         addresses = realloc(addresses, address_room * sizeof(VALUE *));
-        address_seen = realloc(address_seen, address_room * sizeof(word));
     }
-    address_seen[address_count] = side_constant(KIND_NIL);
     addresses[address_count++] = address;
 }
 
@@ -2471,7 +2528,6 @@ rb_gc_impl_new_obj(void *space, void *cache, VALUE klass, VALUE flags, bool barr
         view->born = 1;
         await(view);
     }
-    grown = 1;
     if (starting) side_keep(object);
     return object;
 }
@@ -2527,11 +2583,11 @@ bodied(VALUE v)
     word object;
     if (v % UNIT) return 0;
     object = view->object;
-    if (!object || object % sizeof(VALUE) || inside(object) || side_dead(object)) return 0;
+    if (!object || object % sizeof(VALUE) || inside(object) || !side_within(object)) return 0;
     return find(object) == view || half_find(object) == view || (side_kind(object) == KIND_FOREIGN && side_foreign(object) == view);
 }
 
-void rb_gc_impl_mark_maybe(void *space, VALUE obj) { if (gathering && (inside(obj) ? bodied(obj) : find(obj) || living(obj))) gather_push(obj); }
+void rb_gc_impl_mark_maybe(void *space, VALUE obj) { if (gathering && (inside(obj) ? bodied(obj) : side_within(obj))) gather_push(obj); }
 VALUE rb_gc_impl_location(void *space, VALUE obj) { return obj; }
 bool rb_gc_impl_object_moved_p(void *space, VALUE obj) { return false; }
 void rb_gc_impl_writebarrier(void *space, VALUE a, VALUE b) { if (!loose(a)) side_barrier(a); }
@@ -2549,7 +2605,7 @@ rb_gc_impl_get_vm_context(void *space)
 void rb_gc_impl_before_fork(void *space) { settle(); }
 void rb_gc_impl_after_fork(void *space, rb_pid_t pid) { if (pid == 0) side_forked(); }
 bool rb_gc_impl_during_gc_p(void *space) { return releasing || gathering; }
-void rb_gc_impl_start(void *space, bool full, bool now_mark, bool now_sweep, bool compact, bool global) { AWAY(side_collect()); epoch++; }
+void rb_gc_impl_start(void *space, bool full, bool now_mark, bool now_sweep, bool compact, bool global) { settle(); far_collect(); }
 void rb_gc_impl_gc_enable(void *space) { side_collect_stop(0); }
 void rb_gc_impl_gc_disable(void *space, bool finish) { side_collect_stop(1); }
 bool rb_gc_impl_gc_enabled_p(void *space) { return !side_collect_stop(-1); }
@@ -2576,7 +2632,7 @@ void
 rb_gc_impl_shutdown_call_finalizer(void *space)
 {
     settle();
-    side_collect();
+    far_collect();
     releasing++;
     side_foreign_each(finalize);
     releasing--;
@@ -3007,7 +3063,6 @@ begin(void)
     root_try(spaces_meet, "spaces");
     root_try(lend, "lend");
     starting = 0;
-    grown = 1;
     frame_leave(&frame, side_constant(KIND_NIL));
     ready = 1;
     side_collect_stop(0);

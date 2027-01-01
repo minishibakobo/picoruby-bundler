@@ -83,6 +83,7 @@ void
 side_begin(void *state)
 {
     mrb = state;
+    mrb->gc.disabled = TRUE;
     natives_begin();
 }
 
@@ -237,9 +238,6 @@ side_become(word target, word source)
 void
 side_lift(int count)
 {
-    static mrb_bool held;
-    if (count > 0) held = mrb->gc.disabled;
-    mrb->gc.disabled = count > 0 ? TRUE : held;
     mrb->c->ci -= count;
 }
 
@@ -299,10 +297,13 @@ void
 side_hold(word v, const word *list, long count)
 {
     struct RBasic *place = mrb_basic_ptr(value(v));
+    mrb_sym name = mrb_intern_lit(mrb, "__held__");
     unsigned int frozen = place->frozen;
+    int arena = mrb_gc_arena_save(mrb);
     place->frozen = 0;
-    mrb_iv_set(mrb, value(v), mrb_intern_cstr(mrb, "__held__"), mrb_ary_new_from_values(mrb, count, LIST(list)));
+    mrb_iv_set(mrb, value(v), name, mrb_ary_new_from_values(mrb, count, LIST(list)));
     place->frozen = frozen;
+    mrb_gc_arena_restore(mrb, arena);
 }
 
 void side_shield(word v) { kept(value(v)); }
@@ -625,17 +626,112 @@ void *side_allocate(size_t size) { return mrb_malloc_simple(mrb, size); }
 void *side_reallocate(void *place, size_t size) { return mrb_realloc_simple(mrb, place, size); }
 void side_release(void *place) { mrb_free(mrb, place); }
 void side_barrier(word v) { mrb_write_barrier(mrb, mrb_basic_ptr(value(v))); }
-void side_collect(void) { mrb_full_gc(mrb); }
+#define STRAND_ROOM ((size_t)1 << 22)
+
+struct strand {
+    ucontext_t here, back;
+    char *stack;
+    mrb_value fiber, given, told;
+    void (*begin)(void (*)(void *), void *, word);
+    struct strand *outer, *next, **place;
+    struct stack *parked;
+    struct mrb_jmpbuf *jmp;
+    struct RBasic **arena;
+    int capacity, index, ended, failed;
+};
+
+static struct strand *strand, *strands;
+
+void
+side_strands_renew(void)
+{
+    struct strand *held;
+    for (held = strands; held; held = held->next) if (held->parked) far_stack_renew(held->parked);
+}
+
+static void
+strands_gather(void)
+{
+    struct strand *held;
+    for (held = strands; held; held = held->next) {
+        const word *words = NULL;
+        long count = held->parked ? far_stack(held->parked, &words) : 0;
+        int arena = mrb_gc_arena_save(mrb);
+        mrb_iv_set(mrb, held->fiber, mrb_intern_lit(mrb, "__stack__"), mrb_ary_new_from_values(mrb, count, LIST(words)));
+        mrb_gc_arena_restore(mrb, arena);
+    }
+}
+
+static struct { word from, to; } *spans;
+static long span_count, span_room;
+static int stopped;
+
+static int
+span_step(mrb_state *state, struct RBasic *at, void *data)
+{
+    word from = (word)at, to = from + mrb_objspace_page_slot_size();
+    if (span_count && spans[span_count - 1].to == from) spans[span_count - 1].to = to;
+    else {
+        if (span_count == span_room) spans = realloc(spans, (span_room = span_room * 2 + 256) * sizeof(*spans));
+        spans[span_count].from = from;
+        spans[span_count++].to = to;
+    }
+    return MRB_EACH_OBJ_OK;
+}
+
+static int span_order(const void *one, const void *two) { word a = *(const word *)one, b = *(const word *)two; return (a > b) - (a < b); }
+
+void
+side_spans(void)
+{
+    span_count = 0;
+    mrb_objspace_each_objects(mrb, span_step, NULL);
+    qsort(spans, span_count, sizeof(*spans), span_order);
+}
+
+int
+side_within(word v)
+{
+    long low = 0, high = span_count, middle;
+    while (low < high) {
+        middle = (low + high) / 2;
+        if (spans[middle].from <= v) low = middle + 1;
+        else high = middle;
+    }
+    return low && v < spans[low - 1].to && (v - spans[low - 1].from) % mrb_objspace_page_slot_size() == 0 && ((struct RBasic *)v)->tt != MRB_TT_FREE;
+}
+
+int side_dead(word v) { return !side_within(v) && mrb_object_dead_p(mrb, mrb_basic_ptr(value(v))); }
+
+void
+side_collect(const word *words, long count)
+{
+    int held = mrb->gc.arena_idx;
+    for (; count > 0; count--) mrb_gc_protect(mrb, value(*words++));
+    strands_gather();
+    span_count = 0;
+    mrb->gc.disabled = FALSE;
+    mrb_full_gc(mrb);
+    mrb->gc.disabled = TRUE;
+    side_spans();
+    mrb_gc_arena_restore(mrb, held);
+}
+
+static int
+overdue(void)
+{
+    mrb_gc *gc = &mrb->gc;
+    return (gc->gc_debt > 0 || (gc->malloc_threshold && gc->malloc_increase > gc->malloc_threshold + gc->live * mrb_objspace_page_slot_size())) && !stopped;
+}
 
 int
 side_collect_stop(int stop)
 {
-    int held = mrb->gc.disabled;
-    if (stop >= 0) mrb->gc.disabled = stop;
+    int held = stopped;
+    if (stop >= 0) stopped = stop;
     return held;
 }
 
-int side_dead(word v) { return mrb_object_dead_p(mrb, mrb_basic_ptr(value(v))); }
 void side_weight(ptrdiff_t change) { mrb_gc_adjust_memory_usage(mrb, change); }
 
 int
@@ -834,7 +930,10 @@ pass_step(mrb_state *state, const mrb_irep *irep, const mrb_code *pc, mrb_value 
     mrb_callinfo *ci;
     uint32_t held;
     int keyed;
-    if (pc == irep->iseq) {
+    if (pc != irep->iseq) {
+        if (__builtin_expect(overdue(), 0)) far_collect();
+    }
+    else {
         ci = mrb->c->ci;
         if (ci->cci && ci > mrb->c->cibase && MRB_CI_GIVEN_CLASS_P(ci - 1) && mrb_vm_ci_target_class(ci) == mrb_vm_ci_target_class(ci - 1)) {
             MRB_CI_SET_VISIBILITY_BREAK(ci);
@@ -943,7 +1042,7 @@ side_forget(word klass, uint32_t name, int whole)
 word
 side_block(void *body, word extra, uint32_t name, word given)
 {
-    mrb_value env[6];
+    mrb_value env[4];
     env[0] = mrb_int_value(mrb, (mrb_int)(uintptr_t)body);
     env[1] = value(extra);
     env[2] = mrb_symbol_value(name);
@@ -1294,25 +1393,12 @@ side_global_bind(uint32_t name, void *read, void *write)
     mrb_gv_define_virtual(mrb, name, pairs[i].read, pairs[i].write);
 }
 
-#define STRAND_ROOM ((size_t)1 << 22)
-
-struct strand {
-    ucontext_t here, back;
-    char *stack;
-    mrb_value fiber, given, told;
-    void (*begin)(void (*)(void *), void *, word);
-    struct strand *outer;
-    struct mrb_jmpbuf *jmp;
-    struct RBasic **arena;
-    int capacity, index, ended, failed;
-};
-
-static struct strand *strand;
-
 static void
 strand_free(mrb_state *state, void *data)
 {
     struct strand *held = data;
+    if ((*held->place = held->next)) held->next->place = held->place;
+    if (held->parked) far_stack_drop(held->parked);
     if (held->stack) munmap(held->stack, STRAND_ROOM);
     mrb_free(state, held->arena);
     mrb_free(state, held);
@@ -1343,6 +1429,9 @@ side_strand_new(word body)
     data = mrb_data_object_alloc(mrb, mrb->object_class, NULL, &strand_type);
     made = mrb_calloc(mrb, 1, sizeof(*made));
     data->data = made;
+    made->place = &strands;
+    if ((made->next = strands)) strands->place = &made->next;
+    strands = made;
     made->fiber = fiber;
     made->given = made->told = mrb_nil_value();
     mrb_iv_set(mrb, fiber, mrb_intern_lit(mrb, "__strand__"), mrb_obj_value(data));
@@ -1394,7 +1483,9 @@ side_strand_resume(word fiber, int argc, const word *argv, void (*begin)(void (*
     struct strand *held = strand_of(value(fiber));
     struct mrb_jmpbuf *jmp = mrb->jmp;
     struct mrb_context *context = mrb->c, *inner;
+    struct stack here;
     mrb_value told;
+    __builtin_unwind_init();
     if (!held) {
         *failed = 0;
         return kept(mrb_fiber_resume(mrb, value(fiber), argc, LIST(argv)));
@@ -1431,7 +1522,10 @@ side_strand_resume(word fiber, int argc, const word *argv, void (*begin)(void (*
         mrb->c = inner;
         mrb->jmp = held->jmp;
     }
+    root_keep(&here);
+    held->parked = NULL;
     swapcontext(&held->back, &held->here);
+    root_back(&here);
     strand = held->outer;
     mrb->c = context;
     context->status = MRB_FIBER_RUNNING;
@@ -1453,6 +1547,8 @@ side_strand_yield(int argc, const word *argv)
 {
     struct strand *held = strand;
     struct mrb_context *context = mrb->c;
+    struct stack here;
+    __builtin_unwind_init();
     if (!held || context != ((struct RFiber *)mrb_ptr(held->fiber))->cxt) mrb_raise(mrb, mrb_class_get(mrb, "FiberError"), "can't yield from root fiber");
     held->told = argc == 0 ? mrb_nil_value() : argc == 1 ? value(argv[0]) : mrb_ary_new_from_values(mrb, argc, LIST(argv));
     mrb_iv_set(mrb, held->fiber, mrb_intern_lit(mrb, "__told__"), held->told);
@@ -1460,7 +1556,10 @@ side_strand_yield(int argc, const word *argv)
     context->status = MRB_FIBER_SUSPENDED;
     context->prev = NULL;
     mrb_write_barrier(mrb, mrb_basic_ptr(held->fiber));
+    root_stack(&here);
+    held->parked = &here;
     swapcontext(&held->here, &held->back);
+    root_unstack(&here);
     return kept(RARRAY_LEN(held->given) == 1 ? RARRAY_PTR(held->given)[0] : RARRAY_LEN(held->given) ? held->given : mrb_nil_value());
 }
 

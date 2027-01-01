@@ -17,15 +17,13 @@ class Cruby
   def prepare
     configure = File.join(@root, "configure")
     File.exist?(File.join(@build, "Makefile")) || step(configure, *arguments, "CC=gcc", "RUSTC=no", "CPPFLAGS=-DUSE_MN_THREADS=0", "optflags=-O1", "debugflags=-g0")
-    @archive = variable("LIBRUBY_A")
-    step("make", "-j#{Etc.nprocessors}", @archive)
-    @plan = capture("make", "-n", "-B", @archive).gsub("\\\n", " ").lines
+    step("make", "-j#{Etc.nprocessors}", archive)
   end
 
   def flags = @flags ||= ["gcc", "-ffile-prefix-map=#{@root}=.", *lines.values.flat_map { |words| words.each_with_index.filter_map { |word, index| index.positive? && words[index - 1] == "-include" ? File.expand_path(word, @build) : (word.sub(/\A-I(?!\/)(.*)/) { "-I#{File.expand_path($1, @build)}" } if word.match?(MEANT)) } }.uniq]
 
   def files
-    objects = @plan.grep(/\bar\b.*#{Regexp.escape(@archive)}/).join.split(@archive, 2).last.split.grep(/\.o\z/)
+    objects = plan.grep(/\bar\b.*#{Regexp.escape(archive)}/).join.split(archive, 2).last.split.grep(/\.o\z/)
     objects.uniq.filter_map { |object| [object, source(lines[object])] if lines[object] }
   end
 
@@ -56,6 +54,10 @@ class Cruby
     text
   end
 
+  def archive = @archive ||= variable("LIBRUBY_A")
+
+  def plan = @plan ||= capture("make", "-n", "-B", archive).gsub("\\\n", " ").lines
+
   def database = @database ||= Open3.capture2("make", "-pn", "showflags", chdir: @build, err: File::NULL).first
 
   def variable(name)
@@ -66,7 +68,7 @@ class Cruby
   def instructions = @instructions ||= database.scan(/^(\S+):\s.*\b#{Regexp.escape(INSTRUCTIONS)}(?:\s|$)/).flatten.map { |file| File.basename(file) }
 
   def lines
-    @lines ||= @plan.grep(/ -c /).filter_map do |line|
+    @lines ||= plan.grep(/ -c /).filter_map do |line|
       words = Shellwords.split(line)
       place = words.index("-o") and [words[place + 1], words]
     end.to_h

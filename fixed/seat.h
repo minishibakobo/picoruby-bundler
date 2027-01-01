@@ -10,7 +10,7 @@ struct seat {
     struct strand *strand;
     void (*wake)(void *);
     void *extra;
-    uintptr_t room[4];
+    struct stack room;
     int capacity, index, line, away, back, woken;
     mrb_bool result;
 };
@@ -66,7 +66,7 @@ seat_keep(struct seat *seat)
     mrb_gc *gc = &mrb->gc;
     mrb_value list;
     int i;
-    root_keep(seat->room);
+    root_keep(&seat->room);
     list = mrb_ary_new_capa(mrb, gc->arena_idx + 1);
     for (i = 0; i < gc->arena_idx; i++) if (gc->arena[i]) mrb_ary_push(mrb, list, mrb_obj_value(gc->arena[i]));
     if (mrb->exc) mrb_ary_push(mrb, list, mrb_obj_value(mrb->exc));
@@ -97,7 +97,7 @@ seat_back(struct seat *seat)
     mrb->exc = seat->error;
     strand = seat->strand;
     mrb->task.exception_as_result = seat->result;
-    root_back(seat->room);
+    root_back(&seat->room);
     mrb_ary_set(mrb, aside, seat->line, mrb_nil_value());
 }
 
@@ -191,11 +191,12 @@ lead(void)
         pthread_kill(seat->thread, SIGVTALRM);
         return;
     }
+    __builtin_unwind_init();
     memset(&own, 0, sizeof(own));
     seat_keep(&own);
     mrb->gc.arena_capa = 256;
     mrb->gc.arena = mrb_calloc(mrb, 256, sizeof(*mrb->gc.arena));
-    root_fresh(own.room[2]);
+    root_fresh(own.room.high);
     held = *task;
     parked = task->parked;
     mrb->c = seat ? seat->context : parked ? parked : &task->c;
@@ -267,6 +268,7 @@ turn_hook(mrb_state *state, void *data)
             pthread_kill(seat->thread, SIGVTALRM);
             continue;
         }
+        __builtin_unwind_init();
         memset(&own, 0, sizeof(own));
         pthread_cond_init(&own.bell, NULL);
         if (pthread_equal(pthread_self(), first)) base = &own;
@@ -485,6 +487,7 @@ side_lead(void (*body)(word *), word *error)
     mrb_task *task = child ? child : chief, *here = mrb_task_running(mrb);
     struct RObject *held;
     if (!chosen || !task || !here || here == task || !seated || !task_lives(task) || mrb->task.scheduler_lock) return 0;
+    __builtin_unwind_init();
     hooks_ready();
     due = body;
     task_turn(here, MRB_TASK_STATUS_READY);
@@ -583,6 +586,7 @@ waiting_call(mrb_state *state, mrb_value self)
         if (!crowded(task)) return told;
         task_turn(task, MRB_TASK_STATUS_READY);
     }
+    __builtin_unwind_init();
     mrb_gc_protect(state, told);
     seat_leave(task, 0, NULL, NULL);
     error = seat_return();
