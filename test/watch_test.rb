@@ -31,17 +31,23 @@ class Place
     case File.basename($0) == "ruby" ? ARGV[1] || "start" : "new"
     when "start" then puts "#{File.read(File.join(__dir__, "..", "version"))}\nraised\nIO"
     when "test"
-      puts "7 runs, 0 assertions"
+      puts "#{Dir.glob("test/**/*_test.rb").sum { |file| File.foreach(file).count }} runs, 0 assertions, #{TOLD.start_with?("failing") ? 1 : 0} failures, 0 errors" unless TOLD.start_with?("testless")
       failed = TOLD.start_with?("test")
       abort if failed
     when "server"
       server = TCPServer.new("127.0.0.1", Integer(ARGV.last))
       while (socket = server.accept)
         nil until socket.gets.strip.empty?
-        socket.write("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        body = TOLD.start_with?("pageless") ? "" : File.read("app/views/posts/index.html.erb")
+        socket.write("HTTP/1.1 200 OK\r\nContent-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n#{body}")
         socket.close
       end
-    when "generate", "db:prepare" then abort if TOLD.start_with?("used") && ARGV[1] == "db:prepare"
+    when "generate"
+      { "app/views/posts/index.html.erb" => "<h1>here</h1>\n", "test/one_test.rb" => "test \"one\"\n" }.each do |path, text|
+        FileUtils.mkdir_p(File.dirname(path))
+        File.write(path, text) unless TOLD.start_with?("fileless") && path.start_with?("test")
+      end
+    when "db:prepare" then abort if TOLD.start_with?("used")
     when "new"
       FileUtils.mkdir_p("judged")
       File.write("judged/one", "")
@@ -63,6 +69,10 @@ class Place
     put("fixed/told", "first")
     %w[app made rubygems cruby picoruby].each { |name| FileUtils.mkdir_p(File.join(work, name)) }
     File.write(File.join(work, "made", "one"), "")
+    { "one" => "", "app/views/posts/index.html.erb" => "<h1>here</h1>\n", "test/one_test.rb" => "test \"one\"\n" }.each do |path, text|
+      FileUtils.mkdir_p(File.dirname(File.join(work, "app", path)))
+      File.write(File.join(work, "app", path), text)
+    end
     version = File.read(File.join(@root, "cruby.pin")).split.first
     File.write(File.join(work, "picoruby", "maker"), MAKER)
     File.write(File.join(work, "picoruby", "engine.rb"), ENGINE.sub('#{File.read(File.join(__dir__, "..", "version"))}', version))
@@ -245,6 +255,11 @@ try("an app that rails new makes and that does not run is no end, and the standi
   place.put("fixed/told", "used")
   _, told = place.hook
   expect("it stops at the app: #{told}", told.include?("reached: new") && told.include?("stopped: used, exit 1, db:prepare"))
+  { "testless" => "stopped: test", "failing" => "stopped: test", "pageless" => "stopped: server", "fileless" => "stopped: used" }.each do |word, where|
+    place.put("fixed/told", word)
+    _, other = place.hook
+    expect("#{word}: #{other}", other.include?(where))
+  end
   standing = File.read(File.join(place.root, "test", "stand", "standing"))
   expect("so does the standing version: #{standing}", standing.include?("reached: new") && standing.include?("stopped: used"))
 end

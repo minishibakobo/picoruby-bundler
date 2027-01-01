@@ -58,25 +58,26 @@ class Steps
     FileUtils.cp_r(@app, place)
     FileUtils.rm_f(Dir.glob(File.join(place, "{log/*.log,tmp/pids/*}")))
     ended = finish("test", spawn("test", place, "ruby", "bin/rails", "test", "--seed", "1"))
-    step("test", ended, ended == 0, File.read(log("test"))[/^\d+ runs,.*/].to_s)
+    runs = File.read(log("test"))[/^\d+ runs,.*/].to_s
+    step("test", ended, ended == 0 && whole?(runs, place), whole?(runs, place) ? runs : "#{runs}, of #{tests(place)} tests")
   end
 
   def server
-    code, ended = served("server", place)
-    step("server", ended, code == "200" && ended == "SIGTERM", "GET /posts #{code || "has no answer"}")
+    page, ended = served("server", place)
+    step("server", ended, page&.code == "200" && shown?(page, place) && ended == "SIGTERM", told_of(page, place))
   end
 
   def served(name, app, output = @output)
     port = TCPServer.open("127.0.0.1", 0) { |socket| socket.addr[1] }
     pid = spawn(name, app, "ruby", "bin/rails", "server", "-b", "127.0.0.1", "-p", port.to_s, output:)
     limit = now + LIMITS.fetch("server")
-    code = nil
-    until code || now > limit || (ended = Process.wait2(pid, Process::WNOHANG))
+    page = nil
+    until page || now > limit || (ended = Process.wait2(pid, Process::WNOHANG))
       sleep 0.5
-      code = answer(port)
+      page = answer(port)
     end
     Process.kill("TERM", pid) unless ended
-    [code, ended ? told(ended.last) : finish(name, pid)]
+    [page, ended ? told(ended.last) : finish(name, pid)]
   end
 
   def new
@@ -93,14 +94,37 @@ class Steps
 
   def used
     app = File.join(@place, "new", "judged")
-    { "generate" => %w[scaffold Post title body:text], "db:prepare" => [], "test" => %w[--seed 1] }.each do |command, more|
+    { "generate" => %w[scaffold Post title body:text views:integer], "db:prepare" => [], "test" => %w[--seed 1] }.each do |command, more|
       ended = finish("used", spawn("used", app, "ruby", "bin/rails", command, *more, output: spare))
       return step("used", ended, false, command) unless ended == 0
+
+      other = strange(app) if command == "db:prepare"
+      return step("used", ended, false, "#{other.size} files are not as on CRuby: #{other.first(4).join(" ")}") if other&.any?
     end
     runs = File.read(log("used"))[/^\d+ runs,.*/].to_s
-    code, ended = served("used", app, spare)
-    step("used", ended, code == "200" && ended == "SIGTERM", "#{runs}, GET /posts #{code || "has no answer"}")
+    return step("used", 0, false, "#{runs}, of #{tests(app)} tests") unless whole?(runs, app)
+
+    page, ended = served("used", app, spare)
+    step("used", ended, page&.code == "200" && shown?(page, app) && ended == "SIGTERM", "#{runs}, #{told_of(page, app)}")
   end
+
+  def strange(app)
+    made, wanted, got = [@made, @app, app].map do |one|
+      Steps.files(one).grep_v(%r{\A(?:log|storage|tmp)/}).to_h { |path| [path, File.binread(File.join(one, path))].map { |text| text.gsub(/\d{14}|\d{4}(?:_\d\d){2}_\d{6}/, "VERSION") } }
+    end
+    (wanted.to_a - made.to_a).filter_map { |path, text| path unless got[path] == text } | (got.keys - wanted.keys)
+  end
+
+  def tests(app) = Dir.glob(File.join(app, "test", "**", "*_test.rb")).sum { |file| File.foreach(file).grep(/^\s*test\s+["']/).size }
+
+  def whole?(runs, app) = runs.to_i.positive? && runs.to_i == tests(app) && runs.include?(" 0 failures, 0 errors")
+
+  def shown?(page, app)
+    lines = File.readlines(File.join(app, "app", "views", "posts", "index.html.erb"), chomp: true).take_while { |line| !line.include?(" do |") }.map(&:strip).reject { |line| line.empty? || line.include?("<%") }
+    lines.any? && lines.all? { |line| page.body.include?(line) }
+  end
+
+  def told_of(page, app) = "GET /posts #{page ? page.code : "has no answer"}#{", and the page does not have what its view says" if page&.code == "200" && !shown?(page, app)}"
 
   def place = File.join(@place, "app")
 
@@ -132,7 +156,7 @@ class Steps
   def told(status) = status.exitstatus || "SIG#{Signal.signame(status.termsig)}"
 
   def answer(port)
-    Net::HTTP.start("127.0.0.1", port, open_timeout: 5, read_timeout: 60) { |http| http.get("/posts").code }
+    Net::HTTP.start("127.0.0.1", port, open_timeout: 5, read_timeout: 60) { |http| http.get("/posts") }
   rescue SystemCallError, IOError, Timeout::Error
     nil
   end
