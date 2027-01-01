@@ -90,7 +90,9 @@ class Walking < Telling
     turn = "unsigned long turn#{head} int told; #{"VALUE pair[#{many}]; if (count == 1) { for (count = 0; count < #{many}; count++) pair[count] = rb_ary_entry(one, count); list = pair; }" if many > 1} if (kept[5]) return #{@marks[:nil]}; told = ((int (*)(#{(["unsigned long"] * each.size).join(", ")}))kept[0])(#{words.join(", ")}); kept[2]++; if (told == #{each.next}) return #{@marks[:nil]}; #{gone} #{"if (#{stops.map { |value| "told == #{value}" }.join(" || ")}) { kept[5] = 1; return #{@marks[:nil]}; }" if stops.any?} absent(\"#{each.target}\"); }"
     left = "unsigned long left#{head} long at = kept[2]++; return at < kept[3] && ((char *)kept[4])[at] ? #{@marks[:true]} : #{@marks[:false]}; }"
     call = ->(label, body) { "root_with(#{label}, #{own}, 0, (const unsigned long[]){0}, (void *)#{body}, (unsigned long)kept | 1);" }
+    walked = call[labels[0], "turn"]
+    walked = "#{left} int state = 0; unsigned long whole(unsigned long given) { #{walked} return given; } rb_protect((void *)whole, #{@marks[:nil]}, &state); kept[2] = 0; if (kept[3]) #{call[labels[1], "left"]} free((void *)kept[4]); if (state) rb_jump_tag(state);" if away
     guard = labels.map { |label| "root_owned(#{label}, #{own})" }.join(" && ")
-    "if (#{guard}) { long kept[6] = {(long)#{step}, (long)#{data}, 0, 0, 0, 0}; #{turn} #{left if away} #{call[labels[0], "turn"]} #{"kept[2] = 0; if (kept[3]) #{call[labels[1], "left"]} free((void *)kept[4]);" if away} return; }"
+    "if (#{guard}) { long kept[6] = {(long)#{step}, (long)#{data}, 0, 0, 0, 0}; #{turn} #{walked} return; }"
   end
 end
