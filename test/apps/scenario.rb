@@ -128,11 +128,11 @@ def rails
     places, = run(app, "ruby", "-e", "puts Gem.dir, RbConfig::CONFIG.fetch('rubylibdir')")
     places = places.split("\n").zip(%w[GEMS LIBRARY]).to_h
     port = free_port
-    serve(app, "bin/rails", "server", "-b", "127.0.0.1", "-p", port) { |http| use_posts(Client.new(http, port, { app => "APP", **places })) }
+    serve(app, "bin/rails", "server", "-b", "127.0.0.1", "-p", port) { |http| use_posts(Client.new(http, port, { app => "APP", **places }), app) }
   end
 end
 
-def use_posts(client)
+def use_posts(client, app)
   client.request("get", "/up")
   client.request("get", "/")
   client.request("get", "/posts/new")
@@ -147,6 +147,8 @@ def use_posts(client)
   client.request("post", "/posts/1", { "_method" => "delete", "authenticity_token" => client.token })
   client.request("get", "/posts.json")
   client.request("get", "/posts/1")
+  File.write(File.join(app, "app/views/posts/index.html.erb"), "<p>\n  <%= nil.upcase %>\n</p>\n")
+  client.request("get", "/posts")
 end
 
 $stdout.sync = true
