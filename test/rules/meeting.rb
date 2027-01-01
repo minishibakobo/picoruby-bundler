@@ -177,3 +177,40 @@ Case.same("a program waits after its end as before it, and other threads go on m
   end
   puts "main"
 RUBY
+
+Case.same("what runs at the end of a program is the main thread as before, whatever other threads wait for", <<~RUBY)
+  require "timeout"
+  clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+  took = ->(least, most, &body) { begun = clock.call; held = begin body.call rescue $!.class end; [held, (least..most).cover?(clock.call - begun)] }
+  main = Thread.current
+  at_exit { puts "last" }
+  $stderr = File.open(File::NULL, "w")
+  at_exit do
+    p $!.class, Thread.current == main, Thread.main == main
+    2.times { Thread.new { IO.select(nil, nil, nil, 20) } }
+    p took.call(0.2, 2) { sleep(0.2); 1 }
+    p took.call(0.1, 2) { Thread.new { sleep(0.1); 2 }.value }
+    p took.call(0.1, 2) { Thread.new { sleep(0.1); main.raise(IOError) }; sleep(20) }
+    p took.call(0.1, 2) { Thread.new { sleep(0.1); main.wakeup }; sleep; 3 }
+    p took.call(0.1, 2) { Thread.new { sleep(0.1); main.wakeup }; sleep(20); 4 }
+    p took.call(0.1, 2) { Timeout.timeout(0.1) { sleep(20) } }
+    p took.call(0.1, 2) { Timeout.timeout(0.1) { Queue.new.pop } }
+    at_exit { puts "one more" }
+    exit(7)
+  end
+  raise ArgumentError, "NAME"
+RUBY
+
+Case.same("a thread that waits for a time is woken before it", <<~RUBY)
+  clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+  main = Thread.current
+  begun = clock.call
+  Thread.new { sleep(0.1); main.wakeup }
+  sleep(20)
+  one = Thread.new { sleep(20); 5 }
+  sleep(0.1)
+  p one.status, one.wakeup.equal?(one), one.value
+  lock, told = Mutex.new, ConditionVariable.new
+  p lock.synchronize { Thread.new { sleep(0.05); lock.synchronize { told.signal } }; told.wait(lock, 20); 6 }
+  p clock.call - begun < 5
+RUBY

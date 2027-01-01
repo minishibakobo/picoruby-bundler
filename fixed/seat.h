@@ -11,6 +11,9 @@ struct seat {
     void (*wake)(void *);
     void *extra;
     struct stack room;
+    struct timeval from;
+    long long wait;
+    uint32_t tick;
     int capacity, index, line, away, back, woken;
     mrb_bool result;
 };
@@ -31,10 +34,16 @@ static void (*hook_before)(mrb_state *, void *);
 
 #define TICK (MRB_TICK_UNIT * 1000)
 
-static int until_set;
-static uint32_t until;
-
-static int over_at(uint32_t tick) { return (int32_t)(mrb->task.tick - tick) >= 0; }
+static int
+waited(struct seat *seat)
+{
+    struct timeval now;
+    long long passed;
+    if (seat->wait <= 0 || (uint32_t)(mrb->task.tick - seat->tick) <= (seat->wait / TICK < INT32_MAX ? seat->wait / TICK : INT32_MAX)) return 0;
+    gettimeofday(&now, NULL);
+    passed = (now.tv_sec - seat->from.tv_sec) * 1000000LL + now.tv_usec - seat->from.tv_usec;
+    return passed < 0 || passed >= seat->wait;
+}
 
 static int
 crowded(mrb_task *task)
@@ -228,6 +237,15 @@ lead(void)
     mrb_gc_unregister(mrb, told);
 }
 
+static mrb_value ends;
+
+static mrb_value
+ends_run(mrb_state *state, mrb_value self)
+{
+    root_ended();
+    return self;
+}
+
 static void
 end_look(void)
 {
@@ -235,7 +253,8 @@ end_look(void)
     mrb_task *task = child ? child : chief;
     if (ended || !chosen || !task || task->status != MRB_TASK_STATUS_DORMANT || mrb->c != mrb->root_c || crowded(task)) return;
     ended = 1;
-    root_ended();
+    mrb_task_init_context(mrb, task->self, mrb_proc_ptr(ends));
+    task_turn(task, MRB_TASK_STATUS_READY);
 }
 
 static void
@@ -255,12 +274,9 @@ turn_hook(mrb_state *state, void *data)
             seat->away = 0;
             task_turn(seat->task, MRB_TASK_STATUS_READY);
         }
+        else if (seat->task->status == MRB_TASK_STATUS_SUSPENDED && waited(seat)) task_turn(seat->task, MRB_TASK_STATUS_READY);
         task = mrb->task.queues[MRB_TASK_QUEUE_READY];
         if (!task) {
-            if (until_set && over_at(until)) {
-                pthread_mutex_unlock(&gate);
-                return;
-            }
             gettimeofday(&moment, NULL);
             limit.tv_sec = moment.tv_sec;
             limit.tv_nsec = moment.tv_usec * 1000L + MRB_TICK_UNIT * 1000000L;
@@ -401,7 +417,7 @@ hooks_ready(void)
 }
 
 static void
-seat_leave(mrb_task *task, int away, void (*wake)(void *), void *extra)
+seat_leave(mrb_task *task, int away, void (*wake)(void *), void *extra, long long wait)
 {
     struct seat *seat, *next;
     hooks_ready();
@@ -415,6 +431,9 @@ seat_leave(mrb_task *task, int away, void (*wake)(void *), void *extra)
     pthread_cond_init(&seat->bell, NULL);
     seat->task = task;
     seat->away = away;
+    seat->wait = wait;
+    seat->tick = mrb->task.tick;
+    gettimeofday(&seat->from, NULL);
     seat->wake = wake;
     seat->extra = extra;
     seat->outer = mine;
@@ -468,6 +487,8 @@ side_open(void)
     opened = 1;
     chosen = 0;
     opener = mrb_task_running(mrb);
+    ends = mrb_yield(mrb, mrb_load_string(mrb, "->(ended) { -> { ended.call } }"), mrb_obj_value(mrb_proc_new_cfunc(mrb, ends_run)));
+    mrb_gc_register(mrb, ends);
 }
 
 static void
@@ -493,6 +514,7 @@ side_ended(word *error)
     mrb_task *task = child ? child : chief;
     if (passed_over || !task || !mrb_exception_p(task->result)) return 0;
     *error = kept(task->result);
+    mrb->c->errinfo = mrb_obj_ptr(task->result);
     return 1;
 }
 
@@ -506,7 +528,7 @@ side_lead(void (*body)(word *), word *error)
     hooks_ready();
     due = body;
     task_turn(here, MRB_TASK_STATUS_READY);
-    seat_leave(here, 0, NULL, NULL);
+    seat_leave(here, 0, NULL, NULL, 0);
     if ((held = seat_return())) *error = kept(mrb_obj_value(held));
     return 1;
 }
@@ -533,51 +555,24 @@ side_leave(void (*wake)(void *), void *extra)
 {
     mrb_task *task = mrb ? mrb_task_running(mrb) : NULL;
     if (!opened || !task || !seated || mrb->task.scheduler_lock || !crowded(task)) return 0;
-    seat_leave(task, 1, wake, extra);
+    seat_leave(task, 1, wake, extra, 0);
     return 1;
-}
-
-static void
-rootward(uint32_t ticks)
-{
-    uint32_t held = until, end = mrb->task.tick + ticks;
-    int set = until_set;
-    if (!set || (int32_t)(end - held) < 0) until = end;
-    until_set = 1;
-    do {
-        mrb_task_run_once(mrb);
-        if (!mrb->task.queues[MRB_TASK_QUEUE_READY] && !over_at(end)) mrb_hal_task_sleep_us(mrb, TICK);
-    } while (!over_at(end));
-    until = held;
-    until_set = set;
 }
 
 void
 side_turn(long long wait, word *error)
 {
     mrb_task *task = mrb ? mrb_task_running(mrb) : NULL;
-    struct RObject *held = NULL;
-    long long ticks = wait > 0 ? (wait - 1) / TICK + 2 : 0;
-    if (!opened || !seated || mrb->task.scheduler_lock || (!task && wait < 0)) {
+    struct RObject *held;
+    if (!opened || !seated || mrb->task.scheduler_lock || !task) {
         if (wait) mrb_raise(mrb, mrb_class_get(mrb, "NotImplementedError"), "a wait outside of a thread is not on PicoRuby");
         return;
     }
-    if (task && !wait && !crowded(task)) return;
+    if (!wait && !crowded(task)) return;
     __builtin_unwind_init();
-    do {
-        uint32_t part = ticks < INT32_MAX / 2 ? (uint32_t)ticks : INT32_MAX / 2, end = mrb->task.tick + part;
-        ticks -= part;
-        if (!task) {
-            rootward(part);
-            continue;
-        }
-        if (wait > 0) task_rest(task, part);
-        else task_turn(task, wait ? MRB_TASK_STATUS_SUSPENDED : MRB_TASK_STATUS_READY);
-        seat_leave(task, 0, NULL, NULL);
-        held = seat_return();
-        if (!over_at(end)) break;
-    } while (!held && ticks > 0);
-    if (held) *error = kept(mrb_obj_value(held));
+    task_turn(task, wait ? MRB_TASK_STATUS_SUSPENDED : MRB_TASK_STATUS_READY);
+    seat_leave(task, 0, NULL, NULL, wait);
+    if ((held = seat_return())) *error = kept(mrb_obj_value(held));
 }
 
 word
@@ -646,7 +641,7 @@ waiting_call(mrb_state *state, mrb_value self)
     }
     __builtin_unwind_init();
     mrb_gc_protect(state, told);
-    seat_leave(task, 0, NULL, NULL);
+    seat_leave(task, 0, NULL, NULL, 0);
     error = seat_return();
     if (error) mrb_exc_raise(state, mrb_obj_value(error));
     return told;
