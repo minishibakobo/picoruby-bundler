@@ -97,7 +97,7 @@ class Stand
     files = Dir.glob(File.join(__dir__, "rules", "*.rb")).sort.select { |file| File.read(file).match?(/^Case\./) }
     told = files.to_h { |file| [File.basename(file, ".rb"), Open3.capture2e({ "JOINED_OUTPUT" => @output }, RbConfig.ruby, file)] }
     File.write(File.join(@place, "logs", "rules.log"), told.values.map(&:first).join)
-    early = told.filter_map { |name, (text, status)| "#{name} ended early" unless status.success? || text.match?(/^FAIL /) }
+    early = told.filter_map { |name, (text, status)| "#{name} ended early" unless text.match?(/^ended$/) && (status.success? || text.match?(/^FAIL /)) }
     [/^ok +(.+)/, /^FAIL +(.+)/].map { |mark| told.values.flat_map { |text, _| text.scan(mark).flatten } }.then { |kept, failed| [kept, failed + early] }
   end
 

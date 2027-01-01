@@ -64,6 +64,8 @@ class Place
     end
     Case.say("a rule that holds", !TOLD.include?("worse"))
     Case.say("a rule that never held", false)
+    abort if TOLD.include?("early")
+    puts "ended"
   RUBY
 
   attr_reader :root, :work
@@ -155,12 +157,10 @@ try("a run started by hand keeps the others out as well") do |place|
   paths = %w[app made rubygems cruby picoruby].map { |name| File.join(place.work, name) }
   hand = Process.spawn(RbConfig.ruby, File.join(place.root, "test", "stand.rb"), *paths, "0" * 40, out: File::NULL, err: File::NULL)
   sleep(0.05) until place.runs.any?
-  code, = place.hook
-  expect("the hook does not run beside it, got #{code}", code == 0)
-  Process.wait(hand)
   code, told = place.hook
-  expect("its result is told all the same: #{code} #{told}", code == 2 && told.include?("reached: used"))
-  expect("one run: #{place.runs}", place.runs.size == 2)
+  Process.wait(hand)
+  expect("the hook waits for it and tells its result: #{code} #{told}", code == 2 && told.include?("reached: used"))
+  expect("one run, and none beside it: #{place.runs}", place.runs == ["begin start", "end start"])
 end
 
 try("when the hook is killed, what it started still keeps the others out") do |place|
@@ -170,7 +170,7 @@ try("when the hook is killed, what it started still keeps the others out") do |p
   Process.kill("KILL", killed)
   Process.wait(killed)
   code, = place.hook
-  expect("no second run beside the first: #{place.runs}", code == 0 && place.runs.size < 3)
+  expect("no second run beside the first: #{code} #{place.runs}", code == 2 && place.runs == ["begin start", "end start"])
 end
 
 try("check A fails: it runs all the same, and the failure stands in what is told") do |place|
@@ -252,6 +252,13 @@ try("a rule that the standing version kept and that fails now stops a version, a
   expect("and the standing version stays", File.read(File.join(place.root, "test", "stand", "standing")) == standing)
 end
 
+try("a file of rules that breaks off stops a version, also when a rule before that never held") do |place|
+  place.hook
+  place.put("fixed/told", "early")
+  _, told = place.hook
+  expect(told, told.include?("stand: FAILED") && told.include?("one ended early (LOST)"))
+end
+
 try("the run sees the files as they were when it began") do |place|
   place.put("fixed/told", "test 1.5")
   first = Thread.new { place.hook }
@@ -305,6 +312,23 @@ ensure
   Process.kill("KILL", keeper) && Process.wait(keeper) rescue nil
 end
 
+try("a session at rest gets what the keeper runs, and a keeper that cannot be read does not end") do |place|
+  place.hook
+  kept(place) do |keeper|
+    place.put("fixed/told", "start-rest 2")
+    sleep(3)
+    code, told = place.hook
+    expect("the hook stays until the run ends: #{code} #{told}", code == 2 && told.include?("reached: used") && place.runs.last == "end start-rest")
+    good = File.read(File.join(place.root, "test", "watch.rb"))
+    place.put("test/watch.rb", "class Watch\n")
+    sleep(4)
+    place.put("test/watch.rb", "#{good}\n")
+    place.put("fixed/told", "test-after")
+    expect("it goes on: #{place.runs}", soon { place.runs.include?("end test-after") })
+    expect("it is the same process", Process.wait(keeper, Process::WNOHANG).nil?)
+  end
+end
+
 def soon(seconds = 30)
   ends = Process.clock_gettime(Process::CLOCK_MONOTONIC) + seconds
   sleep(0.1) until (told = yield) || Process.clock_gettime(Process::CLOCK_MONOTONIC) > ends
@@ -319,7 +343,8 @@ try("the keeper runs Rails and then the three checks by itself, and the exit sta
     expect(told, told["apps-run"].start_with?("apps/run: FAILED, exit 1,") && told["unknown"].start_with?("unknown: passed, exit 0,"))
     expect("the log", File.read("#{checks.first}.log").include?(File.join(place.work, "cruby")))
     first, second = place.hook, place.hook
-    expect("both results come to a session: #{first} #{second}", first.last.include?("stand: passed") && second.first == 2 && second.last.include?("apps/run: FAILED") && second.last.include?("repeat: passed"))
+    others = [place.hook, place.hook]
+    expect("each result comes to a session: #{first} #{second} #{others}", first.last.include?("stand: passed") && [second, *others].all? { |code, _| code == 2 } && %w[apps/run:\ FAILED unknown:\ passed repeat:\ passed].all? { |word| [second, *others].one? { |_, text| text.include?(word) } })
     expect("and no more", place.hook == [0, ""])
   end
 end

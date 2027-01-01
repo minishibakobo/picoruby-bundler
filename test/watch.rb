@@ -22,18 +22,22 @@ class Watch
 
   def self.keep
     first = new({})
+    began = first.state
     FileUtils.mkdir_p(first.held)
     File.open(File.join(first.held, "keeper"), File::RDWR | File::CREAT) do |lock|
-      return 0 unless lock.flock(File::LOCK_EX | File::LOCK_NB)
+      return 0 unless 3.times.any? { |time| lock.flock(File::LOCK_EX | File::LOCK_NB) || (sleep(0.2 * time) && false) }
 
-      while File.file?(__FILE__)
-        exec(RbConfig.ruby, __FILE__, "keep") if first.state != first.class.new({}).state
-        new({}).work
+      while File.directory?(ROOT)
+        now = new({})
+        exec(RbConfig.ruby, __FILE__, "keep") if now.state != began && readable?
+        now.work
         sleep(PAUSE)
       end
     end
     0
   end
+
+  def self.readable? = Dir.glob("{test/{watch,stand}.rb,test/stand/*.rb,lib/generator/{made,pin}.rb}", base: ROOT).all? { |file| system(RbConfig.ruby, "-c", File.join(ROOT, file), out: File::NULL, err: File::NULL) }
 
   def initialize(asked)
     @asked = asked
@@ -43,21 +47,41 @@ class Watch
     return 0 if @asked["agent_id"]
 
     require_relative "stand"
-    waiting = due.map(&:first)
-    ran = waiting.any? && Stand.alone(false) { due.first&.then { |digest, output| go(digest, output) } }
-    ready = [ran || nil, *waiting, Made.here].compact.uniq.find { |digest| File.file?(Stand.result(digest)) && !told?(File.read(Stand.result(digest))) }
-    return tell(File.read(Stand.result(ready))) { compared(ready) } if ready
+    alone = nil
+    until (told = news)
+      return 0 unless (alone ||= waiter) && pending?
 
-    checked = checks(Made.here)
-    checked.size == CHECKS.size && !told?(checked.join) ? tell(checked.join) : 0
+      Stand.alone(false) { go(*due.first) if due.first } || sleep(PAUSE)
+      @state = @inputs = nil
+    end
+    told
   rescue StandardError, ScriptError => error
     tell("#{LACKS}#{error.full_message(highlight: false)}\n", state)
   end
 
+  def news
+    ready = [*Dir.glob(File.join(held, "*", "result")).sort_by { |file| File.mtime(file) }.last, Stand.result(Made.here)].uniq.find { |file| File.file?(file) && !told?(File.read(file)) }
+    return tell(File.read(ready)) { compared(File.basename(File.dirname(ready))) } if ready
+
+    checked = Dir.glob(File.join(held, "*", "checks", "*", "*")).grep_v(/\.log\z/).sort.find { |file| !told?(File.read(file)) }
+    tell(File.read(checked)) if checked
+  end
+
+  def waiter
+    file = File.open(File.join(held, "waiter"), File::RDWR | File::CREAT)
+    file if file.flock(File::LOCK_EX | File::LOCK_NB)
+  end
+
+  def pending? = due.any? || (kept? && unchecked)
+
+  def kept? = File.open(File.join(held, "keeper"), File::RDWR | File::CREAT) { |file| !file.flock(File::LOCK_EX | File::LOCK_NB) }
+
+  def unchecked = text(Stand.result(digest = Made.here)).start_with?("stand: passed\n") && CHECKS.find { |one| !File.file?(ended_at(digest, one)) }
+
   def work
     require_relative "stand"
     Stand.alone(false) { due.first ? go(*due.first) : check }
-  rescue StandardError, ScriptError => error
+  rescue StandardError, ScriptError, SystemExit => error
     File.write(File.join(held, "keeper.log"), "#{Time.now}\n#{error.full_message(highlight: false)}\n")
   end
 
@@ -106,21 +130,19 @@ class Watch
     digest
   end
 
-  def checks(digest) = CHECKS.map { |name| text(ended_at(digest, name)) }.reject(&:empty?)
-
   def ended_at(digest, name) = File.join(Stand.place(digest), "checks", asking, name.tr("/", "-"))
 
-  def asking = @asking ||= Digest::SHA256.hexdigest(Dir.glob("test/**/*.rb", base: ROOT).sort.grep_v(%r{\Atest/(?:rules|stand|watch)}).map { |file| File.binread(File.join(ROOT, file)) }.join)[0, 16]
+  def asking
+    files = Dir.glob("test/**/*", base: ROOT).sort.grep_v(%r{\Atest/(?:rules|stand|watch)}).select { |file| File.file?(File.join(ROOT, file)) }
+    Digest::SHA256.hexdigest([JSON.generate(inputs), *files.map { |file| File.binread(File.join(ROOT, file)) }].join)[0, 16]
+  end
 
   def check
     digest = Made.here
-    return unless text(Stand.result(digest)).start_with?("stand: passed\n")
+    name = unchecked or return
+    tree, ended = File.join(held, "tree"), ended_at(digest, name)
+    return unless copy(tree) == digest && ended == ended_at(digest, name)
 
-    name = CHECKS.find { |one| !File.file?(ended_at(digest, one)) } or return
-    tree = File.join(held, "tree")
-    return unless copy(tree) == digest
-
-    ended = ended_at(digest, name)
     FileUtils.mkdir_p(File.dirname(ended))
     began = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     system(environment.merge("CRUBY_SOURCE" => inputs.fetch("cruby"), "GENERATOR_WORK" => nil), inputs.fetch("ruby"), File.join(tree, "test", "#{name}.rb"), in: File::NULL, out: "#{ended}.log", err: [:child, :out])

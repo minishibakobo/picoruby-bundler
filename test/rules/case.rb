@@ -4,6 +4,8 @@ require "tmpdir"
 require_relative "../stand"
 require_relative "joined"
 
+at_exit { puts "ended" if $!.nil? || $!.is_a?(SystemExit) }
+
 module Case
   def self.joined
     @joined ||= begin
