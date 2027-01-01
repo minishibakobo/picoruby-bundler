@@ -6,16 +6,18 @@ require "shellwords"
 class Cruby
   MEANT = /\A-(?:D|I|include\b)/
   INSTRUCTIONS = "insns.def"
+  ASK = ["make", "-n", *%w[config.status GNUmakefile Makefile].flat_map { |file| ["-o", file] }].freeze
 
   attr_reader :root, :build
 
   def initialize(source, zone, log)
-    @root, @build, @log = zone.source, zone.cruby, log
+    @given, @root, @build, @log = source, zone.source, zone.cruby, log
     FileUtils.mkdir_p(@build)
-    FileUtils.cp_r(File.realpath(source), @root, preserve: true) unless File.exist?(@root)
   end
 
   def prepare
+    FileUtils.rm_rf(@root)
+    FileUtils.cp_r(File.realpath(@given), @root, preserve: true)
     configure = File.join(@root, "configure")
     File.exist?(File.join(@build, "Makefile")) || step(configure, *arguments, "CC=gcc", "RUSTC=no", "CPPFLAGS=-DUSE_MN_THREADS=0", "optflags=-O1", "debugflags=-g0")
     step("make", "-j#{Etc.nprocessors}", archive)
@@ -57,9 +59,9 @@ class Cruby
 
   def archive = @archive ||= variable("LIBRUBY_A")
 
-  def plan = @plan ||= capture("make", "-n", "-B", archive).gsub("\\\n", " ").lines
+  def plan = @plan ||= capture(*ASK, "-B", archive).gsub("\\\n", " ").lines
 
-  def database = @database ||= Open3.capture2("make", "-pn", "showflags", chdir: @build, err: File::NULL).first
+  def database = @database ||= Open3.capture2(*ASK, "-p", "showflags", chdir: @build, err: File::NULL).first
 
   def variable(name)
     text = database[/^#{name} :?= *(.*)$/, 1] or abort("the Makefile of CRuby has no #{name}")
