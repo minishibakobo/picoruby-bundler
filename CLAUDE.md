@@ -86,10 +86,11 @@ outside: read, never changed
 +-- CRuby        its source and headers, and the library installed with it
 +-- PicoRuby     its source: VM, compiler, its own values
 |   +-- mrbgems  inside PicoRuby, each directory with an mrbgem.rake
-+-- tools        the CRuby at hand that runs things, gcc, make, rake
++-- tools        the CRuby at hand that runs things, gcc, clang, lean, make, rake
 
 picoruby-bundler: the only place where a hand writes
 +-- bin/ lib/         the rules
+|   +-- lib/rules/    the core of a rule in Lean, with the version in lean.pin
 +-- fixed/            the fixed definition
     +-- side of CRuby      cruby.c ordinary.c shapes.c window.h
     +-- border             seam.h
@@ -111,6 +112,7 @@ output: made, then only run
 - **RubyGems** are written for the C API of CRuby. A C extension is built with its own `extconf.rb` and becomes a `.so` that `require` loads at run time. The RubyGem named bundler is here. It is not this project.
 - **mrbgems** are written for the C API of mruby. They are compiled into the program when PicoRuby is built and are never loaded by `require`.
 - **CRuby** is what the rules read. Its core and its extensions are converted, and its library in Ruby is copied. The CRuby that runs the generator and `extconf.rb` is a **tool** and never enters the output.
+- **`lib/rules/`** has the core of a rule: which forms it takes and what it makes of each. Lean proves it and turns it into C, and the generator loads that as an extension of the CRuby that runs it. It is a tool and never enters the output. Reading C and Ruby, files and commands stay in `lib/generator/`. `lib/generator/rules.rb` stops when Lean is another version, when a theorem is not proven or when it rests on an axiom that is not Lean's own.
 - In **`fixed/`** no file touches both C APIs. The side of CRuby includes only headers of CRuby, `picoruby.c` only those of PicoRuby, and `seam.h`, which both include, has the types of neither.
 - **`fixed/loader/`** crosses a border: it is written in picoruby-bundler and compiled into PicoRuby as an mrbgem. It speaks the C API of mruby only and opens `core.so` at start.
 - **`built/<name>/`** sees itself, `published/` and the tools. It does not see the build of another RubyGem or the output.
@@ -131,6 +133,7 @@ A RubyGem and an mrbgem differ in where they are, in the C API they are written 
 | Check | What it asks | File |
 | --- | --- | --- |
 | A | No hand-written file here defines, changes or lists what CRuby has, names a RubyGem that Apps uses, or replaces a line of PicoRuby. A word that CRuby's library also uses for a variable or a value is no evidence. In `fixed/`, a name from the public headers at hand is allowed; a name of a function that they do not declare, a RubyGem and a method of Ruby that is defined are not | `test/names/check.rb` |
+| Rules | One rule at a time, in seconds, on small C and Ruby with random names. What needs PicoRuby is linked anew from an output that is there | `test/rules/*.rb` |
 | B | The same input gives the same bytes twice | `test/repeat.rb` |
 | C | A class, a method and a C function with random names, added to the source of CRuby, work on PicoRuby with nothing changed here, and PicoRuby is what runs the program | `test/unknown.rb` |
 | Apps | An app that `rails new` makes behaves as on CRuby, and PicoRuby is what runs it | `test/apps/run.rb` |

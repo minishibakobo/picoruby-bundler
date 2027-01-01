@@ -8,6 +8,7 @@ require_relative "indexed"
 require_relative "titles"
 require_relative "twin"
 require_relative "specials"
+require_relative "start"
 require_relative "ceded"
 require_relative "reach"
 require_relative "idle"
@@ -50,6 +51,8 @@ class Core
     machine, kept = units.partition { |_, unit| unit.pieces.any? { |piece| @cruby.machine?(piece.origin) } }
     @native = Native.new(units.map(&:last), machine.map(&:last), @cruby.root)
     units = kept
+    Rules.build(@work)
+    Start.add(units)
     shapes = Unit.preprocess(File.join(FIXED, "shapes.c"), flags)
     Indexed.new(units.map(&:last), machine.map(&:last)) { |kind, text| Answer.seen(Answer.shapes(shapes), kind, text) }
     tags = @tags = Casts.tags(units.map(&:last), base, made: true)
@@ -679,9 +682,9 @@ class Core
     center = functions.max_by { |function| function.source.scan(/void (\w+)\(void\);\s*\1\(\);/).size }
     list = center.source.scan(/void (\w+)\(void\);\s*\1\(\);/).flatten
     around = functions.select { |function| function.source.match?(/^\s*#{center.name}\(\);/) && function.source.match?(/\A[^{]*\bvoid\s*\)/) }.max_by { |function| function.source.scan(/^\s*\w+\(\);/).size }
-    return list unless around
+    return [*list, Start::NAME] unless around
 
-    around.source.scan(/^\s*(\w+)\(\);/).flatten.flat_map { |name| name == center.name ? list : name }
+    [*around.source.scan(/^\s*(\w+)\(\);/).flatten.flat_map { |name| name == center.name ? list : name }, Start::NAME]
   end
 
   def later(units, first)
