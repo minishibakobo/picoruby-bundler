@@ -1018,9 +1018,11 @@ class Answer
     return @bares[key] = true if held.any? { |tag, word| text.match?(/\( (?:const )?struct #{tag} \* \) (?:\( )*(?:\w+ \( )?(?:\( )*#{own} (?:\) )+-> #{word}\b/) }
 
     @bares[key] = nested(text).any? do |name, list|
-      list.each_index.any? { |index| list[index].delete("() ") == own && (other = callee(piece, name)) && bares?(other, index) }
+      list.each_index.any? { |index| list[index].delete("() ") == own && (other = opener(piece, name)) && bares?(other, index) }
     end
   end
+
+  def opener(piece, name) = (other = callee(piece, name)) && (!@given[name] || @readers.include?(name) || Unit.unadorned(other.source[/\A[^{]*/]).match?(/\*\s*#{name}\s*\(/)) ? other : nil
 
   def held = @held ||= @units.flat_map(&:pieces).filter_map { |piece| [$1, $2] if piece.kind == :tag && piece.text =~ /\Astruct\s+(\w+)\s*\{.*\bvoid\s*\*\s*(\w+)\s*;/m && @kinds.include?($1) }.uniq
 
@@ -1036,7 +1038,7 @@ class Answer
 
     own = names(piece)[place] or return false
     @opening[key] = nested(body(piece)).any? do |name, list|
-      list.each_index.any? { |index| list[index].delete("() ") == own && (other = callee(piece, name)) && opening?(other, index) }
+      list.each_index.any? { |index| list[index].delete("() ") == own && (other = opener(piece, name)) && opening?(other, index) }
     end
   end
 

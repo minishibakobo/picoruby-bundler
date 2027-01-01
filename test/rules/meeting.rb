@@ -132,3 +132,22 @@ RUBY
   static VALUE rest(VALUE self) { rb_thread_sleep_forever(); return Qnil; }
   void Init_NAME(void) { rb_define_global_function("NAME_rest", rest, 0); }
 C
+
+Case.same("a fiber begins with the keywords that it is given, later ones are a Hash, and one that stopped is not entered from aside", <<~RUBY, <<~C)
+  one = Fiber.new { |*list, **words| p [list, words]; p(Fiber.yield(1, x: 2)); 3 }
+  p one.resume(1, y: 2), (one.transfer rescue \$!.class), one.resume(5, z: 6)
+  p Fiber.new { |a, k: 0| [a, k] }.resume(1, k: 9), Fiber.new { |a| a }.resume(k: 1), Fiber.new { |*a, **k| [a, k] }.resume({k: 1})
+  p Fiber.new { |*a, **k| [a, k] }.resume(*(1..20), k: 1), Fiber.new { |*a, **k| [a, k] }.resume(**{}), (Fiber.new { |a, k:| a }.resume(1) rescue \$!.class)
+  p NAME_begin(Fiber.new { |*a, **k| [a, k] }, 1), NAME_begin(Fiber.new { |*a, **k| [a, k] }, 0)
+RUBY
+  #include "ruby.h"
+  static VALUE begin(VALUE self, VALUE fiber, VALUE words)
+  {
+      VALUE given[2];
+      given[0] = INT2FIX(7);
+      given[1] = rb_hash_new();
+      rb_hash_aset(given[1], ID2SYM(rb_intern("k")), INT2FIX(8));
+      return rb_fiber_resume_kw(fiber, 2, given, NUM2INT(words));
+  }
+  void Init_NAME(void) { rb_define_global_function("NAME_begin", begin, 2); }
+C

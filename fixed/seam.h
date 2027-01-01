@@ -102,7 +102,7 @@ void side_ending(word v, int status);
 void side_finish(void (*body)(void));
 void side_status(int status);
 word side_strand_new(word body);
-word side_strand_resume(word fiber, int argc, const word *argv, void (*begin)(void (*)(void *), void *, word), int *failed);
+word side_strand_resume(word fiber, int argc, const word *argv, int keywords, void (*begin)(void (*)(void *), void *, word), int *failed);
 word side_strand_yield(int argc, const word *argv);
 word side_strand_now(void);
 int side_strand_alive(word fiber);

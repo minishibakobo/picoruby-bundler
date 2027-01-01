@@ -2199,13 +2199,13 @@ VALUE rb_fiber_current(void) { return in(side_strand_now()); }
 VALUE rb_fiber_alive_p(VALUE fiber) { return TRUTH(side_strand_alive(outward(fiber))); }
 
 VALUE
-rb_fiber_resume(VALUE fiber, int argc, const VALUE *argv)
+rb_fiber_resume_kw(VALUE fiber, int argc, const VALUE *argv, int kw_splat)
 {
     word *words = ALLOCA_N(word, argc + 1), result;
     int i, failed;
     for (i = 0; i < argc; i++) words[i] = outward(argv[i]);
     settle();
-    result = side_strand_resume(outward(fiber), argc, words, strand_begin, &failed);
+    result = side_strand_resume(outward(fiber), argc, words, kw_splat, strand_begin, &failed);
     if (failed) side_raise(result);
     return in(BACK(result));
 }
@@ -2221,7 +2221,7 @@ rb_fiber_yield(int argc, const VALUE *argv)
     return in(BACK(result));
 }
 
-VALUE rb_fiber_resume_kw(VALUE fiber, int argc, const VALUE *argv, int kw_splat) { return rb_fiber_resume(fiber, argc, argv); }
+VALUE rb_fiber_resume(VALUE fiber, int argc, const VALUE *argv) { return rb_fiber_resume_kw(fiber, argc, argv, RB_NO_KEYWORDS); }
 VALUE rb_fiber_yield_kw(int argc, const VALUE *argv, int kw_splat) { return rb_fiber_yield(argc, argv); }
 
 static VALUE passing;

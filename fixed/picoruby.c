@@ -648,7 +648,7 @@ struct strand {
     struct stack *parked;
     struct mrb_jmpbuf *jmp;
     struct RBasic **arena;
-    int capacity, index, ended, failed;
+    int capacity, index, ended, failed, keywords;
 };
 
 static struct strand *strand, *strands;
@@ -1470,7 +1470,13 @@ static mrb_value
 strand_first(mrb_state *state, void *data)
 {
     struct strand *held = data;
-    return mrb_fiber_resume(state, held->fiber, RARRAY_LEN(held->given), RARRAY_PTR(held->given));
+    mrb_int count = RARRAY_LEN(held->given) - held->keywords;
+    if (held->keywords) {
+        struct mrb_context *inner = ((struct RFiber *)mrb_ptr(held->fiber))->cxt;
+        inner->cibase->kw = TRUE;
+        inner->stbase[count < 15 ? count + 1 : 2] = mrb_hash_dup(state, RARRAY_PTR(held->given)[count]);
+    }
+    return mrb_fiber_resume(state, held->fiber, count, RARRAY_PTR(held->given));
 }
 
 static void
@@ -1492,7 +1498,7 @@ strand_run(void)
 }
 
 word
-side_strand_resume(word fiber, int argc, const word *argv, void (*begin)(void (*)(void *), void *, word), int *failed)
+side_strand_resume(word fiber, int argc, const word *argv, int keywords, void (*begin)(void (*)(void *), void *, word), int *failed)
 {
     struct strand *held = strand_of(value(fiber));
     struct mrb_jmpbuf *jmp = mrb->jmp;
@@ -1508,6 +1514,7 @@ side_strand_resume(word fiber, int argc, const word *argv, void (*begin)(void (*
     }
     if (held->ended) mrb_raise(mrb, mrb_class_get(mrb, "FiberError"), "attempt to resume a terminated fiber");
     held->given = mrb_ary_new_from_values(mrb, argc, LIST(argv));
+    held->keywords = keywords && argc > 0 && mrb_hash_p(value(argv[argc - 1]));
     mrb_iv_set(mrb, held->fiber, mrb_intern_lit(mrb, "__given__"), held->given);
     held->outer = strand;
     held->failed = 0;
@@ -1564,6 +1571,7 @@ side_strand_yield(int argc, const word *argv)
     struct strand *held = strand;
     struct mrb_context *context = mrb->c;
     struct stack here;
+    uint8_t mark = context->ci->cci;
     __builtin_unwind_init();
     if (!held || context != ((struct RFiber *)mrb_ptr(held->fiber))->cxt) mrb_raise(mrb, mrb_class_get(mrb, "FiberError"), "can't yield from root fiber");
     held->told = argc == 0 ? mrb_nil_value() : argc == 1 ? value(argv[0]) : mrb_ary_new_from_values(mrb, argc, LIST(argv));
@@ -1574,7 +1582,9 @@ side_strand_yield(int argc, const word *argv)
     mrb_write_barrier(mrb, mrb_basic_ptr(held->fiber));
     root_stack(&here);
     held->parked = &here;
+    context->ci->cci = 1;
     swapcontext(&held->here, &held->back);
+    context->ci->cci = mark;
     root_unstack(&here);
     return kept(RARRAY_LEN(held->given) == 1 ? RARRAY_PTR(held->given)[0] : RARRAY_LEN(held->given) ? held->given : mrb_nil_value());
 }
