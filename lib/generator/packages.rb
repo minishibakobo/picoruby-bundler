@@ -1,6 +1,9 @@
+require "digest"
+require "json"
 require "rubygems/installer"
 require "rubygems/package"
 require_relative "crew"
+require_relative "made"
 
 class Packages
   HOME = Gem.default_dir.delete_prefix("#{RbConfig::CONFIG.fetch("prefix")}/")
@@ -18,13 +21,18 @@ class Packages
     @bin = File.join(zone.output, "bin")
   end
 
+  def unpack_all
+    FileUtils.mkdir_p(File.join(@zone.published, "specifications"))
+    @own = held
+    @specs = Dir.glob("*.gem", base: @directory).sort.to_h { |file| [unpack(File.join(@directory, file)), Digest::SHA256.file(File.join(@directory, file)).hexdigest] }
+    self
+  end
+
   def write
-    FileUtils.mkdir_p([@bin, File.join(@zone.published, "specifications"), File.dirname(@home)])
-    own = held
-    specs = Dir.glob("*.gem", base: @directory).sort.map { |file| unpack(File.join(@directory, file)) }
-    made = Crew.map(specs.select { |spec| spec.extensions.any? }) { |spec| build(spec) }
+    FileUtils.mkdir_p([@bin, File.dirname(@home)])
+    made = Crew.map(@specs.keys.select { |spec| spec.extensions.any? }) { |spec| built(spec) }
     FileUtils.cp_r(@zone.published, @home)
-    [*own, *specs].each { |spec| spec.executables.sort.each { |name| start(spec, name) } }
+    [*@own, *@specs.keys].each { |spec| spec.executables.sort.each { |name| start(spec, name) } }
     made.each { |place, files| files.each { |file| bring(place, file) } }
   end
 
@@ -57,6 +65,22 @@ class Packages
     FileUtils.cp(File.join(@given, "gems", spec.full_name, file), to)
   end
 
+  def built(spec)
+    home, told = @zone.built(spec.full_name), "#{@zone.built(spec.full_name)}.json"
+    key = Digest::SHA256.hexdigest([Made.here, Pin::REVISION, Made.tools, *needed(spec).map { |one| @specs[one] }.compact.sort].join("\n"))
+    kept = File.file?(told) ? JSON.parse(File.read(told)) : {}
+    return [home, kept["files"]] if kept["key"] == key && File.directory?(home)
+
+    FileUtils.rm_f(told)
+    build(spec).tap { |_, files| File.write(told, JSON.generate(key: key, files: files)) }
+  end
+
+  def needed(spec, found = [])
+    return found if spec.nil? || found.include?(spec)
+
+    spec.runtime_dependencies.reduce(found << spec) { |list, one| @specs.keys.select { |other| one.matches_spec?(other) }.reduce(list) { |more, other| needed(other, more) } }
+  end
+
   def build(spec)
     home = @zone.built(spec.full_name)
     FileUtils.rm_rf(home)
@@ -76,7 +100,7 @@ class Packages
   def bring(home, file)
     path = File.join(@home, file.sub(%r{\Aextensions/#{Regexp.escape(Gem::Platform.local.to_s)}/}) { "extensions/#{Gem::Platform.new(RbConfig::CONFIG.fetch("arch") + Library::OTHER)}/" })
     FileUtils.mkdir_p(File.dirname(path))
-    FileUtils.cp(File.join(home, file), path)
+    FileUtils.cp(File.join(home, file), path, preserve: true)
   end
 
   def start(spec, name)

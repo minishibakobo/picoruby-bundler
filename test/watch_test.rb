@@ -74,11 +74,11 @@ class Place
     @work = work
     @root = File.join(work, "repository")
     %w[bin fixed lib/generator test/names test/apps test/rules test/stand].each { |name| FileUtils.mkdir_p(File.join(@root, name)) }
-    %w[lib/generator/made.rb lib/generator/pin.rb cruby.pin test/stand.rb test/stand/steps.rb test/watch.rb].each { |file| FileUtils.cp(File.join(Made::ROOT, file), File.join(@root, file)) if File.file?(File.join(Made::ROOT, file)) }
+    %w[lib/generator/made.rb lib/generator/pin.rb cruby.pin picoruby.pin test/stand.rb test/stand/steps.rb test/watch.rb].each { |file| FileUtils.cp(File.join(Made::ROOT, file), File.join(@root, file)) if File.file?(File.join(Made::ROOT, file)) }
     put("bin/generate", GENERATE)
     put("test/names/check.rb", CHECK)
     put("test/rules/one.rb", RULES)
-    { "apps/run" => 1, "unknown" => 0, "repeat" => 0 }.each { |name, code| put("test/#{name}.rb", "puts \"the log of #{name}\", ENV.fetch(\"CRUBY_SOURCE\")\nsystem(\"git\", \"-C\", File.expand_path(\"..\", File.dirname(__FILE__)), \"ls-files\", exception: true)\nexit(#{code})\n") }
+    { "apps/run" => 1, "unknown" => 0, "repeat" => 0, "entry" => 0 }.each { |name, code| put("test/#{name}.rb", "puts \"the log of #{name}\", ENV.fetch(\"CRUBY_SOURCE\")\nsystem(\"git\", \"-C\", File.expand_path(\"..\", File.dirname(__FILE__)), \"ls-files\", exception: true)\nexit(#{code})\n") }
     put("fixed/told", "first")
     %w[app made rubygems cruby picoruby].each { |name| FileUtils.mkdir_p(File.join(work, name)) }
     File.write(File.join(work, "made", "one"), "")
@@ -377,16 +377,16 @@ def soon(seconds = 30)
   told
 end
 
-try("the keeper runs Rails and then the three checks by itself, and the exit status decides") do |place|
+try("the keeper runs Rails and then the other checks by itself, and the exit status decides") do |place|
   kept(place) do
-    checks = soon { Dir.glob(File.join(place.root, ".git", "stand", "*", "checks", "*", "{apps-run,unknown,repeat}")).then { |list| list if list.size == 3 } }
-    expect("three checks ended: #{place.runs}", checks)
+    checks = soon { Dir.glob(File.join(place.root, ".git", "stand", "*", "checks", "*", "{apps-run,unknown,repeat,entry}")).then { |list| list if list.size == 4 } }
+    expect("the checks ended: #{place.runs}", checks)
     told = checks.to_h { |file| [File.basename(file), File.read(file)] }
     expect(told, told["apps-run"].start_with?("apps/run: FAILED, exit 1,") && told["unknown"].start_with?("unknown: passed, exit 0,"))
     expect("the log", File.read("#{checks.first}.log").include?(File.join(place.work, "cruby")))
     first, second = place.hook, place.hook
-    others = [place.hook, place.hook]
-    expect("each result comes to a session: #{first} #{second} #{others}", first.last.include?("stand: passed") && [second, *others].all? { |code, _| code == 2 } && %w[apps/run:\ FAILED unknown:\ passed repeat:\ passed].all? { |word| [second, *others].one? { |_, text| text.include?(word) } })
+    others = Array.new(3) { place.hook }
+    expect("each result comes to a session: #{first} #{second} #{others}", first.last.include?("stand: passed") && [second, *others].all? { |code, _| code == 2 } && %w[apps/run:\ FAILED unknown:\ passed repeat:\ passed entry:\ passed].all? { |word| [second, *others].one? { |_, text| text.include?(word) } })
     expect("and no more", place.hook == [0, ""])
   end
 end

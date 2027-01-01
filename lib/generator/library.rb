@@ -35,6 +35,10 @@ class Library
     published?(feature) || ((path(feature) || native?(feature)) && asks?("require ARGV.shift; exit(ARGV.any? { |name| Object.const_defined?(name) })", feature, *names))
   end
 
+  def answers = @answers || {}
+
+  def holds?(answers) = answers.all? { |feature, answer| there?(feature) == answer }
+
   def features(file) = asked(Ruby::Prism.parse_file(file).value, file)
 
   private
@@ -50,7 +54,9 @@ class Library
     end
   end
 
-  def published?(feature) = @published && Dir.glob(File.join(@published, "gems", "*", "lib", "#{feature}.rb")).any?
+  def published?(feature) = @published && (@answers ||= {}).store(feature, there?(feature))
+
+  def there?(feature) = Dir.glob(File.join(@published, "gems", "*", "lib", "#{feature}.rb")).any?
 
   def core
     @core ||= IO.popen([RbConfig.ruby, "--disable-gems", "-e", "Object.constants.each { |name| puts [name, Object.const_get(name).class.name.downcase].join(' ') }"], &:read).lines.to_h(&:split)

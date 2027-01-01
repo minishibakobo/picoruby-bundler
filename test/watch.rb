@@ -9,7 +9,7 @@ class Watch
   ROOT = File.expand_path("..", __dir__)
   PROGRAM = File.expand_path(__FILE__)
   LACKS = "Rails was not run: "
-  CHECKS = %w[apps/run unknown repeat].freeze
+  CHECKS = %w[apps/run unknown repeat entry].freeze
 
   def self.wait(seconds)
     ends = Process.clock_gettime(Process::CLOCK_MONOTONIC) + seconds

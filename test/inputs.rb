@@ -3,37 +3,23 @@ require "open3"
 require "rbconfig"
 require "tmpdir"
 require "bundler"
-require_relative "../lib/generator/pin"
+require_relative "../lib/generator/sources"
 
 module Inputs
   ROOT = File.expand_path("..", __dir__)
   CACHE = File.expand_path(ENV["CHECK_CACHE"] || File.join(Dir.tmpdir, "picoruby-bundler-#{Process.uid}"))
   GENERATOR = File.join(ROOT, "bin", "generate")
-  PICORUBY = "https://github.com/picoruby/picoruby"
-  Failure = Class.new(StandardError)
+  Failure = Sources::Failure
 
   module_function
 
-  def shell(*command, log: nil, **options)
-    output, status = Open3.capture2e(*command, **options)
-    File.binwrite(log, output) if log
-    raise Failure, "#{command.grep(String).join(" ")}: #{status}\n#{output.lines.last(20).join}" unless status.success?
+  def shell(...) = Sources.shell(...)
 
-    output
-  end
+  def picoruby_revision = ENV["PICORUBY_REVISION"] || Pin::PICORUBY_REVISION
 
-  def picoruby_revision
-    @picoruby_revision ||= ENV["PICORUBY_REVISION"] || shell("git", "ls-remote", PICORUBY, "HEAD")[/\h{40}/]
-  end
+  def sources = Sources.new(CACHE, picoruby_revision)
 
-  def picoruby
-    directory = File.join(CACHE, "picoruby", picoruby_revision)
-    placed(directory) do |partial|
-      shell("git", "clone", PICORUBY, partial)
-      shell("git", "-C", partial, "checkout", "--detach", picoruby_revision)
-      shell("git", "-C", partial, "submodule", "update", "--init", "--recursive")
-    end
-  end
+  def picoruby = sources.picoruby
 
   def picoruby_copy(directory) = copy(picoruby, directory)
 
@@ -43,34 +29,9 @@ module Inputs
     directory
   end
 
-  def cruby_source
-    source = ENV["CRUBY_SOURCE"] ? File.expand_path(ENV["CRUBY_SOURCE"]) : fetched_cruby
-    Pin.check(source)
-    source
-  rescue Pin::Mismatch => error
-    raise Failure, error.message
-  end
+  def cruby_source = sources.cruby
 
-  def fetched_cruby
-    placed(File.join(CACHE, "cruby", Pin::REVISION)) do |partial|
-      FileUtils.mkdir_p(partial)
-      archive = "#{partial}.tar.gz"
-      shell("curl", "-fsSL", "-o", archive, "https://cache.ruby-lang.org/pub/ruby/#{Pin::VERSION[/\A\d+\.\d+/]}/ruby-#{Pin::VERSION}.tar.gz")
-      shell("tar", "xzf", archive, "-C", partial, "--strip-components=1")
-      FileUtils.rm(archive)
-    end
-  end
-
-  def placed(directory)
-    return directory if File.directory?(directory)
-
-    partial = "#{directory}.partial"
-    FileUtils.rm_rf(partial)
-    FileUtils.mkdir_p(File.dirname(directory))
-    yield partial
-    File.rename(partial, directory)
-    directory
-  end
+  def placed(...) = Sources.placed(...)
 
   def watched(environment, *command, **options)
     Open3.popen2(environment, *command, **options) do |input, output, thread|

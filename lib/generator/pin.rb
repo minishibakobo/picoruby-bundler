@@ -1,5 +1,6 @@
 class Pin
   VERSION, REVISION = File.read(File.expand_path("../../cruby.pin", __dir__)).split.freeze
+  PICORUBY, PICORUBY_REVISION = File.read(File.expand_path("../../picoruby.pin", __dir__)).split.freeze
   Mismatch = Class.new(StandardError)
 
   def self.check(source)

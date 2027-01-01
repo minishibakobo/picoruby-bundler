@@ -11,6 +11,8 @@ A generator that turns any RubyGem into what runs on PicoRuby, by mechanical rul
 
 `cruby.pin` is the one place that has the version and the revision of CRuby, and the generator and the checks read it there. "The CRuby at hand" below is this CRuby. When the source given or the CRuby that runs the generator is another one, it stops and says both. To take a new CRuby, change `cruby.pin` and generate again: no rule is touched. The pin keeps the output the same to the last byte. It is no reason to list classes or methods.
 
+`picoruby.pin` has the place and the revision of PicoRuby in the same way. `PICORUBY_REVISION` takes another one for a check.
+
 ## Why
 
 Classes, methods and RubyGems used to be fixed by name. Each new version brought more to fix, and it never ended. The generator exists to stop that.
@@ -89,6 +91,7 @@ outside: read, never changed
 +-- tools        the CRuby at hand that runs things, gcc, clang, lean, make, rake
 
 picoruby-bundler: the only place where a hand writes
++-- plugins.rb lib/bundler_picoruby.rb  the entry: what a user meets
 +-- bin/ lib/         the rules
 |   +-- lib/rules/    the core of a rule in Lean, with the version in lean.pin
 +-- fixed/            the fixed definition
@@ -117,6 +120,8 @@ output: made, then only run
 - **`fixed/loader/`** crosses a border: it is written in picoruby-bundler and compiled into PicoRuby as an mrbgem. It speaks the C API of mruby only and opens `core.so` at start.
 - **`built/<name>/`** sees itself, `published/` and the tools. It does not see the build of another RubyGem or the output.
 
+- **The entry** is a plugin of Bundler. With the line `plugin "bundler-picoruby", git: "https://github.com/minishibakobo/picoruby-bundler"` in the Gemfile, the end of `bundle install` and `bundle update` starts the generator, and a program that sets up the bundle, as `bin/rails` and what `bundle exec` starts do, goes on in PicoRuby. It runs in the CRuby of the user, calls `bin/generate` in a process of its own and has nothing that a class, a method or a RubyGem needs. All it makes lies in `.bundle/picoruby` beside the Gemfile: `base` is what does not depend on the RubyGems, `work` keeps the builds of the RubyGems, `outputs` has what runs, and only what changed is made again. An output that a process runs on is not deleted. What it cannot do yet stops with its name: a place with a blank in it, an extension of a RubyGem from git or a directory, and options of `bundle config build`. In PicoRuby the bundle is frozen, so `bundle install` and `bundle add` belong to a shell of the user and not to the program.
+
 The borders:
 
 - A thing crosses in one direction: outside, then the work directory, then the output. Nothing made is read again by a tool, except the headers of its own build.
@@ -137,11 +142,12 @@ A RubyGem and an mrbgem differ in where they are, in the C API they are written 
 | B | The same input gives the same bytes twice | `test/repeat.rb` |
 | C | A class, a method and a C function with random names, added to the source of CRuby, work on PicoRuby with nothing changed here, and PicoRuby is what runs the program | `test/unknown.rb` |
 | Apps | An app that `rails new` makes behaves as on CRuby, and PicoRuby is what runs it | `test/apps/run.rb` |
+| Way in | In a new app with the one line in its Gemfile, `bundle install` makes what PicoRuby runs, the same bytes as `bin/generate` at once. `bin/rails server` answers as on CRuby and PicoRuby is what runs it. A second `bundle install` makes nothing, one more RubyGem is all that is made, and a tool that is missing is named. Pages of errors are compared by Apps | `test/entry.rb` |
 | Stand | How far Rails goes on the output, step by step: generate, start, `bin/rails test`, `bin/rails server`, `rails new`, and the app that it made in use (scaffold, `db:prepare`, `bin/rails test`, server). What scaffold makes, the number of tests that run and what the page shows are compared with the app of CRuby. It fails when it stops before the version in `test/stand/standing`, or when a case of `test/rules` that this version kept fails | `test/stand.rb` |
 
 - B, C and Apps do not start until check A passes. Stand does not wait for it: how far Rails goes is a fact that is wanted also when a rule here is broken, and the result of A stands beside it.
 - Stand starts by itself. `.claude/settings.json` has hooks that call `test/watch.rb` after each tool and at the end of each turn. It compares the digest of `bin/`, `lib/`, `fixed/` and `cruby.pin`, and the `engine/made` of the outputs that it is told of, with the versions that have a result. For one that has none it runs `test/stand.rb` in the background on a copy of the files as they are, whoever changed them and with what. It always comes back to the session: how far it goes, where it stops, the exit statuses, the logs, whether that is farther than the version told before, which files differ and what check A says and which cases of `test/rules` fail on the new output. Nothing chooses whether it runs or is shown.
-- `ruby test/watch.rb keep` is what runs them, one for each clone, and no person and no Claude starts, chooses or judges a run. The hooks of git start it at each commit and checkout, and `.claude/settings.json` at the start of a session. It runs Stand for each new version. When a version passes and no newer one waits, it runs Apps, C and B as well, one after the other, and looks for a newer version between them. The exit status alone decides. Each result lies in `stand/<digest of the generator>/checks/` in the git directory, with its log beside it, and comes back to the session by itself, one at a time. A hook of a session stays until there is one.
+- `ruby test/watch.rb keep` is what runs them, one for each clone, and no person and no Claude starts, chooses or judges a run. The hooks of git start it at each commit and checkout, and `.claude/settings.json` at the start of a session. It runs Stand for each new version. When a version passes and no newer one waits, it runs Apps, C, B and Way in as well, one after the other, and looks for a newer version between them. The exit status alone decides. Each result lies in `stand/<digest of the generator>/checks/` in the git directory, with its log beside it, and comes back to the session by itself, one at a time. A hook of a session stays until there is one.
 - A session that began before the hooks were written reads none of them. There `ruby test/watch.rb wait 6600` in the background of the main session brings the next result back. It starts a run only when no keeper does.
 - `stand/lock` in the git directory lets one generation run at a time, and of the changes made during a run only the newest runs after it. `test/stand.rb` takes the lock itself. Start any other generation or heavy build by hand with `flock "$(git rev-parse --git-common-dir)/stand/lock" <command>`.
 - `stand/inputs` in the git directory is JSON with the places that the run needs in this clone: `ruby` (the CRuby at hand), `app`, `made`, `rubygems`, `cruby`, `picoruby`, `revision`, `cache` (`CHECK_CACHE`), `outputs` (directories in which outputs made by hand lie), `lean` (the directory of the `lean` that `lib/rules/lean.pin` names) and, if the work directory is to be kept, `work`. When it is missing, the hook says that Rails was not run.
@@ -156,7 +162,7 @@ A RubyGem and an mrbgem differ in where they are, in the C API they are written 
 - The output runs where only the system, the output and the work directory exist. CRuby and the sources are not there. A file that is needed at run time has to be in the output.
 - C and Apps give a copy of PicoRuby with a C function of a random name added, which counts the steps of its interpreter for each process and stops it when told. The process that is started as `bin/ruby` has to run the program itself, on that PicoRuby. A wrapper has to `exec`.
 - The checks catch mistakes, not every trick. People and Claude read the diff of each stage.
-- `PICORUBY_REVISION` chooses the revision, else the newest is taken. `CRUBY_SOURCE` chooses the source, else that of the pinned version is fetched, and either has to be the one in `cruby.pin`. `CHECK_CACHE` chooses where they are kept, else a temporary directory outside the repository. The sandbox needs Linux with `unshare` and `nsenter`.
+- `PICORUBY_REVISION` chooses the revision, else the one in `picoruby.pin` is taken. `PICORUBY_SOURCE` chooses the source, else it is fetched. `CRUBY_SOURCE` chooses the source, else that of the pinned version is fetched, and either has to be the one in `cruby.pin`. `CHECK_CACHE` chooses where they are kept, else a temporary directory outside the repository. The sandbox needs Linux with `unshare` and `nsenter`.
 
 ## Work
 
