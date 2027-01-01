@@ -73,13 +73,14 @@ class Stand
   def run
     steps = Steps.new(@app, @made, @output, File.join(@place, "logs"), @sources).run
     named = named_nothing
-    @ruled = ruled if @sources && steps.size > 1
+    @kept, @failed = ruled if @sources && steps.size > 1
     standing = Stand.held(FILE)
+    @lost = [*@failed] & standing["kept"].to_s.split("; ") | [*@failed].grep(/\A\S+ ended early\z/)
     reached = steps.take_while(&:passed).size
-    passed = reached >= Steps::NAMES.index(standing["reached"]).to_i + (standing.empty? ? 0 : 1)
+    passed = @lost.empty? && reached >= Steps::NAMES.index(standing["reached"]).to_i + (standing.empty? ? 0 : 1)
     result = told(steps, reached, standing, passed, named)
     File.write(Stand.result(@digest), result)
-    File.write(FILE, result.lines.grep(/\A(?:reached|stopped|commit|generator|cruby|picoruby): /).join) if passed && (@sources ? named : standing.empty?)
+    File.write(FILE, result.lines.grep(/\A(?:reached|stopped|commit|generator|cruby|picoruby): /).join + (@kept ? "kept: #{@kept.join("; ")}\n" : "")) if passed && (@sources ? named : standing.empty?)
     puts result
     passed
   end
@@ -93,12 +94,16 @@ class Stand
   end
 
   def ruled
-    log = File.join(@place, "logs", "rules.log")
     files = Dir.glob(File.join(__dir__, "rules", "*.rb")).sort.select { |file| File.read(file).match?(/^Case\./) }
-    ended = files.to_h { |file| [File.basename(file, ".rb"), system({ "JOINED_OUTPUT" => @output }, RbConfig.ruby, file, out: [log, "a"], err: [:child, :out])] }
-    lines = File.file?(log) ? File.readlines(log, chomp: true) : []
-    failed = lines.grep(/\AFAIL /).map { |line| line.delete_prefix("FAIL ") }
-    "#{ended.values.all? ? "passed" : "FAILED"}, #{lines.grep(/\Aok /).size} cases pass, #{failed.size} fail#{": #{failed.join("; ")}" if failed.any?}#{", ended early: #{ended.reject { |_, passed| passed }.keys.join(" ")}" if failed.empty? && !ended.values.all?}, #{log}"
+    told = files.to_h { |file| [File.basename(file, ".rb"), Open3.capture2e({ "JOINED_OUTPUT" => @output }, RbConfig.ruby, file)] }
+    File.write(File.join(@place, "logs", "rules.log"), told.values.map(&:first).join)
+    early = told.filter_map { |name, (text, status)| "#{name} ended early" unless status.success? || text.match?(/^FAIL /) }
+    [/^ok +(.+)/, /^FAIL +(.+)/].map { |mark| told.values.flat_map { |text, _| text.scan(mark).flatten } }.then { |kept, failed| [kept, failed + early] }
+  end
+
+  def rules
+    marked = @failed.map { |name| @lost.include?(name) ? "#{name} (LOST)" : name }
+    "#{@failed.empty? ? "passed" : "FAILED"}, #{@kept.size} cases pass, #{@failed.size} fail#{": #{marked.join("; ")}" if marked.any?}, #{File.join(@place, "logs", "rules.log")}"
   end
 
   def told(steps, reached, standing, passed, named)
@@ -110,7 +115,7 @@ class Stand
     lines << "output: #{@sources ? "generated here" : "made before"}"
     lines << "cruby: #{@told.fetch("cruby")}" << "picoruby: #{@told.fetch("picoruby")}"
     lines << "check-A: #{named ? "passed" : "FAILED"}, #{File.join(@place, "logs", "names.log")}" if @sources
-    lines << "rules: #{@ruled}" if @ruled
+    lines << "rules: #{rules}" if @kept
     steps.each { |step| lines << "#{step.name}: exit #{step.exit}#{", #{step.detail}" unless step.detail.empty?}, #{step.log}" }
     "#{lines.join("\n")}\n"
   end

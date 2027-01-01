@@ -57,15 +57,25 @@ class Place
   MAKER = Dir.glob("*/Gemfile", base: File.join(Made::ROOT, "test", "apps")).map { |file| File.dirname(file) }.first
   CHECK = "found = File.read(File.join(__dir__, \"..\", \"..\", \"fixed\", \"told\")).include?(\"named\")\nputs \"check A: \#{found ? \"FAILED\" : \"passed\"}\"\nabort if found\n"
 
+  RULES = <<~'RUBY'
+    TOLD = File.read(File.join(__dir__, "..", "..", "fixed", "told"))
+    module Case
+      def self.say(title, holds) = puts("#{holds ? "ok  " : "FAIL"} #{title}")
+    end
+    Case.say("a rule that holds", !TOLD.include?("worse"))
+    Case.say("a rule that never held", false)
+  RUBY
+
   attr_reader :root, :work
 
   def initialize(work)
     @work = work
     @root = File.join(work, "repository")
-    %w[bin fixed lib/generator test/names test/stand].each { |name| FileUtils.mkdir_p(File.join(@root, name)) }
+    %w[bin fixed lib/generator test/names test/rules test/stand].each { |name| FileUtils.mkdir_p(File.join(@root, name)) }
     %w[lib/generator/made.rb lib/generator/pin.rb cruby.pin test/stand.rb test/stand/steps.rb test/watch.rb].each { |file| FileUtils.cp(File.join(Made::ROOT, file), File.join(@root, file)) if File.file?(File.join(Made::ROOT, file)) }
     put("bin/generate", GENERATE)
     put("test/names/check.rb", CHECK)
+    put("test/rules/one.rb", RULES)
     put("fixed/told", "first")
     %w[app made rubygems cruby picoruby].each { |name| FileUtils.mkdir_p(File.join(work, name)) }
     File.write(File.join(work, "made", "one"), "")
@@ -229,6 +239,16 @@ end
 try("a version that goes as far as the standing one is written down in the repository") do |place|
   place.hook
   expect("the file", File.read(File.join(place.root, "test", "stand", "standing")).include?("reached: used"))
+end
+
+try("a rule that the standing version kept and that fails now stops a version, also when Rails goes as far") do |place|
+  _, first = place.hook
+  standing = File.read(File.join(place.root, "test", "stand", "standing"))
+  expect("what never held does not stop it: #{first}", first.include?("stand: passed") && first.include?("rules: FAILED, 1 cases pass, 1 fail: a rule that never held") && standing.include?("kept: a rule that holds\n"))
+  place.put("fixed/told", "worse")
+  _, told = place.hook
+  expect("what held does: #{told}", told.include?("stand: FAILED") && told.include?("reached: used") && told.include?("a rule that holds (LOST)"))
+  expect("and the standing version stays", File.read(File.join(place.root, "test", "stand", "standing")) == standing)
 end
 
 try("the run sees the files as they were when it began") do |place|
