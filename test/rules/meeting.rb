@@ -120,7 +120,8 @@ Case.same("a wait for a time that C asks for lasts that long, and another thread
   Thread.pass until held.stop?
   held.report_on_exception = false
   held.raise(ArgumentError, "told")
-  p((held.join rescue \$!.message), Process.clock_gettime(Process::CLOCK_MONOTONIC) - begun < 30)
+  told = (held.join rescue \$!.message)
+  p told, Process.clock_gettime(Process::CLOCK_MONOTONIC) - begun < 30
 RUBY
 
 Case.same("a wait without an end that C asks for ends when another thread wakes it", <<~RUBY, <<~C)
