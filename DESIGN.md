@@ -68,4 +68,6 @@ The same was tried for functions. Every public function of a given shape is read
 - The cases for the call were written for it: a public, a private, a missing and a raising method. So were the C functions that read each shape.
 - 50 of 124 functions of CRuby and 32 of 71 of PicoRuby ran through all cases of one value. The others crash or differ between two runs, and nothing is known of them.
 - It finds pairs of functions. What is long in `fixed/` is what has no pair: frames, blocks and errors that cross.
-- Blocks and exceptions were not tried.
+- It was then widened to every public function whose arguments are values, names and C strings, 386 of CRuby and 271 of PicoRuby, with random names for classes, constants and variables and a look at the whole state after each call. About a dozen pairs are right: reading variables of an object or a class, freezing, the class of an object, a call.
+- Two functions that raise the same error in every case are equal too, and a function that crashes leaves few cases to compare. Most pairs of the widened run are of these two sorts and are wrong.
+- The right ones stand for about 30 lines of `fixed/`, fewer than the rules for finding them would take. The generator does not get this way. Blocks and exceptions were not tried, since a frame is no value that an expression gives.
