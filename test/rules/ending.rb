@@ -15,3 +15,9 @@ Case.try("the end of a program costs no more than making its objects, however ma
   ended = Process.clock_gettime(Process::CLOCK_MONOTONIC) - at
   Case.expect(0, status) && Case.expect("as much", ended < made * 3 + 0.3 ? "as much" : "#{made.round(2)} s to make and #{ended.round(2)} s to end")
 end
+
+Case.try("a program that an error in C ends is ended in order") do |joined, name|
+  ["p #{name.upcase}", "p #{name.upcase}.constants, defined?(#{name.upcase}::A)", "def #{name}(n) = n.zero? ? Integer(\"#{name}\") : [n].each { |one| #{name}(one - 1) }\n#{name}(9)", "[3, nil].sort", "{ a: \"#{name}\" * 300 }.fetch(:b)"].map do |program|
+    Case.expect(1, joined.run(program).last)
+  end.all?
+end

@@ -149,11 +149,13 @@ far_name(ID id)
 
 static ID near_name(uint32_t name);
 
+static int finalized;
+
 static void
 names_meet(void)
 {
     static uint32_t met;
-    if (starting && !ready) return;
+    if (finalized || (starting && !ready)) return;
     while (met < side_names()) {
         long length;
         const char *text = side_spelling(++met, &length);
@@ -2633,6 +2635,7 @@ rb_gc_impl_shutdown_call_finalizer(void *space)
     releasing++;
     side_foreign_each(finalize);
     releasing--;
+    finalized = 1;
     epoch++;
 }
 
