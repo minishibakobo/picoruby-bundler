@@ -345,8 +345,8 @@ try("a wait ends at its time, also while nothing comes") do |place|
   end
 end
 
-def kept(place)
-  keeper = Process.spawn({ "GIT_INDEX_FILE" => ".git/index", "GIT_DIR" => ".git", "GIT_PREFIX" => "" }, RbConfig.ruby, File.join(place.root, "test", "watch.rb"), "keep", in: File::NULL, out: File::NULL, err: File::NULL)
+def kept(place, program = File.join(place.root, "test", "watch.rb"))
+  keeper = Process.spawn({ "GIT_INDEX_FILE" => ".git/index", "GIT_DIR" => ".git", "GIT_PREFIX" => "" }, RbConfig.ruby, program, "keep", chdir: place.root, in: File::NULL, out: File::NULL, err: File::NULL)
   yield keeper
 ensure
   Process.kill("KILL", keeper) && Process.wait(keeper) rescue nil
@@ -402,6 +402,28 @@ try("a change comes before the checks, one keeper is enough, and a version that 
     sleep(3)
     expect("no check of it", Dir.glob(File.join(File.dirname(digest), "checks", "**", "*")).empty?)
   end
+end
+
+try("a keeper that was started by a relative path takes the new scripts as well") do |place|
+  place.hook
+  kept(place, File.join("test", "watch.rb")) do
+    expect("it began", soon { place.hook.first == 2 })
+    place.shell("sed -i 's/repeat\\]\\.freeze/repeat later].freeze/; s/repeat entry\\]\\.freeze/repeat entry later].freeze/' test/watch.rb")
+    place.put("test/later.rb", "exit(0)\n")
+    expect("the check that came later ran", soon { Dir.glob(File.join(place.root, ".git", "stand", "*", "checks", "*", "later")).any? })
+  end
+end
+
+try("of two hooks at once one tells a result, and with the comparison that holds") do |place|
+  place.hook
+  place.put("fixed/told", "test")
+  place.hook
+  wrong = Array.new(8) do |round|
+    FileUtils.rm_rf(File.join(place.root, ".git", "stand", "told"))
+    told = Array.new(3) { Thread.new { place.hook } }.map(&:value).map(&:last).reject(&:empty?)
+    told if told.size != 2 || !told.all? { |text| text.include?("fixed/told") }
+  end.compact
+  expect(wrong, wrong.empty?)
 end
 
 chosen = TESTS.select { |name, _| ARGV.empty? || name.include?(ARGV.first) }

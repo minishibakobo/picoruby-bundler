@@ -7,6 +7,7 @@ class Watch
   TELL = 2
   PAUSE = 2
   ROOT = File.expand_path("..", __dir__)
+  PROGRAM = File.expand_path(__FILE__)
   LACKS = "Rails was not run: "
   CHECKS = %w[apps/run unknown repeat].freeze
 
@@ -28,14 +29,14 @@ class Watch
       return 0 unless 3.times.any? { |time| lock.flock(File::LOCK_EX | File::LOCK_NB) || (sleep(0.2 * time) && false) }
 
       while File.directory?(ROOT)
-        new({}).work { |state| exec(RbConfig.ruby, __FILE__, "keep") if state != began && readable? }
+        new({}).work { |state| exec(RbConfig.ruby, PROGRAM, "keep") if state != began && readable? }
         sleep(PAUSE)
       end
     end
     0
   end
 
-  def self.readable? = system(RbConfig.ruby, "-r", __FILE__, "-r", File.join(ROOT, "test", "stand.rb"), "-e", "exit(Watch.respond_to?(:keep) && Stand.respond_to?(:alone))", out: File::NULL, err: File::NULL)
+  def self.readable? = system(RbConfig.ruby, "-r", PROGRAM, "-r", File.join(ROOT, "test", "stand.rb"), "-e", "exit(Watch.respond_to?(:keep) && Stand.respond_to?(:alone))", out: File::NULL, err: File::NULL)
 
   def initialize(asked, ends = nil)
     @asked, @ends = asked, ends
@@ -58,11 +59,14 @@ class Watch
   end
 
   def news
-    ready = Dir.glob(File.join(held, "*", "result")).sort_by { |file| File.mtime(file) }.find { |file| !told?(File.read(file)) }
-    return tell(File.read(ready)) { compared(File.basename(File.dirname(ready))) } if ready
+    File.open(File.join(held, "telling"), File::RDWR | File::CREAT) do |lock|
+      lock.flock(File::LOCK_EX)
+      ready = Dir.glob(File.join(held, "*", "result")).sort_by { |file| File.mtime(file) }.find { |file| !told?(File.read(file)) }
+      next tell(File.read(ready)) { compared(File.basename(File.dirname(ready))) } if ready
 
-    checked = Dir.glob(File.join(held, "*", "checks", "*", "*")).grep_v(/\.log(?:\.new)?\z/).sort.find { |file| !told?(File.read(file)) }
-    tell(File.read(checked)) if checked
+      checked = Dir.glob(File.join(held, "*", "checks", "*", "*")).grep_v(/\.log(?:\.new)?\z/).sort.find { |file| !told?(File.read(file)) }
+      tell(File.read(checked)) if checked
+    end
   end
 
   def waiter
@@ -147,8 +151,7 @@ class Watch
     began = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     system(environment.merge("CRUBY_SOURCE" => inputs.fetch("cruby"), "GENERATOR_WORK" => nil), inputs.fetch("ruby"), File.join(tree, "test", "#{name}.rb"), in: File::NULL, out: "#{ended}.log", err: [:child, :out])
     seconds = (Process.clock_gettime(Process::CLOCK_MONOTONIC) - began).round
-    File.write("#{ended}.log.new", "#{name}: #{$?.success? ? "passed" : "FAILED"}, #{$?.exitstatus ? "exit #{$?.exitstatus}" : "signal #{$?.termsig}"}, #{seconds}s, #{ended}.log\ngenerator: #{digest}\n")
-    File.rename("#{ended}.log.new", ended)
+    put(ended, "#{name}: #{$?.success? ? "passed" : "FAILED"}, #{$?.exitstatus ? "exit #{$?.exitstatus}" : "signal #{$?.termsig}"}, #{seconds}s, #{ended}.log\ngenerator: #{digest}\n")
   end
 
   def clear(digest)
@@ -180,7 +183,12 @@ class Watch
   end
 
   def ended(digest, status, log)
-    File.write(Stand.result(digest), "stand: FAILED\nreached: nothing\nstopped: test/stand.rb itself, #{status}, log #{log}\ngenerator: #{digest}\n#{File.readlines(log).last(10).join}")
+    put(Stand.result(digest), "stand: FAILED\nreached: nothing\nstopped: test/stand.rb itself, #{status}, log #{log}\ngenerator: #{digest}\n#{File.readlines(log).last(10).join}")
+  end
+
+  def put(file, text)
+    File.write("#{file}.log.new", text)
+    File.rename("#{file}.log.new", file)
   end
 
   def text(file) = File.file?(file) ? File.read(file) : ""
@@ -198,7 +206,7 @@ class Watch
     before = last
     reached = Stand.held(Stand.result(digest))["reached"]
     now = File.file?(files(digest)) ? JSON.parse(File.read(files(digest))) : (Made.here == digest ? blobs(ROOT) : nil)
-    File.write(File.join(held, "last"), JSON.generate("generator" => digest, "reached" => reached, "files" => now))
+    put(File.join(held, "last"), JSON.generate("generator" => digest, "reached" => reached, "files" => now))
     lines = ["than before: #{farther(before["reached"], reached)}"]
     lines << "before: #{before["generator"]}" if before["generator"]
     lines << "files changed since: #{(before["files"].to_a - now.to_a | now.to_a - before["files"].to_a).map(&:first).uniq.sort.join(" ")}" if before["files"] && now
