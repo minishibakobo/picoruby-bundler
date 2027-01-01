@@ -559,13 +559,21 @@ class Core
   end
 
   def through(units, reach, sources, pieces)
-    told = sources.flat_map { |source| source.scan(NAMED) }.to_h { |name, inner| [inner, name] }
-    stuck = units.to_h { |object, unit| [unit, unit.functions.filter_map { |piece| piece.name if piece.source && told[piece.name] && @owners[piece.name] && reach.stuck?([object, piece.name]) }] }
-    Crew.map(stuck.to_a) { |unit, names| Through.new(unit, names).ways }.flatten.each do |way|
-      piece = pieces.find { |(object, name), _| name == way.target && reach.stuck?([object, name]) }&.last or next
+    told = sources.flat_map { |source| source.scan(NAMED) }.group_by(&:last).transform_values { |list| list.map(&:first).uniq }
+    stuck = units.to_h { |object, unit| [unit, unit.functions.filter_map { |piece| piece.name if piece.source && told[piece.name]&.size == 1 && @owners[piece.name] && reach.stuck?([object, piece.name]) }] }
+    homes = units.flat_map { |_, unit| unit.functions.filter_map { |piece| [piece.name, unit] if piece.source && !piece.source.match?(/\A[^{]*\bstatic\b/) } }.to_h
+    near = Hash.new { |held, unit| held[unit] = unit.functions.filter_map { |piece| piece.name if piece.source } }.compare_by_identity
+    ways = Crew.map(stuck.to_a) { |unit, names| Through.new(unit, names).ways.map { |way| [way, unit] } }.flatten(1)
+    settled = Hash.new { |held, (name, unit)| held[[name, unit]] = Through.settles?(name) { |inner| near[unit].include?(inner) ? unit : (unit = homes[inner]) } }
+    ways.select { |way, unit| way.turns.all? { |name| settled[[name, unit]] } }.map(&:first).group_by(&:target).each do |target, list|
+      name, more = list.map { |way| told[way.method].first }.uniq
+      piece = pieces.find { |(object, other), _| other == target && reach.stuck?([object, other]) }&.last
+      next if more || !piece
+
+      way = list.first
       own, *rest = Answer.parameters(piece.source).map(&:first)
       given = way.kinds.drop(1).zip(rest).map { |kind, word| kind == "ID" ? "rb_id2sym(#{word})" : word }
-      call = "root_ask(#{own}, #{told[way.method].dump}, #{given.size}, (const unsigned long[]){#{[*given, 0].join(", ")}})"
+      call = "root_ask(#{own}, #{name.dump}, #{given.size}, (const unsigned long[]){#{[*given, 0].join(", ")}})"
       @facts[piece.name] ||= Answer::Fact.new(piece.name, piece.source, "if (root_asks(#{own})) #{way.result == "void" ? "{ #{call}; return; }" : "return #{call};"}", [])
     end
   end

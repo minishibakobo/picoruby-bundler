@@ -7,17 +7,20 @@ module Tree
   def self.of(unit, names)
     return {} if names.empty?
 
-    text = unit.pieces.map { |piece| piece.kind == :function && !names.include?(piece.name) ? "#{(piece.source || piece.text)[/\A[^{]*/]};\n" : "#{piece.source || piece.text}\n" }.join
-    told, error = read(text)
-    told = told.select { |node| node["kind"] == "FunctionDecl" && names.include?(node["name"]) && body(node) }.to_h { |node| [node["name"], node] }
-    left = names - told.keys
-    abort("clang does not read #{left.join(" ")}\n#{error}") if left.any?
-    told
-  end
-
-  def self.read(text)
+    lines, text = {}, +""
+    unit.pieces.each do |piece|
+      from = text.count("\n") + 1
+      own = piece.source || piece.text
+      kept = piece.kind != :function || names.include?(piece.name)
+      text << (kept ? own : "#{own[/\A[^{]*/]};").gsub(/^#.*$/, "") << "\n"
+      lines[piece.name] = from..text.count("\n") if kept && piece.kind == :function
+    end
     told, error, = Open3.capture3("clang", "-x", "c", "-w", "-fsyntax-only", "-ferror-limit=0", "-Xclang", "-ast-dump=json", "-", stdin_data: text)
-    [JSON.parse(told, max_nesting: false)["inner"], error]
+    wrong = error.scan(/^<stdin>:(\d+):\d+: (?:fatal )?error:/).flatten.map(&:to_i)
+    found = JSON.parse(told, max_nesting: false)["inner"].select { |node| node["kind"] == "FunctionDecl" && names.include?(node["name"]) && body(node) }.to_h { |node| [node["name"], node] }
+    left = names.reject { |name| found[name] && lines[name] && wrong.none? { |line| lines[name].cover?(line) } }
+    abort("clang does not read #{left.join(" ")}\n#{error}") if left.any?
+    found
   end
 
   def self.body(node) = inner(node).find { |one| one["kind"] == "CompoundStmt" }

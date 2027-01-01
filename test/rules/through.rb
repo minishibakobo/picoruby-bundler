@@ -6,6 +6,7 @@ def ways(name, body, more = "")
   unit = Unit.new(<<~C)
     typedef unsigned long VALUE;
     typedef unsigned long ID;
+    struct #{name}_box { VALUE in; };
     enum { #{name}_NONE = 4 };
     ID #{name}_word(VALUE);
     VALUE #{name}_path(VALUE);
@@ -19,10 +20,10 @@ def ways(name, body, more = "")
 end
 
 Case.plain("a method that only turns its values and hands them on tells what the function does") do |name|
-  wanted = [["#{name}_method", "#{name}_put", %w[VALUE ID VALUE], "void"]]
+  wanted = [["#{name}_method", "#{name}_put", %w[VALUE ID VALUE], "void", ["#{name}_path"]]]
   Case.expect(wanted, ways(name, "{ ID id = #{name}_word(word); held = #{name}_path(held); #{name}_put(self, id, held); return (VALUE)#{name}_NONE; }")) &
     Case.expect(wanted, ways(name, "{ ID id; VALUE text; id = #{name}_word(word); (*({ VALUE *at = &held; at; })) = #{name}_path(held); text = held; #{name}_put(self, id, text); return ((VALUE)#{name}_NONE); }")) &
-    Case.expect(wanted, ways(name, "{\n#{name}_put(self,\n#{name}_word(word), held);\nreturn #{name}_NONE;\n}"))
+    Case.expect(wanted, ways(name, "{\n#{name}_put(self,\n#{name}_word(word), #{name}_path(held));\nreturn #{name}_NONE;\n}"))
 end
 
 Case.plain("a method that does more or hands on less tells nothing of the function") do |name|
@@ -33,15 +34,33 @@ Case.plain("a method that does more or hands on less tells nothing of the functi
     "{ #{name}_other(); #{name}_put(self, #{name}_word(word), held); return #{name}_NONE; }",
     "{ if (held) #{name}_put(self, #{name}_word(word), held); return #{name}_NONE; }",
     "{ #{name}_put(self, #{name}_word(word), held + 1); return #{name}_NONE; }",
+    "{ ((struct #{name}_box *)held)->in = held; #{name}_put(self, #{name}_word(word), held); return #{name}_NONE; }",
+    "{ *(VALUE *)held = held; #{name}_put(self, #{name}_word(word), held); return #{name}_NONE; }",
     "{ return #{name}_get(self, #{name}_word(word)); }"
   ].map { |body| Case.expect([], ways(name, body)) }.all?
 end
 
+Case.plain("what turns a value is a conversion only when it leaves a value of the right kind as it is") do |name|
+  unit = Unit.new(<<~C)
+    typedef unsigned long VALUE;
+    int #{name}_right(VALUE);
+    VALUE #{name}_other(VALUE);
+    VALUE #{name}_first(VALUE own) { VALUE more; if (#{name}_right(own)) { return own; } return #{name}_other(own); }
+    VALUE #{name}_whole(VALUE own) { return #{name}_other(#{name}_first(own)); }
+    VALUE #{name}_less(VALUE own) { return -own; }
+    VALUE #{name}_lesser(VALUE own) { return #{name}_first(#{name}_less(own)); }
+  C
+  names = unit.functions.map(&:name)
+  Case.expect([true, true, false, false, false], %w[first whole less lesser other].map { |word| Through.settles?("#{name}_#{word}") { |inner| unit if names.include?(inner) } })
+end
+
 Case.plain("a source that the compiler cannot read stops with the name") do |name|
-  text, = Open3.capture2e(RbConfig.ruby, "-e", <<~RUBY)
-    require #{File.expand_path("../../lib/generator/unit", __dir__).dump}
-    require #{File.expand_path("../../lib/generator/tree", __dir__).dump}
-    Tree.of(Unit.new("static int #{name}(int a) { return a; }"), ["#{name}_lost"])
-  RUBY
-  Case.expect("clang does not read #{name}_lost", text.lines.first.to_s.chomp)
+  ["static int #{name}(int a) { return a; }", "void #{name}_lost(void) { nowhere = 3; }", "void #{name}_lost(void) { unknown_t x = 3; }"].map do |source|
+    text, = Open3.capture2e(RbConfig.ruby, "-e", <<~RUBY)
+      require #{File.expand_path("../../lib/generator/unit", __dir__).dump}
+      require #{File.expand_path("../../lib/generator/tree", __dir__).dump}
+      Tree.of(Unit.new(#{source.dump}), ["#{name}_lost"])
+    RUBY
+    Case.expect("clang does not read #{name}_lost", text.lines.first.to_s.chomp)
+  end.all?
 end

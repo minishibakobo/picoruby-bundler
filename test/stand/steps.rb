@@ -49,9 +49,9 @@ class Steps
     ended = finish("start", spawn("start", @place, "ruby", "start.rb"))
     wanted = "#{File.read(File.expand_path("../../cruby.pin", __dir__)).split.first}\nraised\nIO\n"
     passed = ended == 0 && File.read(log("start")) == wanted
-    finish("start", spawn("dropped", @place, "ruby", "-e", "", more: { "ROOT_NOTES" => "1" }))
+    other = finish("start", spawn("dropped", @place, "ruby", "-e", "", more: { "ROOT_NOTES" => "1" }))
     dropped = File.readlines(log("dropped"), chomp: true).uniq
-    step("start", ended, passed, dropped.any? ? "#{dropped.size} errors dropped, in dropped.log" : "")
+    step("start", ended, passed, "#{dropped.size} kinds of errors dropped, in dropped.log#{", which ended with #{other}" unless other == 0}")
   end
 
   def test
