@@ -1477,11 +1477,7 @@ class_at(VALUE outer, ID id, VALUE super, int module)
     return in(made);
 }
 
-VALUE (rb_define_class)(const char *name, VALUE super) { return class_at(0, rb_intern(name), super, 0); }
-VALUE (rb_define_class_under)(VALUE outer, const char *name, VALUE super) { return class_at(outer, rb_intern(name), super, 0); }
 VALUE rb_define_class_id_under(VALUE outer, ID id, VALUE super) { return class_at(outer, id, super, 0); }
-VALUE (rb_define_module)(const char *name) { return class_at(0, rb_intern(name), 0, 1); }
-VALUE (rb_define_module_under)(VALUE outer, const char *name) { return class_at(outer, rb_intern(name), 0, 1); }
 VALUE rb_define_module_id_under(VALUE outer, ID id) { return class_at(outer, id, 0, 1); }
 VALUE rb_define_class_id(ID id, VALUE super) { return rb_class_new(super ? super : rb_cObject); }
 VALUE rb_class_new(VALUE super) { return in(BACK(AWAY(far_made(side_class_new(outward(super), 0))))); }
@@ -1756,7 +1752,6 @@ rb_exc_raise(VALUE error)
     settle();
     side_raise(v);
 }
-VALUE rb_exc_new_str(VALUE klass, VALUE text) { return rb_class_new_instance(1, &text, klass); }
 
 struct started { VALUE (*body)(void *); void *data; };
 
