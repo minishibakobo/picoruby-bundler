@@ -263,7 +263,16 @@ class Telling
   def lines(told, names)
     has = told.find { |item| item.way == :truth && item.list.last == 0 && item.count.positive? }
     texts = told.uniq { |item| [item.list, item.way] }.sort_by { |item| -item.list.count { |word| word.is_a?(Integer) } }.filter_map { |item| line(item, names, has) }
+    texts << unread(told, names) if texts.any? && flagged(told).any?
     texts.join(" ") if texts.any?
+  end
+
+  def flagged(told) = told.select { |item| item.way == :truth && item.count.zero? && item.list.any? { |word| word.is_a?(Integer) && word.anybits?(@marks[:kind]) } }
+
+  def unread(told, names)
+    own, flag = names[told.first.list.index(:self)], names[flagged(told).first.list.index { |word| word.is_a?(Integer) }]
+    guard = flagged(told).map { |item| "root_owned(#{Answer.label(item.method)}, #{own})" }.uniq.join(" || ")
+    "if ((#{flag} & #{@marks[:kind]}UL) && !(((struct RBasic *)root_view(#{own}, sizeof(struct RBasic)))->flags & #{flag}) && (#{guard})) absent(\"#{told.first.target}\");"
   end
 
   def line(item, names, has)

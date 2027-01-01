@@ -2575,6 +2575,7 @@ begin(void)
     side_collect_stop(1);
     starting = 1;
     frame_enter(&frame, NULL);
+    *root_chain() = root_ground();
     side_keep(brought = side_send(names_now(), side_intern("-", 1), 1, &opened, side_constant(KIND_NIL), 0));
     classes_set(1);
     setlocale(LC_CTYPE, "");
