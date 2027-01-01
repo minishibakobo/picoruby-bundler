@@ -4,35 +4,9 @@
 
 struct RBasic;
 
-extern void absent(const char *) __attribute__((noreturn));
-extern void *root_view(unsigned long, unsigned long);
-extern void *root_note(unsigned long, unsigned long);
-extern int root_makes(unsigned long);
-extern unsigned long root_make(unsigned long);
-extern unsigned long root_new(unsigned long);
-extern int root_asks(unsigned long);
-extern unsigned long root_ask(unsigned long, const char *, int, const unsigned long *);
-extern int root_truth(void *, unsigned long, int, const unsigned long *);
-extern long root_count(void *, unsigned long);
-extern unsigned long root_with(void *, unsigned long, int, const unsigned long *, void *, unsigned long);
+#include "entrance.h"
+
 extern const unsigned long root_none;
-extern void root_native(const char *, void *, int);
-extern unsigned long root_local(int);
-extern int root_range(unsigned long, int *);
-extern int root_owned(void *, unsigned long);
-extern unsigned long root_lent(void *);
-extern int root_told(void *, int, const unsigned long *);
-extern unsigned long root_own(void *, unsigned long, int, const unsigned long *);
-extern void *root_guard(void *);
-extern void root_half_begin(unsigned long);
-extern unsigned long root_half_end(unsigned long, unsigned long);
-extern void root_unguard(void *, const char *);
-extern void *root_region_begin(void *, void *);
-extern void root_leap(void *, long) __attribute__((noreturn));
-extern unsigned int root_index(void);
-extern void root_indexed(unsigned long, unsigned long, void *, int, unsigned int);
-extern int root_region(void *, int);
-extern void root_region_end(void *);
 extern void **root_chain(void);
 extern void *root_ground(void);
 extern long root_state(const char *);

@@ -1,5 +1,6 @@
 require "fileutils"
 require_relative "maker"
+require_relative "crossing"
 require_relative "answer"
 require_relative "casts"
 require_relative "region"
@@ -39,6 +40,7 @@ class Core
   def initialize(cruby, picoruby, work)
     @cruby, @picoruby, @work = cruby, picoruby, work
     FileUtils.mkdir_p(@work)
+    Crossing.write(@work, FIXED)
   end
 
   def write(path) = join(*converted, path)
@@ -127,13 +129,15 @@ class Core
     link(units, world, path)
   end
 
-  def flags = [*@cruby.flags, "-I#{FIXED}", "-include", PRELUDE]
+  def flags = [*@cruby.flags, *Core.window(@work)]
+  def self.window(place) = ["-I#{FIXED}", "-I#{place}", "-include", PRELUDE]
+  def self.window?(origin) = origin == PRELUDE || File.basename(origin.to_s) == Crossing::NEAR
 
   def fixed
     %w[cruby ordinary].each { |name| system(*flags, *%w[-w -g -O1 -fPIC -c -o], place("#{name}.o"), File.join(FIXED, "#{name}.c"), exception: true) }
     places, types = @picoruby.maker.made
     File.write(place("made.h"), "#define MADE_PLACES #{places.map { |name| "offsetof(mrb_state, #{name})" }.join(", ")}\n#define MADE_TYPES #{types.join(", ")}\n")
-    system(*@picoruby.flags, "-I#{FIXED}", "-include", place("made.h"), *%w[-w -g -O1 -fPIC -c -o], place("picoruby.o"), File.join(FIXED, "picoruby.c"), exception: true)
+    system(*@picoruby.flags, "-I#{FIXED}", "-I#{@work}", "-include", place("made.h"), *%w[-w -g -O1 -fPIC -c -o], place("picoruby.o"), File.join(FIXED, "picoruby.c"), exception: true)
   end
 
   def names_given
@@ -179,7 +183,7 @@ class Core
 
   def closed = Core.closed
 
-  def shared?(piece) = piece.origin.to_s.end_with?(".h") && piece.origin != PRELUDE
+  def shared?(piece) = piece.origin.to_s.end_with?(".h") && !Core.window?(piece.origin)
 
   def opaque(unit, tags)
     texts = unit.pieces.select { |piece| %i[tag type].include?(piece.kind) }.map(&:text)
@@ -213,7 +217,7 @@ class Core
       piece.text = frameless.fold(piece.text)
       turn(piece)
       unit.segment(piece)
-      Core.open(piece, casts) unless piece.origin == PRELUDE
+      Core.open(piece, casts) unless Core.window?(piece.origin)
       piece.state.each_with_index do |part, line|
         next unless line.positive? && handed?(part.text, outside, inside, world)
       
@@ -287,7 +291,7 @@ class Core
   def finish(object, unit, given, owners)
     given = given.to_h { |name| [name, true] }
     unit.pieces.each { |piece| show(piece) if %i[function prototype].include?(piece.kind) && @sought.include?(piece.name) }
-    unit.pieces.each { |piece| extern(piece) if %i[function prototype].include?(piece.kind) && given[piece.name] && piece.origin != PRELUDE }
+    unit.pieces.each { |piece| extern(piece) if %i[function prototype].include?(piece.kind) && given[piece.name] && !Core.window?(piece.origin) }
     lend(unit, owners)
     answer(unit)
     inside(unit)

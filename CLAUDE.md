@@ -96,7 +96,7 @@ picoruby-bundler: the only place where a hand writes
 +-- bin/ lib/         the rules
 +-- fixed/            the fixed definition
     +-- side of CRuby      cruby.c ordinary.c shapes.c window.h
-    +-- border             seam.h
+    +-- border             seam.h, its prototypes made from both sides
     +-- side of PicoRuby   picoruby.c
     +-- loader/            written here, lives in mrbgems
 

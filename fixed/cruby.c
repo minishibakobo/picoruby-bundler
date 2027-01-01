@@ -101,7 +101,7 @@ static uint32_t maker(void) { return side_intern("__make__", 8); }
 static int inside(word v) { return v - REGION < SPAN; }
 static int loose(word v) { return inside(v) || v - (word)__builtin_frame_address(0) < stack_end - (word)__builtin_frame_address(0); }
 
-void
+__attribute__((noreturn)) void
 absent(const char *name)
 {
     char text[256];
@@ -1673,7 +1673,7 @@ root_region(void *room, int jumped)
     return 1;
 }
 
-void
+__attribute__((noreturn)) void
 root_leap(void *place, long state)
 {
     struct region *region = *(struct region **)place;

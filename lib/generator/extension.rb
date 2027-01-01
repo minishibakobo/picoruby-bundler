@@ -12,7 +12,10 @@ class Extension
     source = @words.find { |word| word.end_with?(".c") }
     return exec(*@words) if source.nil? || !@words.include?("-c") || @words.include?("-DRUBY_EXPORT")
 
-    unit = Unit.preprocess(source, plain - ["-c", source] + ["-I#{Core::FIXED}", "-include", Core::PRELUDE])
+    unit = Dir.mktmpdir do |work|
+      Crossing.write(work, Core::FIXED)
+      Unit.preprocess(source, plain - ["-c", source] + Core.window(work))
+    end
     return exec(*@words) unless unit.pieces.any? { |piece| piece.kind == :tag && piece.name == Core.base && piece.text.include?("{") }
 
     turn(unit)
@@ -38,7 +41,7 @@ class Extension
       next unless piece.kind == :function
 
       unit.segment(piece)
-      Core.open(piece, casts) unless piece.origin == Core::PRELUDE
+      Core.open(piece, casts) unless Core.window?(piece.origin)
       unit.assemble(piece)
     end
   end

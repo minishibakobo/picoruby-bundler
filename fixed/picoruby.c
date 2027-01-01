@@ -579,10 +579,14 @@ side_ending(word v, int status)
     mrb_iv_set(mrb, value(v), mrb_intern_lit(mrb, "@status"), mrb_int_value(mrb, status));
 }
 
-void side_raise(word v) { mrb_exc_raise(mrb, value(v)); }
-void side_raise_named(const char *klass, const char *text) { mrb_raise(mrb, mrb_class_get(mrb, klass), text); }
-void side_argument_count(long given, int least, int most) { mrb_argnum_error(mrb, given, least, most); }
-void side_no_memory(void) { mrb_exc_raise(mrb, mrb_obj_value(mrb->nomem_err)); }
+__attribute__((noreturn)) void
+side_raise(word v) { mrb_exc_raise(mrb, value(v)); }
+__attribute__((noreturn)) void
+side_raise_named(const char *klass, const char *text) { mrb_raise(mrb, mrb_class_get(mrb, klass), text); }
+__attribute__((noreturn)) void
+side_argument_count(long given, int least, int most) { mrb_argnum_error(mrb, given, least, most); }
+__attribute__((noreturn)) void
+side_no_memory(void) { mrb_exc_raise(mrb, mrb_obj_value(mrb->nomem_err)); }
 int side_jump_p(word v) { return mrb_break_p(value(v)); }
 
 word
