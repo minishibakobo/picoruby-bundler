@@ -522,6 +522,18 @@ side_leave(void (*wake)(void *), void *extra)
     return 1;
 }
 
+void
+side_turn(word *error)
+{
+    mrb_task *task = mrb ? mrb_task_running(mrb) : NULL;
+    struct RObject *held;
+    if (!opened || !task || !seated || mrb->task.scheduler_lock || !crowded(task)) return;
+    __builtin_unwind_init();
+    task_turn(task, MRB_TASK_STATUS_READY);
+    seat_leave(task, 0, NULL, NULL);
+    if ((held = seat_return())) *error = kept(mrb_obj_value(held));
+}
+
 word
 side_return(void)
 {

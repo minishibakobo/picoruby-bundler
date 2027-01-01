@@ -101,3 +101,14 @@ Case.same("a fiber made in Ruby stops and goes on inside a method in C, and ends
     p error.class
   end
 RUBY
+
+Case.same("a thread lets another one run, and waits when C has it wait", <<~RUBY)
+  told = false
+  held = Thread.new { told = true; sleep }
+  Thread.pass until told
+  Thread.pass until held.stop?
+  begun = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+  p IO.select(nil, nil, nil, 0.2), Process.clock_gettime(Process::CLOCK_MONOTONIC) - begun > 0.1
+  held.wakeup
+  p held.join(5).equal?(held), Thread.new { IO.select(nil, nil, nil, 0.1) }.value
+RUBY
