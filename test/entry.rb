@@ -114,11 +114,11 @@ class EntryCheck
     package(name)
     File.write(File.join(@app, "Gemfile"), "gem \"#{name}\", \"1\"\n", mode: "a")
     step("one more RubyGem with an extension is made, and nothing else again") do
-      before = held
+      before = wherever(held)
       text, status = command(@app, "bundle", "install", "--local")
       next "exit #{status}\n#{text.lines.last(20).join}" unless status == 0
 
-      changed = differing(before, held).grep_v(/#{name}/).select { |file| File.extname(file) == ".so" }
+      changed = differing(before, wherever(held)).grep_v(/#{name}/).select { |file| File.extname(file) == ".so" }
       next "made again: #{changed.size} files, #{changed.first(5).join(" ")}" if before.empty? || changed.any?
 
       text, status = command(@app, "bundle", "exec", "ruby", "-Ilone", "-e", "require #{name.dump}; puts #{name.capitalize}.twice(21), File.readlink(\"/proc/self/exe\"), ARGV.join(\" \"), $:.include?(File.expand_path(\"lone\"))", "one", "-two")
@@ -186,12 +186,14 @@ class EntryCheck
   def places(app)
     prefix = File.dirname(@given.fetch("ruby"), 2)
     made = engine && gems.sub(prefix, File.dirname(engine, 2))
-    [*(made && [[made, "GEMS"], [made.delete_prefix("#{@app}/"), "GEMS"]]), [gems, "GEMS"], [app, "APP"]]
+    [*(made && [[made, "GEMS"], [made.delete_prefix("#{@app}/"), "GEMS"]]), [gems, "GEMS"], [own, "GEMS"], [app, "APP"]]
   end
 
   def engine = Dir.glob(File.join(@app, PLACE, "outputs", "*", "engine", "made")).max_by { |file| File.mtime(file) }
 
   def held = Dir.glob(File.join(@app, PLACE, "**", "*")).select { |file| File.file?(file) && !File.symlink?(file) }.to_h { |file| [file.delete_prefix("#{@app}/"), File.stat(file).then { |stat| [stat.size, stat.mtime.to_r] }] }
+
+  def wherever(files) = files.transform_keys { |file| file.sub(%r{\A(#{PLACE}/outputs/)[^/]+}, "\\1KEY") }
 
   def differing(before, after) = after.reject { |file, stat| before[file] == stat }.keys + (before.keys - after.keys)
 
