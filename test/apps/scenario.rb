@@ -112,7 +112,7 @@ def new_rails_app(work)
     return app
   end
   output, status = run(work, "rails", "new", app, "--skip-git")
-  abort(output) unless status == 0 && !output.match?(/failed to load|aborted|LoadError/)
+  abort("#{output}\nrails new ended with #{status}") unless status == 0 && !output.match?(/failed to load|aborted|LoadError/)
   puts "== versions", File.read(File.join(app, "Gemfile.lock")).scan(/^ {4}(\S+) \((\d[\d.]*[^-)]*)/).uniq.map { |pair| pair.join(" ") }
   app
 end
