@@ -8,6 +8,7 @@ class Watch
   PAUSE = 2
   ROOT = File.expand_path("..", __dir__)
   LACKS = "Rails was not run: "
+  CHECKS = %w[apps/run unknown repeat].freeze
 
   def self.wait(seconds)
     ends = Process.clock_gettime(Process::CLOCK_MONOTONIC) + seconds
@@ -17,6 +18,21 @@ class Watch
       sleep(PAUSE)
     end
     code
+  end
+
+  def self.keep
+    first = new({})
+    FileUtils.mkdir_p(first.held)
+    File.open(File.join(first.held, "keeper"), File::RDWR | File::CREAT) do |lock|
+      return 0 unless lock.flock(File::LOCK_EX | File::LOCK_NB)
+
+      while File.file?(__FILE__)
+        exec(RbConfig.ruby, __FILE__, "keep") if first.state != first.class.new({}).state
+        new({}).work
+        sleep(PAUSE)
+      end
+    end
+    0
   end
 
   def initialize(asked)
@@ -30,18 +46,28 @@ class Watch
     waiting = due.map(&:first)
     ran = waiting.any? && Stand.alone(false) { due.first&.then { |digest, output| go(digest, output) } }
     ready = [ran || nil, *waiting, Made.here].compact.uniq.find { |digest| File.file?(Stand.result(digest)) && !told?(File.read(Stand.result(digest))) }
-    ready ? tell(File.read(Stand.result(ready))) { compared(ready) } : 0
+    return tell(File.read(Stand.result(ready))) { compared(ready) } if ready
+
+    checked = checks(Made.here)
+    checked.size == CHECKS.size && !told?(checked.join) ? tell(checked.join) : 0
   rescue StandardError, ScriptError => error
     tell("#{LACKS}#{error.full_message(highlight: false)}\n", state)
   end
 
-  private
+  def work
+    require_relative "stand"
+    Stand.alone(false) { due.first ? go(*due.first) : check }
+  rescue StandardError, ScriptError => error
+    File.write(File.join(held, "keeper.log"), "#{Time.now}\n#{error.full_message(highlight: false)}\n")
+  end
 
   def held = @held ||= File.expand_path(File.join(Open3.capture2("git", "-C", ROOT, "rev-parse", "--git-common-dir").first.strip, "stand"), ROOT)
 
-  def inputs = @inputs ||= JSON.parse(File.read(File.join(held, "inputs")))
+  private def inputs = @inputs ||= JSON.parse(File.read(File.join(held, "inputs")))
 
-  def state = Digest::SHA256.hexdigest(Dir.glob("{test/**/*.rb,lib/generator/{made,pin}.rb}", base: ROOT).sort.map { |file| File.binread(File.join(ROOT, file)) }.join)
+  def state = @state ||= Digest::SHA256.hexdigest(Dir.glob("{test/**/*.rb,lib/generator/{made,pin}.rb}", base: ROOT).sort.map { |file| File.binread(File.join(ROOT, file)) }.join)
+
+  private
 
   def mark(text, more = "") = File.join(held, "told", Digest::SHA256.hexdigest("#{text}#{more}"))
 
@@ -80,6 +106,28 @@ class Watch
     digest
   end
 
+  def checks(digest) = CHECKS.map { |name| text(ended_at(digest, name)) }.reject(&:empty?)
+
+  def ended_at(digest, name) = File.join(Stand.place(digest), "checks", asking, name.tr("/", "-"))
+
+  def asking = @asking ||= Digest::SHA256.hexdigest(Dir.glob("test/**/*.rb", base: ROOT).sort.grep_v(%r{\Atest/(?:rules|stand|watch)}).map { |file| File.binread(File.join(ROOT, file)) }.join)[0, 16]
+
+  def check
+    digest = Made.here
+    return unless text(Stand.result(digest)).start_with?("stand: passed\n")
+
+    name = CHECKS.find { |one| !File.file?(ended_at(digest, one)) } or return
+    tree = File.join(held, "tree")
+    return unless copy(tree) == digest
+
+    ended = ended_at(digest, name)
+    FileUtils.mkdir_p(File.dirname(ended))
+    began = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    system(environment.merge("CRUBY_SOURCE" => inputs.fetch("cruby"), "GENERATOR_WORK" => nil), inputs.fetch("ruby"), File.join(tree, "test", "#{name}.rb"), in: File::NULL, out: "#{ended}.log", err: [:child, :out])
+    seconds = (Process.clock_gettime(Process::CLOCK_MONOTONIC) - began).round
+    File.write(ended, "#{name}: #{$?.success? ? "passed" : "FAILED"}, #{$?.exitstatus ? "exit #{$?.exitstatus}" : "signal #{$?.termsig}"}, #{seconds}s, #{ended}.log\ngenerator: #{digest}\n")
+  end
+
   def clear(digest)
     kept = [digest, last["generator"], Stand.held(Stand::FILE)["generator"]]
     Dir.glob(File.join(held, "*", "output")).each { |output| FileUtils.rm_rf(output) unless kept.include?(File.basename(File.dirname(output))) }
@@ -104,7 +152,7 @@ class Watch
 
   def environment
     ENV.keys.grep(/\A(?:BUNDLE|BUNDLER|GEM|RUBY)/).to_h { |name| [name, nil] }.merge(
-      "PATH" => [File.dirname(inputs.fetch("ruby")), *inputs["lean"], "/usr/bin", "/bin"].join(":"), "CHECK_CACHE" => inputs.fetch("cache"), "PICORUBY_REVISION" => inputs.fetch("revision"), "GENERATOR_WORK" => inputs["work"]
+      "PATH" => [File.dirname(inputs.fetch("ruby")), *inputs["lean"], "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(":"), "CHECK_CACHE" => inputs.fetch("cache"), "PICORUBY_REVISION" => inputs.fetch("revision"), "GENERATOR_WORK" => inputs["work"]
     )
   end
 
@@ -149,6 +197,7 @@ end
 
 if $PROGRAM_NAME == __FILE__
   exit(Watch.wait(Integer(ARGV.fetch(1)))) if ARGV.first == "wait"
+  exit(Watch.keep) if ARGV.first == "keep"
   words = $stdin.tty? ? "" : $stdin.read
   exit(Watch.new(words.strip.empty? ? {} : JSON.parse(words)).run)
 end

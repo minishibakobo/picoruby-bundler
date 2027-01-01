@@ -71,11 +71,12 @@ class Place
   def initialize(work)
     @work = work
     @root = File.join(work, "repository")
-    %w[bin fixed lib/generator test/names test/rules test/stand].each { |name| FileUtils.mkdir_p(File.join(@root, name)) }
+    %w[bin fixed lib/generator test/names test/apps test/rules test/stand].each { |name| FileUtils.mkdir_p(File.join(@root, name)) }
     %w[lib/generator/made.rb lib/generator/pin.rb cruby.pin test/stand.rb test/stand/steps.rb test/watch.rb].each { |file| FileUtils.cp(File.join(Made::ROOT, file), File.join(@root, file)) if File.file?(File.join(Made::ROOT, file)) }
     put("bin/generate", GENERATE)
     put("test/names/check.rb", CHECK)
     put("test/rules/one.rb", RULES)
+    { "apps/run" => 1, "unknown" => 0, "repeat" => 0 }.each { |name, code| put("test/#{name}.rb", "puts \"the log of #{name}\", ENV.fetch(\"CRUBY_SOURCE\")\nexit(#{code})\n") }
     put("fixed/told", "first")
     %w[app made rubygems cruby picoruby].each { |name| FileUtils.mkdir_p(File.join(work, name)) }
     File.write(File.join(work, "made", "one"), "")
@@ -295,6 +296,45 @@ try("a wait in which nothing changes ends, and says so") do |place|
   place.hook
   told = IO.popen([RbConfig.ruby, File.join(place.root, "test", "watch.rb"), "wait", "1"], err: [:child, :out], &:read)
   expect("#{$?}: #{told}", $?.exitstatus == 0 && told.include?("nothing changed"))
+end
+
+def kept(place)
+  keeper = Process.spawn(RbConfig.ruby, File.join(place.root, "test", "watch.rb"), "keep", in: File::NULL, out: File::NULL, err: File::NULL)
+  yield keeper
+ensure
+  Process.kill("KILL", keeper) && Process.wait(keeper) rescue nil
+end
+
+def soon(seconds = 30)
+  ends = Process.clock_gettime(Process::CLOCK_MONOTONIC) + seconds
+  sleep(0.1) until (told = yield) || Process.clock_gettime(Process::CLOCK_MONOTONIC) > ends
+  told
+end
+
+try("the keeper runs Rails and then the three checks by itself, and the exit status decides") do |place|
+  kept(place) do
+    checks = soon { Dir.glob(File.join(place.root, ".git", "stand", "*", "checks", "*", "{apps-run,unknown,repeat}")).then { |list| list if list.size == 3 } }
+    expect("three checks ended: #{place.runs}", checks)
+    told = checks.to_h { |file| [File.basename(file), File.read(file)] }
+    expect(told, told["apps-run"].start_with?("apps/run: FAILED, exit 1,") && told["unknown"].start_with?("unknown: passed, exit 0,"))
+    expect("the log", File.read("#{checks.first}.log").include?(File.join(place.work, "cruby")))
+    first, second = place.hook, place.hook
+    expect("both results come to a session: #{first} #{second}", first.last.include?("stand: passed") && second.first == 2 && second.last.include?("apps/run: FAILED") && second.last.include?("repeat: passed"))
+    expect("and no more", place.hook == [0, ""])
+  end
+end
+
+try("a change comes before the checks, one keeper is enough, and a version that fails is not checked") do |place|
+  kept(place) do
+    expect("the first ran", soon { place.runs.include?("end first") })
+    place.put("fixed/told", "test-kept")
+    expect("the change ran: #{place.runs}", soon { place.runs.include?("end test-kept") })
+    other = Process.spawn(RbConfig.ruby, File.join(place.root, "test", "watch.rb"), "keep")
+    expect("the second one ends", soon(5) { Process.wait2(other, Process::WNOHANG) }&.last&.success?)
+    digest = soon { Dir.glob(File.join(place.root, ".git", "stand", "*", "result")).find { |file| File.read(file).include?("stopped: test") } }
+    sleep(3)
+    expect("no check of it", Dir.glob(File.join(File.dirname(digest), "checks", "**", "*")).empty?)
+  end
 end
 
 chosen = TESTS.select { |name, _| ARGV.empty? || name.include?(ARGV.first) }
