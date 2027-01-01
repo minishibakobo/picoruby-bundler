@@ -116,6 +116,7 @@ void side_open(void);
 void side_forked(void);
 int side_lead(void (*body)(word *error), word *error);
 int side_ended(word *error);
+void side_error_lend(word v);
 void root_ended(void);
 void side_waits(const char *const *names);
 void side_titles(const char *const *names, const char *const *titles);

@@ -514,7 +514,6 @@ side_ended(word *error)
     mrb_task *task = child ? child : chief;
     if (passed_over || !task || !mrb_exception_p(task->result)) return 0;
     *error = kept(task->result);
-    mrb->c->errinfo = mrb_obj_ptr(task->result);
     return 1;
 }
 

@@ -649,6 +649,16 @@ side_ending(word v, int status)
 }
 
 void side_raise(word v) { mrb_exc_raise(mrb, value(v)); }
+void
+side_error_lend(word v)
+{
+    static struct RObject *lent;
+    struct RObject *held = mrb->c->errinfo;
+    if (held != lent) lent = NULL;
+    if (held && held != lent) return;
+    mrb->c->errinfo = lent = mrb_exception_p(value(v)) ? mrb_obj_ptr(value(v)) : NULL;
+}
+
 void side_raise_named(const char *klass, const char *text) { mrb_raise(mrb, mrb_class_get(mrb, klass), text); }
 void side_argument_count(long given, int least, int most) { mrb_argnum_error(mrb, given, least, most); }
 void side_no_memory(void) { mrb_exc_raise(mrb, mrb_obj_value(mrb->nomem_err)); }

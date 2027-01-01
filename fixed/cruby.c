@@ -1189,7 +1189,13 @@ far_stack_drop(const struct stack *stack)
     releasing--;
 }
 
-#define AWAY(expression) (settle(), (expression))
+static void
+error_lend(void)
+{
+    if (ready) side_error_lend(out(rb_errinfo()));
+}
+
+#define AWAY(expression) (settle(), error_lend(), (expression))
 #define BACK(result) back(result)
 
 static word
@@ -2719,6 +2725,7 @@ far_call(struct call *call)
     leaps = leap;
     frame_leave(&frame, result);
     if (error && ready) rb_set_errinfo(held);
+    error_lend();
     if (error) side_raise(result);
     return result;
 }
