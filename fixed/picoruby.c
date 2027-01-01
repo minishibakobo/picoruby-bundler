@@ -649,14 +649,31 @@ side_ending(word v, int status)
 }
 
 void side_raise(word v) { mrb_exc_raise(mrb, value(v)); }
+static struct lent { struct mrb_context *context; struct RObject *error; struct lent *next; } *lents;
+
 void
 side_error_lend(word v)
 {
-    static struct RObject *lent;
-    struct RObject *held = mrb->c->errinfo;
-    if (held != lent) lent = NULL;
-    if (held && held != lent) return;
-    mrb->c->errinfo = lent = mrb_exception_p(value(v)) ? mrb_obj_ptr(value(v)) : NULL;
+    struct RObject *given = mrb_exception_p(value(v)) ? mrb_obj_ptr(value(v)) : NULL;
+    struct lent **place = &lents, *held;
+    while (*place && (*place)->context != mrb->c) place = &(*place)->next;
+    held = *place;
+    if (!held && !given) return;
+    if (mrb->c->errinfo && (!held || mrb->c->errinfo != held->error)) return;
+    mrb->c->errinfo = given;
+    if (held && held->error == given) return;
+    if (given) mrb_gc_register(mrb, mrb_obj_value(given));
+    if (held) mrb_gc_unregister(mrb, mrb_obj_value(held->error));
+    if (!held) {
+        held = *place = mrb_malloc_simple(mrb, sizeof(struct lent));
+        if (!held) side_no_memory();
+        held->context = mrb->c;
+        held->next = NULL;
+    }
+    held->error = given;
+    if (given) return;
+    *place = held->next;
+    mrb_free(mrb, held);
 }
 
 void side_raise_named(const char *klass, const char *text) { mrb_raise(mrb, mrb_class_get(mrb, klass), text); }

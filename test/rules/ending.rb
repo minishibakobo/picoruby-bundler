@@ -28,3 +28,17 @@ Case.same("what runs at the end of a program sees the error that the one before 
   at_exit { raise "NAME 2" }
   raise "NAME 1"
 RUBY
+
+Case.same("an error that was lent goes back also when what it was lent to rescues one of its own", <<~RUBY)
+  $stderr = File.open(File::NULL, "w")
+  at_exit { p $!.message }
+  at_exit do
+    begin
+      raise "NAME 3"
+    rescue => error
+      [error].each { |one| p one.message, $!.message }
+    end
+    raise "NAME 2"
+  end
+  raise "NAME 1"
+RUBY
