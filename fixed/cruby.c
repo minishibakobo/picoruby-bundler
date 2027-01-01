@@ -1006,7 +1006,7 @@ view_close(struct view *view)
       default: {
         VALUE flags = ((struct RBasic *)BODY(view))->flags;
         if (flags & RUBY_FL_FREEZE) side_freeze(view->object);
-        if (!view->lasts && (flags & MARKS) != view->marks) {
+        if (view->kind != KIND_FOREIGN && !view->lasts && (flags & MARKS) != view->marks) {
             struct RBasic *half = (struct RBasic *)BODY(half_open(view->object));
             half->flags = (half->flags & ~(view->marks & ~flags)) | (flags & MARKS);
             view->marks = flags & MARKS;
@@ -1042,6 +1042,8 @@ root_view(VALUE v, size_t size)
     if (!view && ours(v)) {
         view = foreign(v);
         touch(view);
+        if (side_frozen(v)) ((struct RBasic *)BODY(view))->flags |= RUBY_FL_FREEZE;
+        else if (!gathering && !releasing) await(view);
         return (void *)BODY(view);
     }
     if ((view ? size > view->size : size > sizeof(struct RBasic)) && side_heir_p(v)) return root_note(v, size);
@@ -2437,7 +2439,7 @@ root_named(VALUE klass, _Bool *lasting)
 VALUE root_looked(VALUE obj, ID name, VALUE missing) { return side_variable_p(outward(obj), far_name(name)) ? in(side_variable(outward(obj), far_name(name))) : missing; }
 VALUE root_removed(VALUE obj, ID name, VALUE missing) { return side_variable_p(outward(obj), far_name(name)) ? in(side_variable_remove(outward(obj), far_name(name))) : missing; }
 VALUE rb_ivar_defined(VALUE obj, ID name) { return TRUTH(side_variable_p(outward(obj), far_name(name))); }
-VALUE rb_ivar_set(VALUE obj, ID name, VALUE val) { word v = outward(obj), held = outward(val); uint32_t far = far_name(name); settle(); side_variable_set(v, far, held); return val; }
+VALUE rb_ivar_set(VALUE obj, ID name, VALUE val) { word v = outward(obj), held = outward(val); uint32_t far = far_name(name); settle(); if (SPECIAL_CONST_P(obj) || side_frozen(v)) rb_error_frozen_object(obj); side_variable_set(v, far, held); return val; }
 void rb_copy_generic_ivar(VALUE clone, VALUE obj) { side_variable_copy(outward(clone), outward(obj)); }
 
 struct walking {
@@ -2450,6 +2452,7 @@ static int
 walking_step(uint32_t name, word held, void *data)
 {
     struct walking *walking = data;
+    if (side_kind(held) == KIND_FOREIGN && side_foreign(held) && ((struct view *)side_foreign(held))->lasts) return 0;
     if (!walking->stopped) walking->stopped = walking->body(near_name(name), in(held), walking->data) == ST_STOP;
     return 0;
 }
