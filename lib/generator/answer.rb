@@ -1,5 +1,6 @@
 require_relative "unit"
 require_relative "telling"
+require_relative "walking"
 
 class Answer
   Fact = Struct.new(:name, :source, :text, :methods, :whole)
@@ -52,8 +53,8 @@ class Answer
 
   def self.plain(text) = text[/\{.*\z/m].scan(Unit::TOKEN).reject { |word| word.match?(/\A\s/) }.join(" ")
 
-  def initialize(units, owners, makers, opened, contents, shapes, given, methods, instants, summaries, signs)
-    @summaries, @signs = summaries, signs
+  def initialize(units, owners, makers, opened, contents, shapes, given, methods, instants, summaries, signs, yields)
+    @summaries, @signs, @yields = summaries, signs, yields
     @instants = instants
     @kinds = contents
     @direct = methods.select(&:direct)
@@ -205,7 +206,8 @@ class Answer
   def tellings
     telling = @telling = Telling.new(@summaries, @owners, @given, @signs)
     @marked = telling.marks
-    telling.facts { |method, name| callee(@near.fetch(method).first, name) }.each do |piece, text, methods|
+    walking = Walking.new(@summaries, @owners, @given, @signs, @yields)
+    [telling, walking].flat_map { |rule| rule.facts { |method, name| callee(@near.fetch(method).first, name) } }.each do |piece, text, methods|
       @facts[piece.name] ||= Fact.new(piece.name, piece.source, text, methods) unless @owners[piece.name] || piece.source.match?(@opened)
     end
   end
@@ -269,11 +271,11 @@ class Answer
       calls(body(piece)).each do |name, list|
         other = callee(piece, name)
         next unless other && other.name != piece.name && !@given[name] && result(other) == result(piece) && list.size == names(other).size
-        next unless list.first(own.size) == own && list.drop(own.size).any? && list.drop(own.size).all? { |item| item.match?(/\A\d+\z/) }
+        next unless list.first(own.size) == own && list.drop(own.size).all? { |item| item.match?(/\A\d+\z/) }
 
         guard = names(other).drop(own.size).zip(list.drop(own.size)).map { |word, value| "#{word} == #{value}" }.join(" && ")
         call = "#{piece.name}(#{names(other).first(own.size).join(", ")});"
-        (roads[other] ||= []) << (result(piece) == "void" ? "if (#{guard}) { #{call} return; }" : "if (#{guard}) return #{call}")
+        (roads[other] ||= []) << (result(piece) == "void" ? "if (#{guard.empty? ? 1 : guard}) { #{call} return; }" : "if (#{guard.empty? ? 1 : guard}) return #{call}")
       end
     end
     roads.each { |other, texts| @facts[other.name] ||= Fact.new(other.name, other.source, texts.uniq.join(" "), []) }

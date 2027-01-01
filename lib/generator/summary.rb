@@ -196,5 +196,7 @@ class Summaries
 
   def names = @first.keys
 
+  def each = @places.each_with_index { |list, place| list.each_key { |name| (found = of(place, name)) && yield(found) } }
+
   def place(name) = @first[name]
 end

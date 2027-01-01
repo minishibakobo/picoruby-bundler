@@ -86,7 +86,7 @@ class Core
     makers = units.flat_map { |_, unit| unit.functions.flat_map { |piece| piece.text.scan(MAKER).flatten } }.uniq
     given_names = given.to_h { |name| [name, true] }
     summaries = Summaries.new(Crew.map(@cruby.files) { |_, file| Summary.taken(file, @cruby.flags) })
-    answer = Answer.new(units.map(&:last), owners, makers, Core.opened, @tags - closed - [base], Unit.preprocess(File.join(FIXED, "shapes.c"), flags), given_names, @native.methods, @picoruby.maker.named.keys.map { |name| "rb_c#{name}" }, summaries, Telling.marks(File.join(FIXED, "marks.c"), @cruby.flags))
+    answer = Answer.new(units.map(&:last), owners, makers, Core.opened, @tags - closed - [base], Unit.preprocess(File.join(FIXED, "shapes.c"), flags), given_names, @native.methods, @picoruby.maker.named.keys.map { |name| "rb_c#{name}" }, summaries, Telling.marks(File.join(FIXED, "marks.c"), @cruby.flags), yields)
     @standers = standers(units, answer.standers)
     @types = types(units, answer.types)
     pass(units, answer)
@@ -139,6 +139,11 @@ class Core
     @asked = symbols(%w[picoruby.o], "U")
     @sought = symbols(%w[cruby.o ordinary.o], "U")
     symbols(OBJECTS, "TDBRC")
+  end
+
+  def yields
+    side = File.read(File.join(FIXED, "cruby.c"))
+    [side.scan(/^VALUE (\w+)\(VALUE (\w+)\) \{[^\n]* yield\(1, &\)/).map(&:first), side.scan(/^VALUE (\w+)\(int (\w+), const VALUE \*(\w+)\) \{ return yield\(, \); \}/).map(&:first)]
   end
 
   def self.base = File.read(PRELUDE)[/^struct (\w+);/, 1]
@@ -790,8 +795,9 @@ class World
       unit.guided += more
     end
     @inner = unit.functions.select { |piece| piece.origin != main && piece.origin.to_s.match?(/\.(?:c|inc|def)\z/) && piece.text.match?(/\A[^{]*\bstatic\b/) }.map(&:name)
+    landing = landing(unit, main)
     unit.pieces.each do |piece|
-      next if piece.kind == :pragma
+      next if piece.kind == :pragma || landing.include?(piece)
 
       other = piece.origin.to_s.match?(/\.(?:c|inc|def)\z/) && piece.origin != main && %i[function variable].include?(piece.kind)
       unit.drop(piece) if other && !passed(piece, given, &seen)
@@ -808,6 +814,25 @@ class World
     found = SHELL.match(flat) or return text
     left = "#{found.pre_match}#{found[:body]}#{found.post_match}"
     left.gsub(/(?<=[;{}])[^;{}()=]*\b#{found[:state]};/, "").gsub(/(?<=[;{}])[^;{}()=]*\b#{found[:own]} = [^;{}]*;/, "")
+  end
+
+  JUMPS = /\b\w*(?:set|long)jmp\s*\(/
+  FRAME = /\A[^{]*\brb_control_frame_t\b|\brb_(?:iseq|cref)_t\b|\bcfp\b[\s)]*(?:->|\+|-|\[)|\brb_control_frame_struct\b[^;]*\)\s*->/
+
+  def landing(unit, main)
+    all = unit.functions.select { |piece| piece.text.match?(/\A[^{(]*\b#{piece.name}\s*\((?!\s*\*)/) }.to_h { |piece| [piece.name, piece] }
+    held = all.select { |_, piece| piece.origin != main && piece.origin.to_s.match?(/\.(?:c|inc|def)\z/) }
+    words = all.transform_values { |piece| piece.text[/\{.*/m].to_s.scan(/\b[A-Za-z_]\w*\b/).uniq }
+    jumps = all.select { |_, piece| piece.text.match?(JUMPS) }.keys
+    parts = held.transform_values do |piece|
+      found = [piece]
+      found.each { |item| found.concat(words[item.name].filter_map { |word| held[word] } - found) }
+    end
+    still = parts.select { |_, found| found.none? { |item| item.text.match?(FRAME) } }
+    leaps = still.select { |_, found| found.any? { |item| ([item.name] + words[item.name]).intersect?(jumps) } }
+    starts = held.values.select { |piece| piece.text.match?(Core::START) && piece.text.include?("\"") && words[piece.name].intersect?(leaps.keys) }
+    shown = leaps.reject { |name, _| held[name].text.match?(/\A[^{]*\bstatic\b/) }.keys
+    [*starts, *(shown | starts.flat_map { |piece| words[piece.name] & still.keys }).flat_map { |name| still[name] }].uniq
   end
 
   def passed(piece, given)

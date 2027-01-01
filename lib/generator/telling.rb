@@ -285,7 +285,7 @@ class Telling
       when :done then "{ root_own#{given}; return; }"
       when :kept then "{ root_own#{given}; return #{own}; }"
       when :number then item.count.zero? ? "return root_count(#{label}, #{own});" : return
-      when :undef then "return root_present#{given};"
+      when :undef then "{ int lost __attribute__((aligned(8))) = 0; unsigned long none(unsigned long one, unsigned long more, int count, const unsigned long *list, unsigned long block) { *(int *)(more & ~1UL) = 1; return #{@marks[:nil]}; } unsigned long got = root_with#{given.delete_suffix(")")}, (void *)none, (unsigned long)&lost | 1); return lost ? #{@marks[:undef]} : got; }"
       when :truth then "return root_truth#{given}#{" ? #{fixed.last.first} : 0" if fixed.any? { |_, value| value.positive? }};"
       when :found
         return unless has && out

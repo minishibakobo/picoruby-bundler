@@ -1590,34 +1590,7 @@ block_new(rb_block_call_func_t body, VALUE extra)
     return side_block((void *)body, outward(extra), now->call ? now->call->name : side_intern("", 0), given());
 }
 
-static VALUE
-missing(VALUE yielded, VALUE extra, int argc, const VALUE *argv, VALUE block)
-{
-    *(int *)(extra & ~(VALUE)1) = 1;
-    return Qnil;
-}
-
-VALUE
-root_present(void *body, VALUE self, int argc, const VALUE *argv)
-{
-    int lost __attribute__((aligned(8))) = 0;
-    VALUE result = own_with(body, self, argc, argv, block_new(missing, (VALUE)&lost | 1));
-    return lost ? Qundef : result;
-}
-
-struct walk {
-    int (*step)(VALUE, VALUE, VALUE);
-    VALUE data;
-    char *gone;
-    long at, room, count;
-    int over;
-} __attribute__((aligned(8)));
-
-struct walked {
-    void *body;
-    VALUE self;
-    struct walk *walk;
-};
+VALUE root_with(void *body, VALUE self, int argc, const VALUE *argv, void *turn, VALUE data) { return own_with(body, self, argc, argv, block_new((rb_block_call_func_t)turn, data)); }
 
 VALUE rb_block_proc(void) { rb_need_block(); return in(given()); }
 VALUE rb_obj_is_proc(VALUE v) { return TRUTH(side_block_p(outward(v))); }

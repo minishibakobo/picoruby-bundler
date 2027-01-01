@@ -14,7 +14,7 @@ extern int root_asks(unsigned long);
 extern unsigned long root_ask(unsigned long, const char *, int, const unsigned long *);
 extern int root_truth(void *, unsigned long, int, const unsigned long *);
 extern long root_count(void *, unsigned long);
-extern unsigned long root_present(void *, unsigned long, int, const unsigned long *);
+extern unsigned long root_with(void *, unsigned long, int, const unsigned long *, void *, unsigned long);
 extern const unsigned long root_none;
 extern void root_native(const char *, void *, int);
 extern unsigned long root_local(int);
