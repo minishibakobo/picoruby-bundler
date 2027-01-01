@@ -6,12 +6,16 @@ def ways(name, body, more = "")
   unit = Unit.new(<<~C)
     typedef unsigned long VALUE;
     typedef unsigned long ID;
-    struct #{name}_box { VALUE in; };
+    struct #{name}_box { VALUE in; VALUE *at; };
     enum { #{name}_NONE = 4 };
     ID #{name}_word(VALUE);
     VALUE #{name}_path(VALUE);
     void #{name}_put(VALUE own, ID word, VALUE held);
     VALUE #{name}_get(VALUE own, ID word);
+    VALUE #{name}_gives(VALUE own, ID word, VALUE held);
+    void #{name}_long(VALUE own, ID word, long count);
+    long #{name}_size(VALUE own, ID word, VALUE held);
+    int #{name}_count(VALUE);
     static void #{name}_other(void) { #{more} }
     static VALUE #{name}_method(VALUE self, VALUE word, VALUE held)
     #{body}
@@ -36,6 +40,11 @@ Case.plain("a method that does more or hands on less tells nothing of the functi
     "{ #{name}_put(self, #{name}_word(word), held + 1); return #{name}_NONE; }",
     "{ ((struct #{name}_box *)held)->in = held; #{name}_put(self, #{name}_word(word), held); return #{name}_NONE; }",
     "{ *(VALUE *)held = held; #{name}_put(self, #{name}_word(word), held); return #{name}_NONE; }",
+    "{ *((struct #{name}_box *)&held)->at = held; #{name}_put(self, #{name}_word(word), held); return #{name}_NONE; }",
+    "{ #{name}_gives(self, #{name}_word(word), held); return #{name}_NONE; }",
+    "{ #{name}_long(self, #{name}_word(word), held); return #{name}_NONE; }",
+    "{ return (VALUE)#{name}_size(self, #{name}_word(word), held); }",
+    "{ #{name}_put(self, #{name}_count(word), held); return #{name}_NONE; }",
     "{ return #{name}_get(self, #{name}_word(word)); }"
   ].map { |body| Case.expect([], ways(name, body)) }.all?
 end
