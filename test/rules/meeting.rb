@@ -12,6 +12,17 @@ Case.same("whether a constant is there is told as true and false", <<~RUBY)
   p Object.const_defined?(:Made), Object.const_defined?(:Lost), Made.const_defined?(:Inner), Made.const_defined?(:Made, false), Object.const_defined?("Made::Inner")
 RUBY
 
+Case.same("what CRuby sets at start to be loaded later is there", <<~RUBY)
+  p Object.constants.filter_map { |name| [name, Object.autoload?(name)] if Object.autoload?(name) }.sort
+RUBY
+
+Case.try("a RubyGem that was built for CRuby is not one for PicoRuby, and those built for it are found") do |joined, name|
+  Case.expect(["[false, true]\n[]\n", 0], joined.run(<<~RUBY))
+    p [RUBY_PLATFORM, "ruby"].map { |one| Gem::Platform.match_gem?(Gem::Platform.new(one), "#{name}") }
+    p Gem::Specification.select { |one| one.extensions.any? && !one.default_gem? && !File.exist?(one.gem_build_complete_path) }.map(&:name)
+  RUBY
+end
+
 Case.same("a number that one side keeps in the word and the other in an object is the same on both", <<~RUBY, <<~C)
   given = [Float::INFINITY, -Float::INFINITY, -0.0, 0.0, Float::NAN, Float::MAX, Float::MIN, 5e-324, 1.5e-154, 1e200, 1.7272337110188893e-77, 2.0**-256, 2.0**257]
   given.each { |one| p [one, -one, NAME(one), one.infinite?, one.nan?, [one].pack("G").unpack1("H*"), { one => 1 }[one], one.eql?(NAME(one))] }
@@ -27,10 +38,3 @@ RUBY
   }
   void Init_NAME(void) { rb_gc_register_address(&kept); kept = rb_float_new(HUGE_VAL); rb_define_global_function("NAME", NAME, 1); }
 C
-
-Case.try("a RubyGem that was built for CRuby is not one for PicoRuby, and those built for it are found") do |joined, name|
-  Case.expect(["[false, true]\n[]\n", 0], joined.run(<<~RUBY))
-    p [RUBY_PLATFORM, "ruby"].map { |one| Gem::Platform.match_gem?(Gem::Platform.new(one), "#{name}") }
-    p Gem::Specification.select { |one| one.extensions.any? && !one.default_gem? && !File.exist?(one.gem_build_complete_path) }.map(&:name)
-  RUBY
-end

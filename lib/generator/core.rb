@@ -19,6 +19,7 @@ require_relative "half"
 require_relative "frameless"
 require_relative "native"
 require_relative "passing"
+require_relative "through"
 require_relative "unit"
 
 class Core
@@ -36,6 +37,7 @@ class Core
   CLASS = /\b(\w+)\s*=\s*\(*\w+\s*\([^;"]*"\w+"[\s)]*,\s*\(*\s*([A-Za-z_]\w*)[\s)]*[,;]/
   MAKER = /\brb_define_alloc_func\s*\(\s*\w+\s*,\s*(\w+)\s*\)/
   ALIAS = /__attribute__\s*\(\(\s*(?:__)?alias(?:__)?\s*\(\s*"(\w+)"\s*\)\s*\)\)/
+  NAMED = /,\s*(?:\w+\s*)?\(*\s*"((?:[^"\\]|\\.)+)"\s*\)*\s*,\s*\(*\s*(\w+)\s*\)*\s*,\s*\(*\s*\d+\s*\)/
   START = /\A\s*(?:static\s+)?void\s+\w+\s*\(\s*void\s*\)\s*\{/
 
   def initialize(cruby, picoruby, work)
@@ -121,6 +123,7 @@ class Core
     reach.begins = units.flat_map { |_, unit| unit.functions.flat_map { |piece| piece.source.to_s.scan(/"initialize"[\s)]*,\s*\(?(\w+)/).flatten } }.uniq
     pieces = units.flat_map { |object, unit| unit.functions.select(&:source).map { |piece| [[object, piece.name], piece] } }.to_h
     reach.owned(@picoruby.maker.made.first.map { |name| name.delete_suffix("_class") }) { |key, place| pieces[key] && answer.unwraps?(pieces[key], place) }
+    through(units, reach, sources, pieces)
     @native.shut = @native.methods.flat_map(&:bodies).uniq.select { |name| pieces.keys.any? { |key| key.last == name && reach.never?(key) } }
     @shut = reach.shut
     @whole = whole(units, reach)
@@ -552,6 +555,18 @@ class Core
       part.text = part.text.sub(/\b#{name}\s*(?<round>\((?:[^()]|\g<round>)*\))/) { "(root_inner(), root_inner_end(#{$&}))" }
       piece.state[1].text = "{ extern void root_inner(void); extern unsigned long root_inner_end(unsigned long);"
       unit.assemble(piece)
+    end
+  end
+
+  def through(units, reach, sources, pieces)
+    told = sources.flat_map { |source| source.scan(NAMED) }.to_h { |name, inner| [inner, name] }
+    stuck = units.to_h { |object, unit| [unit, unit.functions.filter_map { |piece| piece.name if piece.source && told[piece.name] && @owners[piece.name] && reach.stuck?([object, piece.name]) }] }
+    Crew.map(stuck.to_a) { |unit, names| Through.new(unit, names).ways }.flatten.each do |way|
+      piece = pieces.find { |(object, name), _| name == way.target && reach.stuck?([object, name]) }&.last or next
+      own, *rest = Answer.parameters(piece.source).map(&:first)
+      given = way.kinds.drop(1).zip(rest).map { |kind, word| kind == "ID" ? "rb_id2sym(#{word})" : word }
+      call = "root_ask(#{own}, #{told[way.method].dump}, #{given.size}, (const unsigned long[]){#{[*given, 0].join(", ")}})"
+      @facts[piece.name] ||= Answer::Fact.new(piece.name, piece.source, "if (root_asks(#{own})) #{way.result == "void" ? "{ #{call}; return; }" : "return #{call};"}", [])
     end
   end
 
