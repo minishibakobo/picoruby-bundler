@@ -16,13 +16,18 @@ Case.plain("what CRuby begins is found by where it is called, whatever it is cal
         {void Init_#{name}_two(void); Init_#{name}_two();};
         #{name}_last();
     }
-    void #{name}_around(void)
+    int #{name}_around(void)
     {
+        int n = 8;
+        if (n == 9) return 0;
         #{name}_sets();
-        #{name}_center();
+        do { if (n) { #{name}_center(); n = 9; } } while (0);
+        return n;
     }
     void #{name}_builtin(void)
     {
+        int n = 10;
+        if (n) n = 11;
         {void Init_#{name}_three(void); Init_#{name}_three();};
         #{name}_late();
     }
