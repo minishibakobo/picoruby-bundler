@@ -27,3 +27,10 @@ RUBY
   }
   void Init_NAME(void) { rb_gc_register_address(&kept); kept = rb_float_new(HUGE_VAL); rb_define_global_function("NAME", NAME, 1); }
 C
+
+Case.try("a RubyGem that was built for CRuby is not one for PicoRuby, and those built for it are found") do |joined, name|
+  Case.expect(["[false, true]\n[]\n", 0], joined.run(<<~RUBY))
+    p [RUBY_PLATFORM, "ruby"].map { |one| Gem::Platform.match_gem?(Gem::Platform.new(one), "#{name}") }
+    p Gem::Specification.select { |one| one.extensions.any? && !one.default_gem? && !File.exist?(one.gem_build_complete_path) }.map(&:name)
+  RUBY
+end

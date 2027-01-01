@@ -1,5 +1,6 @@
 class Library
   NATIVE = ".#{RbConfig::CONFIG.fetch("DLEXT")}"
+  OTHER = "-picoruby"
   PREFIX = RbConfig::CONFIG.fetch("prefix")
   PLACES = %w[rubylibdir rubyarchdir].map { |name| RbConfig::CONFIG.fetch(name).delete_prefix("#{PREFIX}/") }
 
@@ -7,6 +8,7 @@ class Library
 
   def write
     PLACES.each { |place| copy(place) }
+    File.write(File.join(@output, PLACES.last, "rbconfig.rb"), "\nRbConfig::CONFIG[\"arch\"] += #{OTHER.dump}\n", mode: "a")
   end
 
   def extend(built)

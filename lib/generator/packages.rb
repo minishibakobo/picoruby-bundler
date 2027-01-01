@@ -65,7 +65,7 @@ class Packages
   def list(home) = Dir.glob("**/*", base: home).select { |file| File.file?(File.join(home, file)) }.sort
 
   def bring(home, file)
-    path = File.join(@home, file)
+    path = File.join(@home, file.sub(%r{\Aextensions/#{Regexp.escape(Gem::Platform.local.to_s)}/}) { "extensions/#{Gem::Platform.new(RbConfig::CONFIG.fetch("arch") + Library::OTHER)}/" })
     FileUtils.mkdir_p(File.dirname(path))
     FileUtils.cp(File.join(home, file), path)
   end
