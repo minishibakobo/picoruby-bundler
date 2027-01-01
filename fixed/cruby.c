@@ -2475,6 +2475,8 @@ void *
 root_closed(VALUE self, const void *type)
 {
     int i;
+    struct view *half = half_find(outward(self));
+    if (half && half->size >= sizeof(struct RTypedData) && (((struct RBasic *)BODY(half))->flags & T_MASK) == T_DATA && ((struct RTypedData *)BODY(half))->type) return NULL;
     for (i = 0; root_types[i]; i++)
         if ((!type || root_types[i][0] == type) && *(const VALUE *)root_types[i][1] && RTEST(rb_obj_is_kind_of(self, *(const VALUE *)root_types[i][1]))) {
             VALUE path = rb_class_path(*(const VALUE *)root_types[i][1]);
