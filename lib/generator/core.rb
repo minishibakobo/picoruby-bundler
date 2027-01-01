@@ -227,7 +227,6 @@ class Core
     unit.whole { |piece| start?(piece) }
     unit.soften
     unit.trim(flags_plain)
-    unread(object, unit, @facts.keys.select { |name| ruled[name] && !kept[name]&.text.to_s.include?(@facts[name].text) })
     save(object, unit)
     unit
   end
@@ -299,6 +298,7 @@ class Core
     make(object, unit, owners)
     unit.trim(flags_plain)
     kept = unit.functions.to_h { |piece| [piece.name, piece] }
+    unread(object, unit, @facts.keys.select { |name| ruled[name] && !kept[name]&.text.to_s.include?(@facts[name].text) })
     save(object, unit)
     unit
   end
