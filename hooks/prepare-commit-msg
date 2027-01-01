@@ -1,0 +1,5 @@
+#!/usr/bin/env ruby
+require_relative "../test/stand"
+
+told = Stand.note(Stand.staged).flat_map { |key, value| ["--trailer", "#{key}: #{value}"] }
+exec("git", "interpret-trailers", "--in-place", "--if-exists", "replace", "--trim-empty", *told, ARGV.fetch(0))

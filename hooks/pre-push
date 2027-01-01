@@ -1,0 +1,11 @@
+#!/usr/bin/env ruby
+require_relative "../test/stand"
+
+$stdin.each_line do |line|
+  _, commit, = line.split
+  next if commit.match?(/\A0+\z/)
+
+  note = Stand.note(Stand.committed(commit))
+  abort("#{commit}: run test/stand.rb before the push") if note.fetch("stand") == "not run"
+  abort("#{commit}: its message does not have the result of test/stand.rb") unless (Stand.lines(note) - Stand.git("log", "-1", "--format=%B", commit).lines(chomp: true)).empty?
+end
