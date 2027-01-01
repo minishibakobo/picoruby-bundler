@@ -272,7 +272,6 @@ side_closed(const char *name)
     return closed_place + (size_t)i * CLOSED_SIZE;
 }
 
-void side_stack_check(void) { mrb_c_stack_check(mrb); }
 word side_scoped(enum scoped which) { return mrb_vm_svar_get(mrb, which == SCOPED_LINE ? MRB_SVAR_LASTLINE : MRB_SVAR_BACKREF).w; }
 void side_scoped_set(enum scoped which, word v) { mrb_vm_svar_set(mrb, which == SCOPED_LINE ? MRB_SVAR_LASTLINE : MRB_SVAR_BACKREF, value(v)); }
 
@@ -1152,28 +1151,6 @@ strand_of(mrb_value fiber)
     return mrb_nil_p(held) ? NULL : DATA_PTR(held);
 }
 
-word
-side_strand_new(word body)
-{
-    static mrb_value wrap;
-    mrb_value fiber, inner, given = value(body);
-    struct RData *data;
-    struct strand *made;
-    if (!mrb_test(wrap)) {
-        wrap = mrb_load_string(mrb, "->(held) { ->(*given) { held.call(*given) } }");
-        mrb_gc_register(mrb, wrap);
-    }
-    inner = mrb_funcall_argv(mrb, wrap, mrb_intern_lit(mrb, "call"), 1, &given);
-    fiber = mrb_funcall_with_block(mrb, mrb_obj_value(mrb_class_get(mrb, "Fiber")), mrb_intern_lit(mrb, "new"), 0, NULL, inner);
-    data = mrb_data_object_alloc(mrb, mrb->object_class, NULL, &strand_type);
-    made = mrb_calloc(mrb, 1, sizeof(*made));
-    data->data = made;
-    made->fiber = fiber;
-    made->given = made->told = mrb_nil_value();
-    mrb_iv_set(mrb, fiber, mrb_intern_lit(mrb, "__strand__"), mrb_obj_value(data));
-    return kept(fiber);
-}
-
 static void
 strand_turn(struct strand *held, const char *name)
 {
@@ -1288,8 +1265,6 @@ side_strand_yield(int argc, const word *argv)
     swapcontext(&held->here, &held->back);
     return kept(RARRAY_LEN(held->given) == 1 ? RARRAY_PTR(held->given)[0] : RARRAY_LEN(held->given) ? held->given : mrb_nil_value());
 }
-
-word side_strand_now(void) { return kept(mrb_funcall_argv(mrb, mrb_obj_value(mrb_class_get(mrb, "Fiber")), mrb_intern_lit(mrb, "current"), 0, NULL)); }
 
 int
 side_strand_alive(word fiber)

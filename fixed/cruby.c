@@ -1461,7 +1461,6 @@ rb_backref_set(VALUE v)
 }
 
 VALUE rb_lastline_get(void) { return in(side_scoped(SCOPED_LINE)); }
-int ruby_stack_check(void) { side_stack_check(); return 0; }
 void rb_lastline_set(VALUE v) { side_scoped_set(SCOPED_LINE, outward(v)); }
 
 static VALUE
@@ -1847,8 +1846,6 @@ strand_begin(void (*step)(void *), void *data, word end)
     frame_leave(&frame, side_constant(KIND_NIL));
 }
 
-VALUE rb_fiber_new(rb_block_call_func_t func, VALUE data) { return in(BACK(AWAY(side_strand_new(side_block((void *)func, outward(data), 0, side_constant(KIND_NIL)))))); }
-VALUE rb_fiber_current(void) { return in(side_strand_now()); }
 VALUE rb_fiber_alive_p(VALUE fiber) { return TRUTH(side_strand_alive(outward(fiber))); }
 
 VALUE
