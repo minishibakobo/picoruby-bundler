@@ -564,10 +564,11 @@ class Core
   def wrapped_types(units)
     units.flat_map do |_, unit|
       held = unit.pieces.select { |piece| piece.kind == :variable }.to_h { |piece| [piece.name, piece] }
+      made = unit.functions.flat_map { |piece| piece.source.to_s.scan(CLASS).map(&:first) }.uniq
       unit.functions.flat_map { |piece| piece.source.to_s.scan(WRAPPED) }.uniq.filter_map do |home, type|
-        next unless held[home] && held[type]
+        next unless made.include?(home) && held[home] && held[type]
 
-        label = "root_typed_#{type}"
+        label = "root_typed_#{type}_#{home}"
         next label if held[label]
 
         unit.pieces << (held[label] = Unit::Piece.new("const void *const #{label}[] = { &#{type}, &#{home} };", :variable, label, held[type].origin))
