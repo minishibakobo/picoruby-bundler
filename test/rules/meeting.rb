@@ -52,6 +52,14 @@ Case.try("a frame of PicoRuby has no instruction sequence of CRuby, and that is 
   RUBY
 end
 
+Case.same("an object of a class that CRuby owns has an id of its own that stays", <<~RUBY)
+  one = Struct.new(:a).new([1])
+  id = one.object_id
+  one.instance_variable_set(:@more, 2)
+  p one.object_id == id, one.dup.object_id == id, one.clone.object_id == id, one.dup.instance_variables, one.clone.instance_variable_get(:@more), ObjectSpace.respond_to?(:_id2ref)
+  p one.frozen?, one.freeze.object_id == id, Struct.new(:a).new(1).freeze.object_id.class
+RUBY
+
 Case.same("an empty String has a place also when it is a copy", <<~RUBY)
   one = "".clone
   p one, one.size, "".dup.clone.length, File.read("/dev/null").clone, (one << "a")

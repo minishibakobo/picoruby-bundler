@@ -23,6 +23,7 @@ require_relative "through"
 require_relative "unit"
 
 class Core
+  SIZED = "root_sized_"
   LACK = "root_lacks_"
   MAKE = "root_making_"
   TURN = "root_turned_"
@@ -163,10 +164,12 @@ class Core
 
   def self.shut(piece, tags)
     piece.source ||= piece.text if %i[tag type].include?(piece.kind)
-    if piece.kind == :tag then piece.text = "struct #{piece.name};" if tags.include?(piece.name)
+    if piece.kind == :tag then piece.text = ["struct #{piece.name};", (piece.text.sub(/\bstruct\b(.*?)\b#{piece.name}\b/m) { "struct#{$1}#{SIZED}#{piece.name}" } if closed.include?(piece.name))].compact.join("\n") if tags.include?(piece.name)
     elsif piece.kind == :type && piece.text =~ /\Atypedef\s+struct\s+(\w+)\s*\{/ && tags.include?($1) then piece.text = "typedef struct #{$1} #{piece.name};"
     end
   end
+
+  def self.sized(text) = text.gsub(/\b(?:sizeof|__builtin_offsetof)\s*\(\s*struct\s+(?=(?:#{closed.join("|")})\b(?!\s*\*))/) { |head| head + SIZED }
 
   def self.open(piece, casts)
     values = piece.text.scan(/\bVALUE\s+(\w+)/).to_h { |name,| [name, true] }
@@ -218,7 +221,7 @@ class Core
         next
       end
       piece.text = piece.text.gsub(idle) { "#{$1};" } if idle.is_a?(Regexp)
-      piece.text = frameless.fold(piece.text)
+      piece.text = Core.sized(frameless.fold(piece.text))
       turn(piece)
       unit.segment(piece)
       Core.open(piece, casts) unless piece.origin == PRELUDE
