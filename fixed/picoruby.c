@@ -71,7 +71,7 @@ static int
 foreign_step(mrb_state *state, struct RBasic *object, void *data)
 {
     struct RData *held = (struct RData *)object;
-    if (!mrb_object_dead_p(state, object) && object->tt == MRB_TT_CDATA && held->type == &foreign_type && held->data) ((void (*)(void *))data)(held->data);
+    if (object->tt == MRB_TT_CDATA && held->type == &foreign_type && held->data) ((void (*)(void *))data)(held->data);
     return MRB_EACH_OBJ_OK;
 }
 
