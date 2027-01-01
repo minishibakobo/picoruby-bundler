@@ -1,9 +1,6 @@
 require_relative "unit"
 
 class Native
-  ROW = /\.\w+\s*=\s*\d+\s*<\s*0\s*\?[^:]*:\s*"(?<name>\w+)"\s*,\s*\.\w+\s*=\s*\(void\s*\*\)\s*(?:\(\w+\)\s*)?(?<body>\w+)\s*,\s*\.\w+\s*=\s*(?<count>\d+)/
-  LOAD = /\b\w+\s*\(\s*"(?<file>\w+)"\s*,\s*(?<table>\w+)\s*\)\s*;/
-  LOCAL = /\b(\w+)\s*=\s*\w+->\w+->\w+\s*\[\s*-\s*\d+\s*\]\s*;/
   INLINE = /\b(?:cexpr|cstmt|cconst)!\z/
   DOOR = "$__core"
 
@@ -15,28 +12,15 @@ class Native
   attr_reader :context
   attr_writer :shut
 
-  def initialize(units, machine, root)
+  def initialize(units, machine, root, types)
     @root = root
     lost = machine.flat_map(&:functions).to_h { |piece| [piece.name, true] }
     @rows, @locals, @starts = {}, {}, {}
     functions = units.flat_map(&:functions)
-    functions.each do |piece|
-      found = piece.text.match(LOAD) or next
-      rows = piece.text.to_enum(:scan, ROW).map { $~ }
-      next unless piece.text.match?(/\b#{found[:table]}\s*\[\s*\]\s*=\s*\{/) && File.file?(path(found[:file]))
-
-      @rows[found[:file]] = rows.to_h { |row| [row[:name], row[:body]] }
-      piece.text = piece.text.sub(LOAD) { rows.map { |row| "root_native(\"#{Native.label(found[:file], row[:name])}\", (void *)#{row[:body]}, #{row[:count]});" }.join(" ") }
-      @starts[found[:file]] = piece.name
-    end
+    functions.each { |piece| load(piece) }
     bodies = @rows.values.flat_map(&:values).to_h { |name| [name, true] }
-    functions.each do |piece|
-      next unless bodies[piece.name] && piece.text.match?(LOCAL)
-
-      names = @locals[piece.name] = piece.text.scan(LOCAL).flatten
-      piece.text = piece.text.gsub(LOCAL) { "#{$1} = root_local(#{names.index($1)});" }
-    end
-    @context = context_of(units, functions.lazy.filter_map { |piece| piece.text[/\A[^{(]*\(\s*struct\s+(\w+)\s*\*/, 1] if bodies[piece.name] }.first)
+    functions.each { |piece| local(piece) if bodies[piece.name] }
+    @context = context_of(functions, types, functions.lazy.filter_map { |piece| types.pointed(piece.parameters[0].type) if bodies[piece.name] && piece.parameters.any? }.first)
     @order = ordered(functions)
     @receiver, @opening = callers
     @order.reject! { |file| @rows.fetch(file, {}).any? && @starts[file] && lost[@starts[file]] }
@@ -65,16 +49,38 @@ class Native
 
   def path(file) = File.join(@root, "#{file}.rb")
 
-  def context_of(units, kind)
-    return unless kind
+  def load(piece)
+    call = piece.body.calls.find { |node| node.given.size == 2 && node.given[0].kind == :StringLiteral && node.given[1].home&.init&.kind == :InitListExpr } or return
+    file = call.given[0].value[1..-2]
+    rows = call.given[1].home.init.kids.filter_map { |row| row(row) }
+    return unless File.file?(path(file))
 
-    alias_name = units.lazy.flat_map(&:pieces).filter_map { |item| item.text[/\Atypedef\s+struct\s+#{kind}\s+(\w+)\s*;/, 1] || (item.text[/\Atypedef\s+struct\s+#{kind}\s*\{.*\}\s*(\w+)\s*;/m, 1]) if item.kind == :type }.first
-    units.flat_map(&:functions).filter_map { |item| item.text[/\A(?!static)[^{]*\b(?:struct\s+#{kind}|#{alias_name || kind})\s*\*\s*(\w+)\s*\(\s*void\s*\)/, 1] }.min
+    @rows[file] = rows.to_h { |name, body, _| [name, body] }
+    piece.pen.put(call, rows.map { |name, body, count| "root_native(\"#{Native.label(file, name)}\", (void *)#{body}, #{count})" }.join("; "))
+    @starts[file] = piece.name
   end
 
+  def row(row)
+    words, places = %i[StringLiteral DeclRefExpr].map { |kind| row.each.find { |node| node.kind == kind && (kind == :StringLiteral || node[:of] == :FunctionDecl) } }
+    return unless words && places
+
+    count = row.kids.select { |node| node.value.is_a?(Integer) && node.from > places.from }.min_by(&:from)
+    [words.value[1..-2], places.name, count.value]
+  end
+
+  def local(piece)
+    found = piece.body.all(:VarDecl).select { |decl| decl.init&.kind == :ArraySubscriptExpr && decl.init.kids[0].kind == :MemberExpr && decl.init.kids[0].kids[0].kind == :MemberExpr && decl.init.kids[1].then { |index| index.kind == :UnaryOperator && index.name == "-" } }
+    return if found.empty?
+
+    @locals[piece.name] = found.map(&:name)
+    found.each_with_index { |decl, index| piece.pen.put(decl.init, "root_local(#{index})") }
+  end
+
+  def context_of(functions, types, kind) = kind && functions.select { |piece| !piece.static? && piece.parameters.empty? && types.pointed(piece.result.split.then { |words| (words - %w[static inline]).join(" ") }) == kind }.map(&:name).min
+
   def ordered(functions)
-    idle = functions.select { |piece| piece.text.match?(/\A[^{]*\{\s*\}\s*\z/) }.map(&:name)
-    calls = functions.map { |piece| piece.text.scan(/void\s+(\w+)\s*\(\s*void\s*\)\s*;\s*\1\s*\(\s*\)\s*;/).flatten }
+    idle = functions.select { |piece| piece.body.kids.empty? }.map(&:name)
+    calls = functions.map { |piece| piece.body.each.flat_map { |node| node.kids.each_cons(2).filter_map { |step, call| call.called if step.kind == :DeclStmt && call.called && step.kids[0].kind == :FunctionDecl && step.kids[0].name == call.called && call.given.empty? } } }
     calls.map { |list| (list - idle).filter_map { |name| known(name) } }.max_by(&:size).to_a.uniq
   end
 

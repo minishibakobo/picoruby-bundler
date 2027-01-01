@@ -6,10 +6,6 @@ class Telling
   THING = 2**40
   MOST = 2**64
 
-  def self.marks(file, flags)
-    Summary.taken(file, flags).filter_map { |name, part| [name[/\Amark_(\w+)\z/, 1].to_sym, Summary.made(name, part).roads.first.told] if name.start_with?("mark_") }.to_h
-  end
-
   def initialize(summaries, owners, given, marks)
     @summaries, @owners, @given, @marks = summaries, owners, given, marks
   end
@@ -72,7 +68,7 @@ class Telling
   end
 
   def nameless?(road)
-    road.known.any? { |told, yes| told.is_a?(Array) && told[0] == :op && told[3] == 0 && (told[1] == "==") == yes && told[2].is_a?(Array) && told[2][0] == :call && seen(told[2][2])&.result.to_s.match?(/\bID\z/) }
+    road.known.any? { |told, yes| told.is_a?(Array) && told[0] == :op && told[3] == 0 && (told[1] == "==") == yes && told[2].is_a?(Array) && told[2][0] == :call && seen(told[2][2])&.result.to_s.then { |type| type == "ID" } }
   end
 
   def opens?(name, place)
@@ -160,13 +156,13 @@ class Telling
     when :out then item[3] ? named(item[3], own, count) : [:other]
     when :call
       words = item.drop(3).map { |word| named(word, own, count) }.select { |word| word.is_a?(Array) && word[0] == :arg }
-      words.size == 1 && seen(item[2])&.result.to_s.match?(/\bID\z/) ? [:id, words[0][1]] : [:other]
+      words.size == 1 && seen(item[2])&.result.to_s.then { |type| type == "ID" } ? [:id, words[0][1]] : [:other]
     else [:other]
     end
   end
 
   def way(uses, target)
-    kind = target.result.to_s.sub(/\A(?:static|inline|const| )+/, "")
+    kind = target.result.delete_prefix("const ")
     bare = uses.all? { |road, _| road.told.nil? || road.told.is_a?(Integer) || (road.told.is_a?(Array) && road.told[0] == :given) }
     bare &&= uses.map { |road, _| road.told }.uniq.size == 1
     return (:done if bare) if kind == "void"
@@ -182,7 +178,7 @@ class Telling
   end
 
   def one(road, step, kind, flag)
-    none, some = kind == "VALUE" && !flag ? [@marks[:undef], [@marks[:nil], THING]] : [0, flag ? [flag] : kind == "_Bool" ? [1] : [1, 2, 256, 2**31 - 1]]
+    none, some = kind == "VALUE" && !flag ? [@marks[:undef], [@marks[:nil], THING]] : [0, flag ? [flag] : %w[_Bool bool].include?(kind) ? [1] : [1, 2, 256, 2**31 - 1]]
     empty = holds?(road, step, none)
     full = some.all? { |value| holds?(road, step, value) }
     if kind == "VALUE" && !flag
@@ -211,7 +207,7 @@ class Telling
   def within?(item, step) = item == step || (item.is_a?(Array) && item.any? { |inner| within?(inner, step) })
 
   def number?(told, step, kind)
-    return false if kind.match?(/\*|\b(?:VALUE|ID|_Bool|double|float|struct|union)\b/)
+    return false if kind.include?("*") || Tree::Type.words(kind).intersect?(%w[VALUE ID _Bool bool double float struct union])
 
     value(told, [], step, 1) == @marks[:one] && value(told, [], step, 1000) == @marks[:many]
   end
@@ -254,7 +250,7 @@ class Telling
   def facts
     list.group_by(&:target).filter_map do |name, told|
       piece = yield(told.first.method, name) or next
-      text = lines(told, Answer.parameters(piece.source).map(&:first)) or next
+      text = lines(told, piece.given) or next
       [piece, text, told.map(&:method)]
     end
   end

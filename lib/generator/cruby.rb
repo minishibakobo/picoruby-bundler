@@ -26,7 +26,7 @@ class Cruby
 
   def files
     objects = @plan.grep(/\bar\b.*#{Regexp.escape(@archive)}/).join.split(@archive, 2).last.split.grep(/\.o\z/)
-    objects.uniq.filter_map { |object| [object, source(lines[object])] if lines[object] }
+    objects.uniq.filter_map { |object| [object, source(lines[object])] if lines[object] }.select { |_, file| file.end_with?(".c") }
   end
 
   def libraries = @libraries ||= [*variable("MAINLIBS").split, "-lc"]

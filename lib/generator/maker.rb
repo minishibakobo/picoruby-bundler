@@ -1,58 +1,32 @@
-require_relative "answer"
-require_relative "unit"
-
 class Maker
-  attr_reader :source
+  ALLOCATE = "mrb_obj_alloc"
 
-  def initialize(source) = @source = source
-
-  ALLOCATE = /\b(?:MRB_OBJ_ALLOC|mrb_obj_alloc)\z/
-
-  def machine = @machine ||= Dir.glob(File.join(@source, "mrbgems", "**", "src", "vm.c")).map { |file| File.dirname(file) }.min_by(&:size)
+  def initialize(built) = @built = built
 
   def made
     @made ||= begin
-      pieces = Dir.glob(File.join(machine, "*.c")).sort.flat_map { |file| File.binread(file).gsub(%r{/\*.*?\*/}m, "").gsub(/^\s*#.*$/, "").scan(/^(\w+)\s*(\((?:[^(){};]|\([^(){};]*\))*\))\s*\{(.*?)^\}/m) }
-      routes = pieces.flat_map { |name, head, body| Answer.calls(body).flat_map { |given, list| found(given, list) }.map { |type, home| [name, head, type, home] } }
-      open = routes.filter_map { |name, head, type, home| (place = words(head).index(home)) && [name, place, type] }
+      functions = @built.machine.flat_map { |part| part.functions.select { |function| function.told == true } }
+      routes = functions.flat_map { |function| function.calls.filter_map { |name, list| [function.name, *list[1, 2]] if name == ALLOCATE } }
+      open = routes.filter_map { |name, type, home| [name, home[1], type] if home&.first == :given && type }
       loop do
-        more = pieces.flat_map { |name, head, body| Answer.calls(body).flat_map { |given, list| open.filter_map { |inner, place, type| (at = words(head).index(list[place].to_s.strip)) && [name, at, type] if inner == given } } }
+        more = functions.flat_map { |function| function.calls.flat_map { |name, list| open.filter_map { |inner, place, type| [function.name, list[place][1], type] if inner == name && list[place]&.first == :given } } }
         break if (more - open).empty?
 
         open |= more
       end
-      types = pieces.flat_map { |_, head, body| Answer.calls(body).flat_map { |given, list| open.filter_map { |inner, place, type| type if inner == given && type.match?(/\AMRB_TT_\w+\z/) && list[place] && !words(head).include?(list[place].strip) && list[place].strip != "NULL" } } }
-      texts = Dir.glob(File.join(machine, "*.c")).sort.map { |file| File.binread(file).gsub(%r{/\*.*?\*/}m, "") }
-      fields = texts.flat_map { |text| Answer.calls(text.gsub("\\\n", " ")).flat_map { |name, list| found(name, list).filter_map { |_, home| home[/\A\(?mrb\)?\s*->\s*(\w+)\z/, 1] } } } | instant
+      types = functions.flat_map { |function| function.calls.flat_map { |name, list| open.filter_map { |inner, place, type| type[1] if inner == name && type[0] == :far && list[place] && list[place][0] != :given } } }
+      fields = routes.filter_map { |_, _, home| home[1] if home&.first == :field } | instant
       [fields.uniq.sort, types.uniq.sort]
     end
   end
 
-  def instant
-    @instant ||= File.binread(File.join(machine, "..", "include", "mruby", "class.h"))[/^mrb_class\s*\(.*?^\}/m].to_s.scan(/return\s+mrb\s*->\s*(\w+)\s*;/).flatten.uniq
-  end
+  def instant = @instant ||= @built.machine.flat_map(&:functions).select { |function| function.name == "mrb_class" }.flat_map { |function| function.told.is_a?(Array) ? function.told : [] }.uniq
 
-  def named
-    texts = Dir.glob(File.join(machine, "*.c")).sort.map { |file| File.binread(file) }
-    instant.filter_map { |field| (name = texts.lazy.filter_map { |text| text[/mrb->#{field}\s*=[^;]*?\bMRB_SYM\s*\(\s*(\w+)\s*\)/, 1] }.first) && [name, field] }.to_h
-  end
+  def named = @named ||= instant.filter_map { |field| (name = @built.machine.flat_map(&:sets).assoc(field)&.last) && [name, field] }.to_h
 
-  def givers(flags)
-    @givers ||= Dir.glob(File.join(machine, "*.c")).sort.select { |file| File.binread(file).match?(/\b(?:#{named.values.join("|")})\b/) }.flat_map do |file|
-      unit = Unit.preprocess(file, flags)
-      kinds = unit.pieces.filter_map { |piece| piece.text.match(/\Atypedef\s+([\w\s]+?)\s+(\w+)\s*;\z/)&.captures }.to_h(&:reverse)
-      unit.functions.flat_map do |piece|
-        first, second, *more = Answer.parameters(piece.text)
-        next [] if second.nil? || more.any? || !first.last.match?(/\bmrb_state\s*\*/) || piece.text.match?(/\A[^{]*\bstatic\b/)
-
-        kind = second.last[/\A(.*?)\s*\b#{second.first}\z/m, 1].to_s.strip
-        kind = kinds[kind] while kinds[kind]
-        Answer.calls(piece.text[/\{.*/m]).flat_map { |name, list| found(name, list) }.filter_map { |_, home| (field = home[/->\s*(\w+)\z/, 1]) && [[field, kind], piece.name] }
-      end
+  def givers
+    @givers ||= @built.machine.flat_map(&:functions).select { |function| function.told == true && !function.static && function.kinds.size == 2 && function.kinds[0] == "struct mrb_state *" }.flat_map do |function|
+      function.calls.filter_map { |name, list| [[list[2][1], function.kinds[1]], function.name] if name == ALLOCATE && list[2]&.first == :field }
     end.reverse.to_h
   end
-
-  def found(name, list) = name.match?(ALLOCATE) && list.size == 3 ? [[list[1].strip, list[2].strip]] : []
-
-  def words(head) = head[1..-2].split(",").map { |item| item[/(\w+)\s*(?:\[\s*\])?\s*\z/, 1] }
 end

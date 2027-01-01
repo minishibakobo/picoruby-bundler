@@ -1,12 +1,11 @@
 class Recipe
   Part = Data.define(:name, :features, :brings, :runs)
 
-  DEFINED = /\bmrb_define_(class|module)(?:_id)?\s*\(\s*\w+\s*,\s*(?:MRB_SYM\(\s*(\w+)\s*\)|"(\w+)")/
   NAMES = %w[MRB_USE_ALL_SYMBOLS MRB_USE_DEBUG_HOOK].freeze
   LOADER = File.expand_path("../../fixed/loader", __dir__)
 
-  def initialize(tree, cruby, library, names, flags, program = nil)
-    @tree, @cruby, @library, @names, @flags, @program = tree, cruby, library, names, flags, program
+  def initialize(tree, library, names, flags, program = nil, built = nil, types = [])
+    @tree, @library, @names, @flags, @program, @built, @types = tree, library, names, flags, program, built, types
   end
 
   def text
@@ -31,18 +30,25 @@ class Recipe
 
         build.gem #{LOADER.dump}
         build.linker.flags << "-rdynamic" << #{@names.map { |name| "-Wl,-u,#{name}" }.join(" ").dump}
-        at_exit { File.write(#{@flags.dump}, Dir.chdir(MRUBY_ROOT) { [build.cc.command, *build.cc.all_flags].join(" ") }) }
+        at_exit do
+          require "mruby/compile_commands"
+          MRuby::CompileCommands.write
+          File.write(#{@flags.dump}, Dir.chdir(MRUBY_ROOT) { [build.cc.command, *build.cc.all_flags].join(" ") })
+        end
       end
     RUBY
   end
 
   def late
+    return [] unless @built
+
     parts.select { |part| @library.clashes?(part.brings) || part.features.any? { |feature| @library.brings?(feature, part.brings.map(&:last)) } }.map(&:name)
   end
 
   def kinds
-    table = Dir.glob(File.join(@cruby, "*.c")).sort.filter_map { |file| File.binread(file)[/\bchar \w+\[\]\[\d+\] = \{(.*?)\};/m, 1] }.map { |text| text.scan(/"(\w+)"/).flatten }.find { |words| (words & %w[nil true false]).size == 3 } || []
-    names = table - brings(vm).map(&:last) - File.read(File.join(vm, "include", "mruby.h")).scan(/\bstruct RClass \*(\w+)_class;/).flatten.map(&:capitalize)
+    return [] unless @built
+
+    names = @types - brings(vm).map(&:last) - @built.machine.first.fields.filter_map { |name, type| name.delete_suffix("_class").capitalize if type == "struct RClass *" && name.end_with?("_class") }
     parts.select { |part| (part.brings.map(&:last) & names).any? }.map(&:name)
   end
 
@@ -50,24 +56,25 @@ class Recipe
 
   def programs = parts.select { |part| part.runs && (@program.nil? || part.name.end_with?("-#{@program}")) }.map(&:name).uniq
 
-  def vm = Dir.glob(File.join(@tree, "**", "include", "mruby.h")).sort.first.then { |file| File.dirname(file, 2) }
+  def vm = File.dirname(@built.machine.first.file, 2)
 
   def original = File.join(@tree, "build_config", "default.rb")
 
   def parts
     @parts ||= begin
-      words = Dir.glob(File.join(@tree, "**", "mrbgem.rake")).sort.to_h { |file| [file, calls(Ruby::Prism.parse_file(file).value).filter_map { |call| string(call) }] }
+      held = Dir.glob(File.join(@tree, "**", "mrbgem.rake")).sort.to_h { |file| [file, calls(Ruby::Prism.parse_file(file).value)] }
+      words = held.transform_values { |list| list.filter_map { |call| string(call) } }
       names = words.keys.map { |file| File.basename(File.dirname(file)) }
       words.map do |file, list|
         name = File.basename(File.dirname(file))
-        Part.new(name, [name[/-(.*)/, 1], *(list - names)].compact, brings(File.dirname(file)), File.read(file).match?(/\bbins\s*<</))
+        Part.new(name, [name[/-(.*)/, 1], *(list - names)].compact, brings(File.dirname(file)), held[file].any? { |call| call.name == :<< && call.receiver.is_a?(Ruby::Prism::CallNode) && call.receiver.name == :bins })
       end
     end
   end
 
   def brings(place)
     written = Dir.glob(File.join(place, "mrblib", "**", "*.rb")).sort.flat_map { |file| tops(Ruby::Prism.parse_file(file).value) }
-    defined = Dir.glob(File.join(place, "src", "**", "*.c")).sort.flat_map { |file| File.binread(file).scan(DEFINED).map { |kind, *words| [kind, words.compact.first] } }
+    defined = @built ? @built.parts.select { |part| part.file.start_with?(File.join(place, "src", "")) }.flat_map(&:brings) : []
     (written + defined).uniq
   end
 

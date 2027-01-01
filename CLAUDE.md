@@ -90,7 +90,7 @@ outside: read, never changed
 +-- CRuby        its source and headers, and the library installed with it
 +-- PicoRuby     its source: VM, compiler, its own values
 |   +-- mrbgems  inside PicoRuby, each directory with an mrbgem.rake
-+-- tools        the CRuby at hand that runs things, gcc, make, rake
++-- tools        the CRuby at hand that runs things, gcc, clang, make, rake
 
 picoruby-bundler: the only place where a hand writes
 +-- bin/ lib/         the rules
@@ -152,7 +152,7 @@ A RubyGem and an mrbgem differ in where they are, in the C API they are written 
 ## Work
 
 - Write tools in Ruby or Shell. Write no comments in code. Reasons go in the commit message.
-- Read code structure with Prism.
+- Read code by its syntax tree, in the generator and in a script that is thrown away alike: Ruby with Prism, C with `Tree` of `lib/generator/tree.rb`, which runs the preprocessor of gcc and the parser of clang. A pattern on text finds what is written in one way and misses or mistakes the rest without a word, and a rule on top of it is wrong in silence. Use `grep` to look in logs and for names of files. What the tree cannot read stops the generation with the file and the line.
 - A long run whose steps are fixed (`bin/generate`, a build of CRuby, PicoRuby or a RubyGem, a whole conversion, the checks) goes to a haiku subagent in the background. It gets the command, the file for all output and the file for the exit status, and it decides and fixes nothing. The main session does not wait for it with `sleep` or a loop, also not for a run it put in the background itself. It does other work that touches no file of the run, or ends its turn. A session that waits reads no correction, so work goes on in the wrong direction, and long output in it is wasted.
 - Before each push, read the whole diff again and answer these. What fails is put right first. When an unfinished state is pushed, what fails stands in the commit message.
   1. Does each line added to `fixed/` meet both (a) and (b), and why?

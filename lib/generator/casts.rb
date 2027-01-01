@@ -1,151 +1,136 @@
 require_relative "unit"
 
-class Casts
-  BYTES = /\A\(\s*(?:(?:const|unsigned|volatile)\s+)*char\s*\*\s*\)\z/
-  WORD = /\A[A-Za-z_]\w*\z/
-  KIND = /\A\s*(?:(?:const|volatile|struct|union|enum|unsigned|signed|long|int|short|char|void|double|float|_Bool|restrict|__restrict)\s*|\w+(?:_t|_struct)\b\s*|VALUE\s*|ID\s*)[\w\s*]*\z/
+class Types
+  attr_reader :records, :names
 
-  def self.tags(units, base, made: false)
-    texts = units.flat_map { |unit| unit.pieces.select { |piece| %i[tag type].include?(piece.kind) } }.map(&:text).uniq
-    found = [*base, *(marked(units, texts) if made)].to_h { |name| [name, true] }
+  def initialize(units)
+    @records, @names, @texts, @enums = {}, {}, {}, []
+    units.each do |unit|
+      unit.pieces.each do |piece|
+        piece.nodes&.each do |node|
+          @enums.concat(node.all(:EnumDecl)) if %i[EnumDecl RecordDecl].include?(node.kind)
+          if node.kind == :RecordDecl && node[:full] && node.name && !@records[node.name] then @records[node.name], @texts[node.name] = node, piece
+          elsif node.kind == :TypedefDecl && !@names[node.name] then @names[node.name], @records[node.name] = piece.nodes.find { |one| one.kind == :RecordDecl && one[:full] && one.name.nil? } ? [node.type, piece.record] : [node.type, nil]
+          end
+        end
+      end
+    end
+    @records.compact!
+  end
+
+  def constant(name)
+    @constants ||= @enums.each_with_object({}) do |node, all|
+      last = -1
+      node.kids.each { |kid| all[kid.name] ||= last = kid.kids.find { |one| one.value.is_a?(Integer) }&.value || last + 1 if kid.kind == :EnumConstantDecl }
+    end
+    @constants[name]
+  end
+
+  def text(tag) = @texts[tag]&.then { |piece| "#{piece.tree.of(@records[tag])};" }
+
+  def tag(type)
+    bare = Tree::Type.bare(type)
+    return bare.delete_prefix("struct ") if bare.start_with?("struct ")
+
+    inner = @names[bare] or return
+    @records[bare] ? bare : plain(inner) && tag(inner)
+  end
+
+  def pointed(type)
+    inner = Tree::Type.pointed(type)
+    inner && tag(inner)
+  end
+
+  def first_of(type)
+    bare = Tree::Type.bare(type)
+    bare = @names[bare] while plain(type) && @names[bare] && @names[bare] != bare
+    return bare if plain(type)
+
+    tag = pointed(type)
+    tag ? "struct #{tag} *" : type
+  end
+
+  def function?(type)
+    return false if type.include?("(unnamed ") || type.include?("(anonymous ")
+    return true if type.include?("(")
+
+    bare = type.delete_suffix("*").strip
+    @names[bare] && !bare.start_with?("struct ") ? function?(@names[bare]) : false
+  end
+
+  def array?(type)
+    return true if type.end_with?("]")
+
+    @names[type] ? array?(@names[type]) : false
+  end
+
+  def members(tag) = (@members ||= {})[tag] ||= @records[tag].then { |record| record ? record.kids.select { |kid| kid.kind == :FieldDecl && kid.name }.map { |kid| [kid.name, pointed(kid.type), kid] } : [] }
+
+  def first(tag) = @records[tag]&.kids&.find { |kid| kid.kind == :FieldDecl }
+
+  def plain(type) = !type.match?(/[*(\[]/)
+end
+
+class Casts
+  def self.tags(types, base)
+    found = base.to_h { |name| [name, true] }
     loop do
       size = found.size
-      texts.each do |text|
-        first = text[/\{\s*(?:const\s+)?struct\s+(\w+)\s+\w+\s*;/m, 1]
-        next unless first && found[first]
-
-        [text[/\bstruct\s+(?:__attribute__\s*\(\(.*?\)\)\s*)?(\w+)\s*\{/m, 1], (text[/\}\s*(\w+)\s*;\s*\z/, 1] if text.match?(/\A(?:__extension__\s*)?typedef\b/))].compact.each { |name| found[name] = true }
-      end
-      texts.each { |text| found[$2] = true if text =~ /\Atypedef\s+(?:const\s+)?struct\s+(\w+)\s+(\w+)\s*;\z/ && found[$1] }
+      types.records.each_key { |name| (first = types.first(name)) && types.plain(first.type) && found[types.tag(first.type)] && found[name] = true }
+      types.names.each { |name, type| found[name] = true if types.plain(type) && found[types.tag(type)] }
       return found.keys if found.size == size
     end
   end
 
-  def self.marked(units, texts)
-    heads = texts.filter_map { |text| text[/\bstruct\s+(\w+)\s*\{\s*(?:const\s+)?VALUE\s+flags\s*;/, 1] }
-    named = texts.filter_map { |text| [$2, $1] if text =~ /\Atypedef\s+(?:const\s+)?struct\s+(\w+)\s+(\w+)\s*;\z/ && heads.include?($1) }.to_h
-    makers = {}
-    casts = units.flat_map do |unit|
-      unit.functions.flat_map do |piece|
-        makers[piece.name] = true if piece.text.match?(/\A[^{(]*\bVALUE\s+#{piece.name}\s*\(/)
-        piece.text.scan(/\(\s*(?:const\s+)?(?:struct\s+)?(\w+)\s*(?:const\s*)?\*\s*\)\s*\(*\s*(\w+)\s*\(/)
-      end
-    end.uniq
-    casts.filter_map { |tag, maker| (named[tag] || (tag if heads.include?(tag))) if makers[maker] }.uniq
+  def self.marked(units, types)
+    makers = units.flat_map(&:functions).select { |piece| piece.result.split.last == "VALUE" }.to_h { |piece| [piece.name, true] }
+    casts = units.flat_map { |unit| unit.functions.flat_map { |piece| piece.body.all(:CStyleCastExpr).filter_map { |cast| types.pointed(cast.type) if makers[cast.kids[0].called] } } }.uniq
+    casts.select { |tag| (first = types.first(tag)) && first.name == "flags" && Tree::Type.bare(first.type) == "VALUE" }
   end
 
-  def self.heads(unit, base) = unit.pieces.filter_map { |piece| piece.text[/\{\s*(?:const\s+)?struct\s+#{base}\s+(\w+)\s*;/, 1] if %i[tag type].include?(piece.kind) }.uniq
+  def self.heads(types, tags, base) = tags.filter_map { |tag| (first = types.first(tag)) && types.plain(first.type) && types.tag(first.type) == base && first.name }.uniq
 
   def initialize(tags, noted, hidden = [], heads = [])
-    @head = /\A[\s)]*->\s*(?:#{heads.join("|")})\b/ if heads.any?
-    @hidden = hidden.to_h { |name| [name, true] }
-    @noted = noted.to_h { |name| [name, true] }
-    @beyond = /\A\s*\+\s*(?<past>(?:sizeof|__builtin_offsetof)\s*(?<round>\(\s*(?:struct\s+)?(?:#{tags.join("|")})\b(?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)))/
-    @passed = /(\b(?:struct\s+)?(?:#{tags.join("|")})\s*\*)(\s*(?:(?:const|restrict|__restrict)\s+)*\w+\s*=\s*)\(\s*(?:const\s+)?void\s*(?:const\s*)?\*\s*\)/
-    @open = /\A\(\s*(?:(?:const|volatile)\s+)*(?:struct\s+)?(#{tags.join("|")})\s*(?:const\s*)?\*\s*(?:(?:const|restrict|__restrict)\s*)*\)\z/
+    @tags, @noted, @hidden, @heads = [tags, noted, hidden, heads].map { |list| list.to_h { |name| [name, true] } }
   end
 
-  def rewrite(text, values = {})
-    @values = values
-    @words = text.gsub(@passed) { "#{$1}#{$2}(#{$1})" }.scan(Unit::TOKEN)
-    sequence(0, @words.size)
+  def rewrite(piece, pen)
+    above = {}.compare_by_identity
+    marks = piece.body.all(:CaseStmt).flat_map { |node| node.kids[0...-1].flat_map { |kid| kid.each.to_a } }.to_h { |node| [node, true] }.compare_by_identity
+    piece.body.trail { |node, list| above[node] = list.last }
+    above.each_key { |node| turn(node, above[node], pen) if node.cast? && !marks.key?(node) }
   end
 
   private
 
-  def sequence(from, to)
-    done = +""
-    place = from
-    while place < to
-      text, place = step(place, to)
-      done << text
+  def content(type) = Tree::Type.pointed(type)&.delete_prefix("struct ")&.then { |tag| tag if @tags[tag] }
+
+  def value?(node) = node.kind == :DeclRefExpr && %w[ParmVarDecl VarDecl].include?(node[:of].to_s) && Tree::Type.bare(node.type) == "VALUE" && !node.type.include?("*")
+
+  def turn(node, up, pen)
+    given = node.kids[0]
+    head = pen.tree.cut(node.from, given.outer).strip
+    if (tag = content(node.type))
+      return if number?(given)
+
+      size = @hidden[tag] ? 0 : up && up.kind == :MemberExpr && @heads[up.name] ? "sizeof(struct #{Core.base})" : "sizeof(#{node.type.delete_suffix("const").rstrip.delete_suffix("*").rstrip})"
+      pen.put(node, "(#{head}#{@noted[tag] ? "root_note" : "root_view"}((unsigned long)(", given, "), #{size}))")
+    elsif node.type == "VALUE"
+      pen.put(node, "root_name((unsigned long)(", given, "))") unless number?(given)
+    elsif Tree::Type.pointed(node.type).then { |kind| %w[char unsigned\ char].include?(kind) } && value?(given)
+      pen.put(node, "(#{head}root_view(", given, ", sizeof(struct #{Core.base}) + 1))")
+    elsif value?(given) && up&.kind == :BinaryOperator && up.name == "+" && up.kids[0].equal?(node) && beyond?(up.kids[1])
+      pen.put(node, "(#{head}root_view(", given, ", ", up.kids[1], " + 1))")
+    elsif node.type.end_with?(" *") && Tree::Type.bare(node.type) == "void" && up&.kind == :VarDecl && (tag = content(up.type))
+      kind = up.type.delete_suffix("const").delete_suffix("restrict").rstrip
+      pen.put(node, "((#{kind})#{@noted[tag] ? "root_note" : "root_view"}((unsigned long)(", given, "), #{@hidden[tag] ? 0 : "sizeof(#{kind.delete_suffix("*").rstrip})"}))") unless number?(given)
     end
-    done
   end
 
-  def step(place, to)
-    word = @words[place]
-    return [word, place + 1] unless word == "("
+  def number?(node) = node.kind == :IntegerLiteral || (node.kind == :UnaryOperator && node.name == "-" && node.kids[0].kind == :IntegerLiteral)
 
-    last = pair(place, to)
-    inner = @words[place..last].join
-    kind = inner.match(@open)
-    if inner.match?(BYTES) && (stop = operand(last + 1, to)) && @values[@words[(last + 1)...stop].join.delete("() ")]
-      return ["(#{inner}root_view(#{@words[(last + 1)...stop].join}, sizeof(struct #{Core.base}) + 1))", stop]
-    end
-    if inner[1..-2].match?(KIND) && !inner.include?("*") && (stop = operand(last + 1, to)) && @values[@words[(last + 1)...stop].join.delete("() ")] && (past = @words[stop...to].join[@beyond, :past])
-      return ["(#{inner}root_view(#{@words[(last + 1)...stop].join}, #{past} + 1))", stop]
-    end
-    if (kind || inner.match?(/\A\(\s*VALUE\s*\)\z/)) && (stop = operand(last + 1, to))
-      body = sequence(last + 1, stop)
-      return ["#{inner}#{body}", stop] if body.match?(/\A\s*\(*\s*-?\d\w*\s*\)*\s*\z/)
-      return ["(#{inner}#{@noted[kind[1]] ? "root_note" : "root_view"}((unsigned long)(#{body}), #{@hidden[kind[1]] ? 0 : @head&.match?(@words[stop, 12].join) ? "sizeof(struct #{Core.base})" : "sizeof(#{inner[1..-2].sub(/\*[^*]*\z/, "")})"}))", stop] if kind
-      return ["root_name((unsigned long)(#{body}))", stop]
-    end
-    ["(#{sequence(place + 1, last)})", last + 1]
-  end
-
-  def pair(place, to)
-    level = 0
-    place.upto(to - 1) do |index|
-      level += 1 if @words[index] == "("
-      level -= 1 if @words[index] == ")"
-      return index if level.zero?
-    end
-    to - 1
-  end
-
-  def skip(place, to)
-    place += 1 while place < to && @words[place].match?(/\A\s/)
-    place
-  end
-
-  def operand(place, to)
-    place = skip(place, to)
-    return if place >= to
-
-    word = @words[place]
-    if word.match?(/\A(?:&|\*|-|~|!|\+\+|--)\z/)
-      return if %w[& * -].include?(word) && place.positive? && false
-
-      return operand(place + 1, to)
-    end
-    if word == "("
-      last = pair(place, to)
-      inner = @words[(place + 1)...last].join
-      return operand(last + 1, to) || last + 1 if inner.match?(KIND)
-
-      return postfix(last + 1, to)
-    end
-    return operand_sizeof(place, to) if word == "sizeof"
-    return postfix(place + 1, to) if word.match?(WORD) || word.match?(/\A[\d"']/)
-
-    nil
-  end
-
-  def operand_sizeof(place, to)
-    after = skip(place + 1, to)
-    @words[after] == "(" ? pair(after, to) + 1 : after + 1
-  end
-
-  def postfix(place, to)
-    loop do
-      after = skip(place, to)
-      return place if after >= to
-
-      case @words[after]
-      when "(" then place = pair(after, to) + 1
-      when "["
-        level = 0
-        after.upto(to - 1) do |index|
-          level += 1 if @words[index] == "["
-          level -= 1 if @words[index] == "]"
-          break place = index + 1 if level.zero?
-        end
-      when "->", "." then place = skip(after + 1, to) + 1
-      when "++", "--" then place = after + 1
-      else return place
-      end
-    end
+  def beyond?(node)
+    asked = node[:asked]
+    asked && @tags[Tree::Type.bare(asked).delete_prefix("struct ")]
   end
 end

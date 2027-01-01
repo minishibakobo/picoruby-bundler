@@ -4,21 +4,19 @@ require_relative "core"
 
 class Extension
   def initialize(words, held)
-    @words, @kept, @noted = words, *held.values_at("kept", "noted")
-    @place = words.index("-o")
+    @words, @kept, @noted, @place = words, *held.values_at("kept", "noted", "place")
+    @at = words.index("-o")
   end
 
   def run
     source = @words.find { |word| word.end_with?(".c") }
     return exec(*@words) if source.nil? || !@words.include?("-c") || @words.include?("-DRUBY_EXPORT")
 
-    unit = Dir.mktmpdir do |work|
-      Crossing.write(work, Core::FIXED)
-      Unit.preprocess(source, plain - ["-c", source] + Core.window(work))
-    end
-    return exec(*@words) unless unit.pieces.any? { |piece| piece.kind == :tag && piece.name == Core.base && piece.text.include?("{") }
+    unit = Unit.preprocess(source, plain - ["-c", source] + Core.window(@place))
+    types = Types.new([unit])
+    return exec(*@words) unless types.records[Core.base]
 
-    turn(unit)
+    turn(unit, types)
     unit.trim([@words.first])
     Dir.mktmpdir do |work|
       file = File.join(work, "unit.c")
@@ -29,19 +27,19 @@ class Extension
 
   private
 
-  def plain = @plain ||= @place ? @words[0...@place] + @words[(@place + 2)..] : @words
+  def plain = @plain ||= @at ? @words[0...@at] + @words[(@at + 2)..] : @words
 
-  def object(source) = @place ? @words[@place + 1] : "#{File.basename(source, ".c")}.o"
+  def object(source) = @at ? @words[@at + 1] : "#{File.basename(source, ".c")}.o"
 
-  def turn(unit)
-    casts = Casts.new(Casts.tags([unit], Core.base) - Core.closed, @noted)
+  def turn(unit, types)
+    casts = Casts.new(Casts.tags(types, [Core.base]) - Core.closed, @noted)
     unit.pieces.each do |piece|
-      Half.narrow(piece, @kept) if piece.kind == :tag
+      Half.narrow(piece, @kept) if piece.record
       Core.shut(piece, Core.closed)
       next unless piece.kind == :function
 
       unit.segment(piece)
-      Core.open(piece, casts) unless Core.window?(piece.origin)
+      unit.rewrite(piece, Pen.new(piece.tree).tap { |pen| casts.rewrite(piece, pen) }) unless Core.window?(piece.origin)
       unit.assemble(piece)
     end
   end

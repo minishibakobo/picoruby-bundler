@@ -39,17 +39,17 @@ class Generator
     interpreter.prepare
     core = Core.new(cruby, interpreter, zone.core)
     core.write(File.join(@output, "engine", "core.so"))
-    compiler = compiler(core, cruby, zone.work)
+    compiler = compiler(core, cruby, zone)
     library.extend(cruby.extend(compiler))
     Packages.new(@rubygems, zone, compiler).write
-    interpreter.write(core.asked, core.texts)
+    interpreter.write(core.asked, core.texts, core.table)
   end
 
-  def compiler(core, cruby, work)
-    kept, file = %w[kept.json compiler].map { |name| File.join(work, name) }
-    File.write(kept, JSON.generate(kept: core.half.kept, noted: core.noted))
+  def compiler(core, cruby, zone)
+    kept, file = %w[kept.json compiler].map { |name| File.join(zone.work, name) }
+    File.write(kept, JSON.generate(kept: core.half.kept, noted: core.noted, place: zone.core))
     script = File.join(__dir__, "generator", "extension.rb")
-    File.write(file, "#!/bin/sh\nexec #{RbConfig.ruby} --disable-gems #{script} #{kept} gcc -ffile-prefix-map=#{cruby.root}=. -ffile-prefix-map=#{@output}=. -ffile-prefix-map=#{work}=. \"$@\" -g0\n")
+    File.write(file, "#!/bin/sh\nexec #{RbConfig.ruby} --disable-gems #{script} #{kept} gcc -ffile-prefix-map=#{cruby.root}=. -ffile-prefix-map=#{@output}=. -ffile-prefix-map=#{zone.work}=. \"$@\" -g0\n")
     FileUtils.chmod(0o755, file)
     file
   end

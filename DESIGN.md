@@ -16,7 +16,7 @@ Check A passed all the time. It reads names, not copies.
 
 1. **Cut lower.** A function of the C API is written by hand today because something deep below it touches the VM. Written by hand is then the whole function, and it goes out of date. Instead the function stays CRuby's own, converted, and only the lowest step that crosses to the other VM is in the definition. Example: CRuby's own code for protect, rescue, ensure, catch and throw stays, and the definition says two things: what happens when an error of PicoRuby comes back into C, and what happens when C leaves with an error.
 2. **Take from PicoRuby what PicoRuby does.** The switch of a task or a fiber is a function in its source. The generator takes the text of that function from the source at hand. It finds it by the fields of public structures that it reads and writes.
-3. **Read what a function does, not how it is written.** The rules get for each function a summary made by the compiler: what it reads, writes, calls and returns on each path. Names of variables, the order of branches and macros are gone there. A rule speaks about the summary and holds for all functions. When a rule that is needed fits nothing, generation stops and says which.
+3. **Read what a function does, not how it is written.** The rules get for each function a summary made from its syntax tree: what it reads, writes, calls and returns on each path. Names of variables, the order of branches and macros are gone there. A rule speaks about the summary and holds for all functions. When a rule that is needed fits nothing, generation stops and says which.
 
 ## The definition
 
@@ -36,7 +36,7 @@ A step counts when a copy of the source with renamed fields, a changed text or a
 
 - Step 1. Large Arrays are copied whole at each crossing again, so `bundle install` is slow again.
 - Step 2, written and not yet working. CRuby's own functions for protect, rescue, ensure and jump are converted, and the chain of landings is CRuby's. `fixed/` has two crossings: an error that lands in C and a jump that leaves C. The first conversion with it left these functions absent, because the structure of a landing was closed. That is corrected and not yet converted again.
-- Step 5. `summary.rb` reads what the compiler of C says a function does on each path. `telling.rb` finds from it which method of PicoRuby answers for a C function, by asking what each path does for a given result. On all of CRuby it answers about 50 functions, and rules that read a shape answer about 130 more.
+- Step 5. `summary.rb` follows each path of a function in its syntax tree. `telling.rb` finds from it which method of PicoRuby answers for a C function, by asking what each path does for a given result. On all of CRuby it answers about 50 functions, and rules that read a shape answer about 130 more.
 - Every rule that fitted one function is removed, with the C in `fixed/` that only they used. The functions they answered raise an error with their name until a wide rule answers them. The list is long and holds walking a Hash, `load`, the search of constants and the backtrace, so programs stop early.
 
 ## The goal is zero
@@ -71,3 +71,36 @@ The same was tried for functions. Every public function of a given shape is read
 - It was then widened to every public function whose arguments are values, names and C strings, 386 of CRuby and 271 of PicoRuby, with random names for classes, constants and variables and a look at the whole state after each call. About a dozen pairs are right: reading variables of an object or a class, freezing, the class of an object, a call.
 - Two functions that raise the same error in every case are equal too, and a function that crashes leaves few cases to compare. Most pairs of the widened run are of these two sorts and are wrong.
 - The right ones stand for about 30 lines of `fixed/`, fewer than the rules for finding them would take. The generator does not get this way. Blocks and exceptions were not tried, since a frame is no value that an expression gives.
+
+## How C is read
+
+The user decided that C is read by its syntax tree and types and not by patterns on text. Text that gcc has preprocessed goes to clang, which gives the tree as JSON (`-ast-dump=json`), and `tree.rb` reads that. gcc still compiles the output.
+
+What was tried, with clang 18 and the sources at hand:
+
+| Way | What it gives | What it does not read |
+| --- | --- | --- |
+| clang, the tree as JSON | Every file of CRuby that the build compiles, 124, and all 483 files of C that the build of PicoRuby compiles. The type of each expression, what each name refers to, and the place in the text after macros | See below |
+| gcc, `-fdump-tree-original-raw` | A tree with types | Places are a file and a line, so a part cannot be put back into the text |
+| gcc, `-fdump-tree-optimized`, used before | Paths of a function | It is text made for people, and reading it is again patterns on text |
+| A plugin of gcc | Not tried: it is written in C++ and its headers are not here | |
+| tree-sitter | Not run. Assumed: no types, and it goes on after an error | |
+| libclang from Ruby | Not run: it passes structures by value, which Fiddle of CRuby does not do | |
+| A parser of our own | Not written: its grammar would be written by hand | |
+
+What clang does not read of text made by gcc, and what is done:
+
+- Types and functions built into gcc alone are declared in `reader.h`.
+- Two attributes are replaced there. One, an assumption for the optimizer in one statement, is lost.
+- The bodies of functions in the headers of the compiler itself are not read and stay as they are.
+- The type that `offsetof` is given, words such as `__extension__`, attributes in brackets and pragmas have no node. The first is read from the place of the node, and the others are kept with the declaration. A pragma inside a function is lost.
+- The value of `sizeof` is not told. It is counted for plain types and pointers, and is unknown otherwise.
+- A function inside a function is not read. Only text that the generator makes has one, and that is not read again.
+- Assembly is not read.
+- One file of CRuby includes the collector that is replaced, which does not compile beside the rest under the flags used here. Errors inside the files of that collector are let through, and those files are dropped afterwards.
+
+Anything else that clang calls an error stops the generation with the file and the line.
+
+All functions of 124 files were taken apart and written back from the tree, and compared word by word with the text. 123 are equal. The other one lost the assumption named above.
+
+The C of PicoRuby is read from the commands of its own build (`compile_commands.json`). Before, all files in the directories were searched, built or not. One pair of a class and a method that was listed as waiting came from a file for the browser that this build does not compile, and is gone.

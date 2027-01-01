@@ -13,9 +13,9 @@ class Walking < Telling
       each = found.find { |walk| walk.next == walk.other } or next
       away = found.find { |walk| walk.next == each.next && walk.other != each.next && stops(walk).any? && walk.places == each.places }
       piece = yield(each.method, name) or next
-      next unless piece.source.match?(/\A[^{(]*\bvoid\b[^{(]*\(/)
+      next unless piece.result == "void"
 
-      [piece, text(each, away, Answer.parameters(piece.source).map(&:first)), [each, away].compact.map(&:method)]
+      [piece, text(each, away, piece.given), [each, away].compact.map(&:method)]
     end
   end
 

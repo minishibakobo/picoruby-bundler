@@ -1,22 +1,18 @@
-require_relative "answer"
-
 class Specials
-  LETTER = /case\s*'(?<letter>\\?.)'\s*:/
-  READ = /#{LETTER}\s*\w+\s*=\s*(?<body>\w+)\s*\(\s*(?<held>\w+)\s*\)\s*;\s*break\s*;/
-  ASKS = /(?:#{LETTER}|(?<rest>default)\s*:)\s*(?<gen>\w+)\s*\(\s*\w+\s*,\s*\w+\s*\(\s*(?<name>\w+)\s*\)\s*,\s*(?<count>-?\d+)\s*\)\s*;\s*break\s*;/
+  Read = Struct.new(:letter, :body, :held)
 
   attr_reader :text
 
-  def initialize(told, compilers, heads)
-    @lines, @entries = [], []
-    told.each_value do |source|
-      reads = matches(source, READ)
-      next if reads.size < 2 || reads.map { |found| found[:held] }.uniq.size > 1
+  def initialize(told, asks, heads)
+    @lines, @entries, @used = [], [], []
+    told.each_value do |piece|
+      reads = reads(piece)
+      next if reads.size < 2 || reads.map(&:held).uniq(&:object_id).size > 1
 
-      compilers.each { |compiler| join(source, reads, compiler) if @entries.empty? }
+      asks.each { |rows| join(piece, reads, rows) if @entries.empty? }
     end
     @text = <<~C
-      #{@lines.join("\n").scan(/\b[a-z]\w*(?=\()/).uniq.filter_map { |name| heads[name] && "extern #{heads[name]};" }.join("\n")}
+      #{@used.uniq.filter_map { |name| heads[name] && "extern #{heads[name]};" }.join("\n")}
       #{@lines.join("\n")}
       const struct root_special { const char *name; void *body; int argc; } root_specials[] = { #{@entries.join}{ 0, 0, 0 } };
     C
@@ -24,21 +20,30 @@ class Specials
 
   private
 
-  def matches(text, pattern) = text.to_enum(:scan, pattern).map { $~ }
+  def reads(piece)
+    piece.body.all(:SwitchStmt).flat_map { |node| node.kids[1].kids.each_cons(2).to_a }.filter_map do |one, two|
+      next unless one.kind == :CaseStmt && two.kind == :BreakStmt && one.kids.last.assign? && (call = one.kids.last.kids[1]).called && call.given.size == 1 && call.given[0].home
 
-  def join(source, reads, compiler)
-    asks = matches(compiler, ASKS).slice_when { |one, two| two.begin(0) != one.end(0) + two.pre_match[one.end(0)..][/\A\s*/].size }.find { |list| list.filter_map { |found| found[:letter] }.then { |letters| letters.any? && (letters - reads.map { |found| found[:letter] }).empty? } && list.size == reads.size } or return
-    numbered = asks.find { |found| found[:count] == "0" }
-    count = source.match(/=\s*(\w+)\s*\(\s*\(int\)[^;]*,\s*#{reads.first[:held]}\s*\)\s*;/)
-    add(numbered[:name], "#{count[1]}((int)rb_num2long(n), self)", true) if numbered && count
-    asks.each do |found|
-      read = reads.find { |item| found[:rest] ? asks.none? { |ask| ask[:letter] == item[:letter] } : item[:letter] == found[:letter] }
-      add(found[:name], "#{read[:body]}(self)", false) unless count && found.equal?(numbered)
+      Read.new(one.kids[0].value, call.called, call.given[0].home)
     end
   end
 
-  def add(name, call, counted)
-    @lines << "static VALUE special_#{@entries.size}(VALUE self#{", VALUE n" if counted}) { return #{call}; }"
+  def join(piece, reads, rows)
+    letters = rows.filter_map(&:first)
+    return unless letters.any? && (letters - reads.map(&:letter)).empty? && rows.size == reads.size
+
+    numbered = rows.find { |row| row[3].zero? }
+    count = piece.body.each.find { |node| node.assign? && node.kids[1].called && node.kids[1].given.size == 2 && node.kids[1].given[0].cast? && node.kids[1].given[0].type == "int" && node.kids[1].given[1].to?(reads[0].held) }&.kids&.at(1)
+    add(numbered[2], count.called, "(int)rb_num2long(n), ", true) if numbered && count
+    rows.each do |row|
+      read = reads.find { |item| row[0] ? item.letter == row[0] : rows.none? { |other| other[0] == item.letter } }
+      add(row[2], read.body, "", false) unless count && row.equal?(numbered)
+    end
+  end
+
+  def add(name, body, given, counted)
+    @used.push(*("rb_num2long" if counted), body)
+    @lines << "static VALUE special_#{@entries.size}(VALUE self#{", VALUE n" if counted}) { return #{body}(#{given}self); }"
     @entries << "{ \"#{name}\", (void *)special_#{@entries.size}, #{counted ? 1 : 0} }, "
   end
 end

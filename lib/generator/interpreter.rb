@@ -1,4 +1,5 @@
 require "etc"
+require_relative "built"
 require_relative "maker"
 require_relative "waits"
 require "open3"
@@ -72,17 +73,19 @@ class Interpreter
     @given ||= Shellwords.split(File.read(@flags)).map { |word| word.match?(/\A-I[^\/]/) ? "-I#{File.expand_path(word[2..], @tree)}" : word } + ["-I#{File.join(@tree, "build", "host", "include")}"]
   end
 
-  def maker = @maker ||= Maker.new(@source)
+  def built = @built ||= Built.new(File.join(@tree, "build", "host", "compile_commands.json"))
+
+  def maker = @maker ||= Maker.new(built)
 
   def scripts = Dir.glob(File.join(@source, "mrbgems", "**", "mrblib", "**", "*.rb")).sort
 
-  def waits(border) = Waits.new(@source, Waits.parted(border)).list
+  def waits(asked) = Waits.new(built, asked).list
 
-  def compilers = Dir.glob(File.join(@source, "mrbgems", "*compiler*", "src", "*.c")).sort.map { |file| File.binread(file) }.uniq
+  def asks = built.parts.flat_map(&:asks)
 
-  def write(names, texts)
+  def write(names, texts, types)
     chosen = File.basename(choose(programs(@tree), @work))
-    build(names, chosen)
+    build(names, chosen, types)
     program = programs(@tree).find { |file| File.basename(file) == chosen }
     place(program)
     File.write(File.join(@output, "engine", "first.rb"), format(FIRST, places: Library::PLACES, features: first))
@@ -98,8 +101,8 @@ class Interpreter
     "eval(File.read(File.join(__dir__, \"core\", \"#{name}.rb\")), TOPLEVEL_BINDING, \"<internal:#{name}>\")\n"
   end
 
-  def build(names, program = nil)
-    File.write(@recipe, Recipe.new(@tree, @cruby, @library, names, @flags, program).text)
+  def build(names, program = nil, types = nil)
+    File.write(@recipe, Recipe.new(@tree, @library, names, @flags, program, types && built, types).text)
     log = "#{@output}.log"
     environment = { "MRUBY_CONFIG" => @recipe, "CFLAGS" => "-O2 -ffile-prefix-map=#{@tree}=." }
     done = system(environment, "rake", "--jobs", Etc.nprocessors.to_s, chdir: @tree, out: [log, "a"], err: [:child, :out])

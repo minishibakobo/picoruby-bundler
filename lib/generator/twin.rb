@@ -1,94 +1,101 @@
 require_relative "answer"
 
 class Twin
-  ROUND = /(?<round>\((?:[^()]|\g<round>)*\))/
-  BRACE = /(?<brace>\{(?:[^{}]|\g<brace>)*\})/
-  TAIL = /\A\{ ?return (?<name>\w+) ?#{ROUND} ?; ?\}\z/
-  ASIDE = /\A\{ ?(?:const )?struct \w+ ?\* ?(?<held>\w+) = (?<asked>\w+) ?#{ROUND} ?; ?if ?(?=\( ?\k<held> ?&& )\g<round> ?#{BRACE} ?else ?(?<rest>\{.*\}) ?\}\z/
-
-  attr_reader :text, :told
-
-  ENTERED = /"([^"]+)"\s*\)*\s*,\s*\(*\s*(\w+)\s*\)*\s*,\s*\(*\s*-1\s*\)/
+  attr_reader :text, :told, :made
 
   def initialize(told, given, lost, entered, checks = {})
-    @checks = checks
-    @told, @entered = told, entered
-    @given = given
-    kinds = told.select { |name, _| given[name] }.group_by { |_, source| Answer.parameters(source).size }
+    @told, @given, @entered, @checks = told, given, entered, checks
+    kinds = told.select { |name, _| given[name] }.values.group_by { |piece| piece.parameters.size }
+    @made = []
     @text = (lost & told.keys).sort.filter_map do |name|
-      first, *rest = Answer.parameters(told[name]).map(&:first)
-      framed = yield("whole_framed", Answer.plain(told[name])) and next "#{told[name][/\A[^{]*/]}{ return (*#{framed[:body]})(#{framed[:given]}); }"
-      checked = rest.empty? && first.nil? && checked(name) and next "#{told[name][/\A[^{]*/]}{ #{checked}(); }"
-      asked = asked(name) and next "#{told[name][/\A[^{]*/]}#{asked}"
-      aside = aside(told[name]) and next "#{told[name][/\A[^{]*/]}#{aside}"
-      next if rest.empty?
+      piece = told[name]
+      own = piece.parameters
+      body =
+        if (framed = Answer.framed(piece)) then "return #{framed};"
+        elsif own.empty? && (checked = checked(piece)) then "#{checked}();"
+        elsif (asked = asked(piece)) then asked
+        elsif (aside = aside(piece)) then aside
+        elsif own.size > 1
+          open = plain(piece, own.drop(1), own.first)
+          other = kinds.fetch(own.size - 1, []).find { |item| plain(item, item.parameters) == open }
+          "return #{other.name}(#{piece.given.drop(1).join(", ")});" if other
+        end
+      next unless body
 
-      open = plain(told[name], rest, first)
-      other, = kinds.fetch(rest.size, []).find { |_, source| plain(source, Answer.parameters(source).map(&:first)) == open }
-      "#{told[name][/\A[^{]*/]}{ return #{other}(#{rest.join(", ")}); }" if other
+      @made << name
+      "#{piece.head}{ #{body} }"
     end.join("\n")
   end
 
   private
 
-  def tail(name) = (found = squeezed(told[name]).match(TAIL)) && [found[:name], Answer.split(found[:round][1..-2])]
-
-  def asked(name)
-    own = Answer.parameters(told[name]).map(&:first)
-    target, list = tail(name)
-    return unless target && own.size == 3 && (own - list).empty? && list.size > 3
-
-    method = @entered.find do |other, _|
-      next unless told[other] && other != name && (found = tail(other)) && found.first == target && found.last.size == list.size
-
-      names = own.zip(Answer.parameters(told[other]).map(&:first)).to_h
-      list.zip(found.last).all? { |one, two| names.key?(one) ? names[one] == two : one == two || (one.match?(/\A\d+\z/) && Answer.calls(two).any? { |_, given| given.empty? }) }
-    end
-    "{ return rb_funcall_passing_block(#{own[2]}, rb_intern(#{method.last.dump}), #{own[0]}, #{own[1]}); }" if method
+  def tail(piece)
+    step, *more = piece.body.kids
+    step.kids[0] if more.empty? && step&.kind == :ReturnStmt && step.kids[0]&.called
   end
 
-  def checked(name, depth = 3)
-    return unless told[name][/\A[^{]*/].match?(/\bvoid\s+#{name}\s*\(/)
+  def asked(piece)
+    own = piece.parameters
+    call = tail(piece)
+    return unless call && own.size == 3 && own.all? { |item| call.given.any? { |one| one.to?(item) } } && call.given.size > 3
 
-    list = Answer.calls(squeezed(told[name])).select { |inner, given| given.size == 1 && given.first.match?(/\A\w+\z/) && inner != name }.map(&:first)
-    list.each do |inner|
-        same = @checks[inner] || (depth > 0 && told[inner] && checked(inner, depth - 1)) and return same
+    method = @entered.find do |name, _|
+      other = @told[name]
+      next unless other && other != piece && (found = tail(other)) && found.called == call.called && found.given.size == call.given.size
+
+      call.given.zip(found.given).all? do |one, two|
+        at = own.index { |item| one.to?(item) }
+        next two.to?(other.parameters[at]) if at
+
+        Answer.canon(one, nil) == Answer.canon(two, nil) || (one.value.is_a?(Integer) && two.calls.any? { |inner| inner.given.empty? })
+      end
+    end
+    names = piece.given
+    "return rb_funcall_passing_block(#{names[2]}, rb_intern(#{method.last.dump}), #{names[0]}, #{names[1]});" if method
+  end
+
+  def checked(piece, depth = 3)
+    return unless piece.result.split.last == "void"
+
+    piece.body.calls.select { |call| call.given.size == 1 && call.given[0].kind == :DeclRefExpr && call.called != piece.name }.each do |call|
+      same = @checks[call.called] || (depth.positive? && @told[call.called] && checked(@told[call.called], depth - 1)) and return same
     end
     nil
   end
 
-  def aside(source)
-    text = squeezed(source)
-    while (tail = text.match(TAIL)) && (inner = @told[tail[:name]]) && !@given[tail[:name]]
-      text = worded(squeezed(inner), Answer.parameters(inner).map(&:first).zip(Answer.split(tail[:round][1..-2])).to_h)
+  def aside(piece)
+    names = piece.parameters.to_h { |item| [item, item.name] }.compare_by_identity
+    while (call = tail(piece)) && (inner = @told[call.called]) && !@given[call.called]
+      pen = pen(piece, names)
+      names = inner.parameters.zip(call.given.map { |item| "(#{pen.whole(item)})" }).to_h.compare_by_identity
+      piece = inner
     end
-    found = text.match(ASIDE)
-    found[:rest] if found && !@given[found[:asked]]
+    hold, test, *more = piece.body.kids
+    decl = hold.kids[0] if hold&.kind == :DeclStmt
+    return unless more.empty? && decl&.init&.called && decl.type.end_with?("*") && test&.kind == :IfStmt && test[:hasElse] && test.kids[0].terms("&&")[0].to?(decl) && !@given[decl.init.called]
+
+    pen(piece, names).whole(test.kids[2])
   end
 
-  def squeezed(source) = source[/\{.*/m].gsub(/^#.*$/, "").gsub(/\s+/, " ").strip
+  def pen(piece, names)
+    Pen.new(piece.tree).tap { |pen| piece.body.all(:DeclRefExpr).each { |node| pen.put(node, names[node.home]) if names[node.home] && names[node.home] != node.name } }
+  end
 
-  def worded(text, words) = text.gsub(/(?<!->|- > |\.|\. )\b[A-Za-z_]\w*\b/) { |word| words.fetch(word, word) }
-
-  def plain(source, names, first = nil)
-    text = Answer.plain(source)
-    8.times { text = opened(text) }
-    marks = names.each_with_index.to_h { |name, index| [name, "@#{index}"] }
+  def plain(piece, names, first = nil)
+    marks = names.each_with_index.to_h { |item, index| [item, "@#{index}"] }.compare_by_identity
     marks[first] = "@now" if first
-    now = text[/\b\w+ \( 1 \)/]
-    text = text.gsub(now, "@now") if now && !first
-    worded(text, marks)
+    now = first ? nil : piece.body.calls.find { |call| call.given.size == 1 && call.given[0].value == 1 }
+    shown(piece.body, marks, now && shown(now, marks, nil, 0), 8)
   end
 
-  def opened(text)
-    text.gsub(Answer::CALL) do |call|
-      name, list = $~[:name], Answer.split($~[:round][1..-2])
-      source = @told[name] or next call
-      inner = Answer.plain(source)[/\A\{ return ((?:(?!return\b|;).)*) ; \}\z/, 1] or next call
-      names = Answer.parameters(source).map(&:first)
-      next call unless names.size == list.size
+  def shown(node, marks, now, depth)
+    return marks[node.home] if node.kind == :DeclRefExpr && marks[node.home]
 
-      worded(inner, names.zip(list).to_h)
+    if node.called && depth.positive? && (inner = @told[node.called]) && inner.parameters.size == node.given.size && (step = inner.body.kids).size == 1 && step[0].kind == :ReturnStmt && step[0].kids[0]
+      words = inner.parameters.zip(node.given.map { |item| shown(item, marks, now, depth) }).to_h.compare_by_identity
+      return shown(step[0].kids[0], words, now, depth - 1)
     end
+    text = "(#{node.kind} #{node.name} #{node.value} #{node.type if node.cast?} #{node.kids.map { |kid| shown(kid, marks, now, depth) }.join(" ")})"
+    now && text == now ? "@now" : text
   end
 end
