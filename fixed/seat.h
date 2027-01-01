@@ -29,6 +29,13 @@ static void (*hook_before)(mrb_state *, void *);
 
 #define WORKER_ROOM ((size_t)1 << 26)
 
+#define TICK (MRB_TICK_UNIT * 1000)
+
+static int until_set;
+static uint32_t until;
+
+static int over_at(uint32_t tick) { return (int32_t)(mrb->task.tick - tick) >= 0; }
+
 static int
 crowded(mrb_task *task)
 {
@@ -250,6 +257,10 @@ turn_hook(mrb_state *state, void *data)
         }
         task = mrb->task.queues[MRB_TASK_QUEUE_READY];
         if (!task) {
+            if (until_set && over_at(until)) {
+                pthread_mutex_unlock(&gate);
+                return;
+            }
             gettimeofday(&moment, NULL);
             limit.tv_sec = moment.tv_sec;
             limit.tv_nsec = moment.tv_usec * 1000L + MRB_TICK_UNIT * 1000000L;
@@ -397,6 +408,7 @@ seat_leave(mrb_task *task, int away, void (*wake)(void *), void *extra)
     if (!(seat = calloc(1, sizeof(*seat)))) mrb_exc_raise(mrb, mrb_obj_value(mrb->nomem_err));
     if (!(next = seat_spare())) {
         free(seat);
+        task_turn(task, MRB_TASK_STATUS_RUNNING);
         mrb_raise(mrb, mrb_class_get(mrb, "ThreadError"), "can't create Thread: Resource temporarily unavailable");
     }
     seat->thread = pthread_self();
@@ -525,22 +537,47 @@ side_leave(void (*wake)(void *), void *extra)
     return 1;
 }
 
+static void
+rootward(uint32_t ticks)
+{
+    uint32_t held = until, end = mrb->task.tick + ticks;
+    int set = until_set;
+    if (!set || (int32_t)(end - held) < 0) until = end;
+    until_set = 1;
+    do {
+        mrb_task_run_once(mrb);
+        if (!mrb->task.queues[MRB_TASK_QUEUE_READY] && !over_at(end)) mrb_hal_task_sleep_us(mrb, TICK);
+    } while (!over_at(end));
+    until = held;
+    until_set = set;
+}
+
 void
 side_turn(long long wait, word *error)
 {
     mrb_task *task = mrb ? mrb_task_running(mrb) : NULL;
-    struct RObject *held;
-    long long ticks = wait / (MRB_TICK_UNIT * 1000) + 1;
-    if (!opened || !task || !seated || mrb->task.scheduler_lock) {
+    struct RObject *held = NULL;
+    long long ticks = wait > 0 ? (wait - 1) / TICK + 2 : 0;
+    if (!opened || !seated || mrb->task.scheduler_lock || (!task && wait < 0)) {
         if (wait) mrb_raise(mrb, mrb_class_get(mrb, "NotImplementedError"), "a wait outside of a thread is not on PicoRuby");
         return;
     }
-    if (!wait && !crowded(task)) return;
+    if (task && !wait && !crowded(task)) return;
     __builtin_unwind_init();
-    if (wait > 0) task_rest(task, ticks < INT32_MAX / 2 ? (uint32_t)ticks : INT32_MAX / 2);
-    else task_turn(task, wait ? MRB_TASK_STATUS_SUSPENDED : MRB_TASK_STATUS_READY);
-    seat_leave(task, 0, NULL, NULL);
-    if ((held = seat_return())) *error = kept(mrb_obj_value(held));
+    do {
+        uint32_t part = ticks < INT32_MAX / 2 ? (uint32_t)ticks : INT32_MAX / 2, end = mrb->task.tick + part;
+        ticks -= part;
+        if (!task) {
+            rootward(part);
+            continue;
+        }
+        if (wait > 0) task_rest(task, part);
+        else task_turn(task, wait ? MRB_TASK_STATUS_SUSPENDED : MRB_TASK_STATUS_READY);
+        seat_leave(task, 0, NULL, NULL);
+        held = seat_return();
+        if (!over_at(end)) break;
+    } while (!held && ticks > 0);
+    if (held) *error = kept(mrb_obj_value(held));
 }
 
 word

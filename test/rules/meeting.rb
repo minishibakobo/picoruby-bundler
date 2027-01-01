@@ -152,3 +152,28 @@ RUBY
   }
   void Init_NAME(void) { rb_define_global_function("NAME_begin", begin, 2); }
 C
+
+Case.same("a wait is never shorter than it was asked to be", <<~RUBY)
+  clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+  p [0.0001, 0.0015, 0.005, 0.0101, 0.0139].reject { |time| Array.new(30) { begun = clock.call; IO.select(nil, nil, nil, time); clock.call - begun }.min >= time }
+  p [0.0001, 0.005, 0.0139].reject { |time| Array.new(30) { begun = clock.call; sleep(time); clock.call - begun }.min >= time }
+RUBY
+
+Case.same("a program waits after its end as before it, and other threads go on meanwhile", <<~RUBY)
+  held = []
+  at_exit do
+    begun = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    sleep(0.1)
+    IO.select(nil, nil, nil, 0.05)
+    p Process.clock_gettime(Process::CLOCK_MONOTONIC) - begun >= 0.15
+    Thread.new { 3.times { |time| sleep(0.01); held << time } }
+    long = Thread.new { sleep(30); held << :late }
+    sleep(0.3)
+    p held
+    told = false
+    Thread.new { told = true }
+    Thread.pass until told
+    p Thread.new { IO.select(nil, nil, nil, 0.05); 5 }.value, long.alive?
+  end
+  puts "main"
+RUBY
