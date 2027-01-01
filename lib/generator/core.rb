@@ -583,7 +583,7 @@ class Core
   def bare(units, world)
     units.flat_map { |_, unit| unit.functions.select(&:source) }.uniq(&:name).each do |piece|
       given = Answer.parameters(piece.source)
-      head = Unit.without(Unit.unadorned(piece.source[/\A[^{(]*/]), %w[static inline extern const struct]).strip
+      head = Unit.without(Unit.unadorned(piece.source[/\A[^{]*/])[/\A[^(]*/], %w[static inline extern const struct]).strip
       own, type = given.map(&:first)
       test = if given.size == 2 && given[0].last.match?(/\AVALUE\b/) && given[1].last.match?(/\brb_data_type_t\b/) && head.match?(/\A(?:int|_Bool|bool)\s+#{piece.name}\z/)
                "if (root_asks(#{own}) && root_closed(#{own}, #{type})) return 1;"
