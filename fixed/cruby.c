@@ -531,7 +531,10 @@ text_close(struct view *view)
         if (!view->copy) view->copy = malloc(64);
         if (view->seen.inside) memcpy(view->copy, view->seen.place, view->seen.length + 1);
     }
-    if (view->born && (str->basic.flags & RSTRING_FSTR)) side_keep(view->object);
+    if (str->basic.flags & ~view->marks & RSTRING_FSTR) {
+        view->marks |= RSTRING_FSTR;
+        side_keep(view->object);
+    }
 }
 
 #include "pages.h"
