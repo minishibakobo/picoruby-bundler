@@ -34,10 +34,12 @@ class Interpreter
   SHELL
   FIRST = <<~'RUBY'
     Task.new(name: "first", priority: 0) do
+      given = $LOAD_PATH.dup
       __load_extension(File.join(__dir__, "core.so"), "root_land")
       %<places>p.each { |place| $LOAD_PATH.push(File.expand_path("../#{place}", __dir__)) }
       __load_extension(File.join(__dir__, "core.so"), "root_ready")
       load File.join(__dir__, "values.rb")
+      $LOAD_PATH.unshift(*given)
       at_exit do
         (Thread.list - [Thread.current]).each(&:kill).each do |thread|
           thread.join
@@ -87,9 +89,11 @@ class Interpreter
     build(names, chosen)
     program = programs(@tree).find { |file| File.basename(file) == chosen }
     place(program)
-    File.write(File.join(@output, "engine", "first.rb"), format(FIRST, places: Library::PLACES, features: first))
+    begins
     File.write(File.join(@output, "engine", "values.rb"), texts.map { |name, text| own(name, text) }.join + Values.new(program, Values.uses(@source)).text)
   end
+
+  def begins = File.write(File.join(@output, "engine", "first.rb"), format(FIRST, places: Library::PLACES, features: first))
 
   private
 

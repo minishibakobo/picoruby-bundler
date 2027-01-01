@@ -27,6 +27,8 @@ class Joined
     FileUtils.cp_r(File.join(output, "bin"), place)
     (Dir.children(File.join(output, "engine")) - ["core.so"]).each { |name| FileUtils.cp_r(File.join(output, "engine", name), File.join(place, "engine")) }
     join(picoruby, output)
+    here = Zone.new(work, place)
+    Interpreter.new(picoruby, cruby, Library.new(place, here.published), here).begins
   end
 
   def extension(name, text)
@@ -44,10 +46,10 @@ class Joined
 
   def headers = [File.join(@cruby, "include"), *Dir.glob(File.join(@work, "cruby", ".ext", "include", "*"))].flat_map { |path| ["-I", path] }
 
-  def run(program, *names, tool: false, limit: 60)
-    environment = { "PATH" => "#{tool ? File.dirname(RbConfig.ruby) : "#{@output}/bin"}:/usr/bin:/bin", "LANG" => "C.UTF-8", "HOME" => @output }
+  def run(program, *names, tool: false, limit: 60, options: [], more: {})
+    environment = { "PATH" => "#{tool ? File.dirname(RbConfig.ruby) : "#{@output}/bin"}:/usr/bin:/bin", "LANG" => "C.UTF-8", "HOME" => @output }.merge(more)
     features = names.map { |name| "-r#{File.join(@output, tool ? "tool" : "made", name)}" }
-    text, status = Open3.capture2e(environment, "timeout", limit.to_s, "ruby", *features, "-e", program, unsetenv_others: true)
+    text, status = Open3.capture2e(environment, "timeout", limit.to_s, "ruby", *options, *features, "-e", program, unsetenv_others: true)
     [text, status.exitstatus || status.termsig]
   end
 
