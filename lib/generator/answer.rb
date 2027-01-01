@@ -193,7 +193,7 @@ class Answer
 
   LOOP = /\b(?:while|for|switch) (?<round>\((?:[^()]|\g<round>)*\)) (?<block>\{(?:[^{}]|\g<block>)*\})/
 
-  def waits?(piece) = !@given[piece.name] && nested(body(piece).gsub(LOOP, "")).any? { |name, _| (other = callee(piece, name)) && halts?(other) }
+  def waits?(piece) = !@given[piece.name] && nested(body(piece).gsub(LOOP, "")).any? { |name, _| !@given[name] && (other = callee(piece, name)) && halts?(other) }
 
   def halts?(piece)
     @halts ||= {}
