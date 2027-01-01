@@ -51,3 +51,8 @@ Case.try("a frame of PicoRuby has no instruction sequence of CRuby, and that is 
     p #{name}.syntax_tree
   RUBY
 end
+
+Case.same("an empty String has a place also when it is a copy", <<~RUBY)
+  one = "".clone
+  p one, one.size, "".dup.clone.length, File.read("/dev/null").clone, (one << "a")
+RUBY

@@ -354,6 +354,11 @@ side_text(word v, struct bytes *bytes)
         RSTR_CODERANGE_SET(str, range);
         str->frozen = frozen;
     }
+    if (!RSTR_PTR(str)) {
+        RSTR_SET_TYPE(str, EMBED);
+        RSTR_SET_EMBED_LEN(str, 0);
+        *RSTR_PTR(str) = 0;
+    }
     bytes->place = RSTR_PTR(str);
     bytes->length = RSTR_LEN(str);
     bytes->inside = !!RSTR_EMBED_P(str);
