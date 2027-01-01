@@ -48,7 +48,10 @@ class Steps
     File.write(File.join(@place, "start.rb"), START)
     ended = finish("start", spawn("start", @place, "ruby", "start.rb"))
     wanted = "#{File.read(File.expand_path("../../cruby.pin", __dir__)).split.first}\nraised\nIO\n"
-    step("start", ended, ended == 0 && File.read(log("start")) == wanted)
+    passed = ended == 0 && File.read(log("start")) == wanted
+    finish("start", spawn("dropped", @place, "ruby", "-e", "", more: { "ROOT_NOTES" => "1" }))
+    dropped = File.readlines(log("dropped"), chomp: true).uniq
+    step("start", ended, passed, dropped.any? ? "#{dropped.size} errors dropped, in dropped.log" : "")
   end
 
   def test
@@ -109,8 +112,8 @@ class Steps
 
   def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
-  def spawn(name, directory, *command, output: @output)
-    environment = { "PATH" => "#{output}/bin:/usr/bin:/bin", "HOME" => File.join(@place, "home"), "LANG" => "C.UTF-8" }
+  def spawn(name, directory, *command, output: @output, more: {})
+    environment = { "PATH" => "#{output}/bin:/usr/bin:/bin", "HOME" => File.join(@place, "home"), "LANG" => "C.UTF-8", **more }
     Process.spawn(environment, *command, unsetenv_others: true, chdir: directory, in: File::NULL, out: [log(name), "a"], err: [:child, :out], pgroup: true)
   end
 
