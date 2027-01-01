@@ -44,3 +44,10 @@ Case.same("a number whose word looks like the place of a value of CRuby or of th
   given = (30..62).flat_map { |bits| [2**bits - 1, 2**bits, 2**bits + 32, -2**bits] } + (0..100).map { |step| near + step * 1000 }
   p given.map { |one| [one.bit_length - one.to_s(2).delete("-").size, [one].pack("q").unpack1("q") == one, format("%d", one) == one.to_s, one.dup.equal?(one), one.fdiv(1) == one.to_f] }.uniq
 RUBY
+
+Case.try("a frame of PicoRuby has no instruction sequence of CRuby, and that is told as for a frame of C") do |joined, name|
+  Case.expect(["nil\n", 0], joined.run(<<~RUBY))
+    def #{name} = caller_locations(0).first
+    p #{name}.syntax_tree
+  RUBY
+end

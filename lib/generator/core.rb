@@ -124,6 +124,8 @@ class Core
     pieces = units.flat_map { |object, unit| unit.functions.select(&:source).map { |piece| [[object, piece.name], piece] } }.to_h
     reach.owned(@picoruby.maker.made.first.map { |name| name.delete_suffix("_class") }) { |key, place| pieces[key] && answer.unwraps?(pieces[key], place) }
     through(units, reach, sources, pieces)
+    @types |= wrapped_types(units)
+    bare(units, world)
     @native.shut = @native.methods.flat_map(&:bodies).uniq.select { |name| pieces.keys.any? { |key| key.last == name && reach.never?(key) } }
     @shut = reach.shut
     @whole = whole(units, reach)
@@ -555,6 +557,35 @@ class Core
       part.text = part.text.sub(/\b#{name}\s*(?<round>\((?:[^()]|\g<round>)*\))/) { "(root_inner(), root_inner_end(#{$&}))" }
       piece.state[1].text = "{ extern void root_inner(void); extern unsigned long root_inner_end(unsigned long);"
       unit.assemble(piece)
+    end
+  end
+
+  def wrapped_types(units)
+    units.flat_map do |_, unit|
+      held = unit.pieces.select { |piece| piece.kind == :variable }.to_h { |piece| [piece.name, piece] }
+      unit.functions.flat_map { |piece| piece.source.to_s.scan(WRAPPED) }.uniq.filter_map do |home, type|
+        next unless held[home] && held[type]
+
+        label = "root_typed_#{type}"
+        next label if held[label]
+
+        unit.pieces << (held[label] = Unit::Piece.new("const void *const #{label}[] = { &#{type}, &#{home} };", :variable, label, held[type].origin))
+        label
+      end
+    end.uniq
+  end
+
+  def bare(units, world)
+    units.flat_map { |_, unit| unit.functions.select(&:source) }.uniq(&:name).each do |piece|
+      given = Answer.parameters(piece.source)
+      head = Unit.without(Unit.unadorned(piece.source[/\A[^{(]*/]), %w[static inline extern const struct]).strip
+      own, type = given.map(&:first)
+      test = if given.size == 2 && given[0].last.match?(/\AVALUE\b/) && given[1].last.match?(/\brb_data_type_t\b/) && head.match?(/\A(?:int|_Bool|bool)\s+#{piece.name}\z/)
+               "if (root_asks(#{own}) && root_closed(#{own}, #{type})) return 1;"
+             elsif given.any? && given[0].last.match?(/\AVALUE\s+\w+\z/) && given.drop(1).all? { |_, text| text.include?("*") } && (kind = head[/\A(\w+)\s*\*\s*#{piece.name}\z/, 1]) && world.shut.include?(world.types.fetch(kind, kind))
+               "if (root_asks(#{own}) && root_closed(#{own}, 0)) return 0;"
+             end or next
+      @facts[piece.name] ||= Answer::Fact.new(piece.name, piece.source, "extern void *root_closed(unsigned long, const void *); #{test}", [])
     end
   end
 
