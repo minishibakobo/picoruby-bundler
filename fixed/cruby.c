@@ -1402,6 +1402,7 @@ long root_count(void *body, VALUE self) { return NUM2LONG(own_with(body, self, 0
 extern void *const *const root_allocating[];
 extern void *const *const root_lacks[], *const *const root_turned[], *const *const root_making[], *const *const root_parted[], *const *const root_telling[], *const *const root_whole[];
 extern const char *const root_yielded[];
+extern void *const *const root_pairing[];
 
 static int
 listed(void *const *const *list, void *body)
@@ -1882,10 +1883,16 @@ VALUE rb_yield_splat_kw(VALUE ary, int kw) { return yield((int)rb_array_len((VAL
 VALUE rb_yield_splat(VALUE ary) { return rb_yield_splat_kw(ary, 0); }
 VALUE rb_yield_block(VALUE yielded, VALUE extra, int argc, const VALUE *argv, VALUE block) { return yield(argc, argv); }
 
+static int marking;
+void root_marked(int marked) { marking = marked; }
+
 static word
 block_new(rb_block_call_func_t body, VALUE extra)
 {
-    return side_block((void *)body, outward(extra), now->call ? now->call->name : side_intern("", 0), given());
+    word made = side_block((void *)body, outward(extra), now->call ? now->call->name : side_intern("", 0), given());
+    if (marking) side_block_marks(made, BLOCK_MARKED);
+    marking = 0;
+    return made;
 }
 
 static VALUE
@@ -2083,6 +2090,29 @@ sending_body(VALUE data)
 {
     struct sending *sending = (struct sending *)data;
     return called(sending->recv, sending->mid, sending->argc, sending->argv, sending->block, sending->keywords);
+}
+
+int root_marks(VALUE block) { return side_block_marks(outward(block), 0) & BLOCK_MARKED; }
+
+int
+far_asks(int (*teller)(void), word block)
+{
+    struct call asked = {0}, *call = now->call;
+    int told;
+    asked.home = side_constant(KIND_NIL);
+    asked.given = block;
+    now->call = &asked;
+    told = teller();
+    now->call = call;
+    return told;
+}
+
+static void
+pairs_note(void)
+{
+    struct own *entry;
+    int i;
+    for (i = 0; root_pairing[i]; i++) for (entry = *own_place(root_pairing[i][0]); entry; entry = entry->next) if (entry->body == root_pairing[i][0]) side_pair_note(entry->home, entry->name, (int (*)(void))root_pairing[i][1]);
 }
 
 static VALUE
@@ -3212,6 +3242,7 @@ begin(void)
     root_try(variables_meet, "variables");
     root_try(spaces_meet, "spaces");
     root_try(lend, "lend");
+    pairs_note();
     starting = 0;
     frame_leave(&frame, side_constant(KIND_NIL));
     ready = 1;

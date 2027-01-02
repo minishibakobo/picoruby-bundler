@@ -34,6 +34,7 @@ class Core
   TURN = "root_turned_"
   PART = "root_parted_"
   TELL = "root_telling_"
+  PAIR = "root_pairing_"
   FIXED = File.expand_path("../../fixed", __dir__)
   OBJECTS = %w[cruby.o ordinary.o picoruby.o].freeze
   PRELUDE = File.join(FIXED, "window.h")
@@ -104,6 +105,8 @@ class Core
     @types = types(units, answer.types)
     pass(units, answer)
     @facts = answer.facts
+    @pairers = answer.pairers
+    world.flagged = answer.bits
     @allocating = answer.allocating
     @inner = answer.inner
     answer.homes = @picoruby.maker.made.first.map { |name| name.delete_suffix("_class") }
@@ -373,6 +376,16 @@ class Core
 
   def lack(object, unit, owners)
     bare = unit.functions.select { |piece| blank?(piece) }.map(&:name)
+    texts = unit.functions.select(&:source).to_h { |piece| [piece.name, Answer.calls(piece.source[/\{.*/m])] }
+    unit.functions.select { |piece| owners[piece.name] && piece.source }.each do |piece|
+      seen = [piece.name]
+      seen.each { |name| seen.concat(texts.fetch(name).map(&:first).select { |other| texts[other] && !owners[other] } - seen) }
+      teller, = seen.flat_map { |name| texts[name] }.find { |name, given| @pairers.include?(name) && given.all?(&:empty?) }
+      next unless teller
+
+      name = label(PAIR, object, piece.name)
+      unit.pieces << Unit::Piece.new("void *const #{name}[] = { (void *)#{piece.name}, (void *)#{teller} };", :variable, name, piece.origin)
+    end
     unit.functions.select { |piece| owners[piece.name] && (@shut[[object, piece.name]] || bare.include?(piece.name)) }.each do |piece|
       marks = [{ opens: TURN, strands: PART }[@shut[[object, piece.name]]], (TELL if @reads[[object, piece.name]])].compact
       marks = [LACK] if marks.empty? || !piece.text.include?("root_owned((void *)#{piece.name},")
@@ -778,7 +791,8 @@ class Core
   def ends(units, lost)
     begun = Begun.new(units)
     list, more = [begun.first, begun.later].map { |names| names & symbols(units.map(&:first), "T") }
-    lacks, makes, turns, parts, tells = [LACK, MAKE, TURN, PART, TELL].map { |mark| units.flat_map { |_, unit| unit.pieces.filter_map { |piece| piece.name if piece.kind == :variable && piece.name.to_s.start_with?(mark) } }.uniq.sort }
+    lacks, makes, turns, parts, tells, pairs = [LACK, MAKE, TURN, PART, TELL, PAIR].map { |mark| units.flat_map { |_, unit| unit.pieces.filter_map { |piece| piece.name if piece.kind == :variable && piece.name.to_s.start_with?(mark) } }.uniq.sort }
+    abort("no method of CRuby asks #{@pairers.join(" ")}") if @pairers.any? && pairs.empty?
     ceded = Ceded.new(units.flat_map { |_, unit| unit.functions.filter_map(&:source) }, @picoruby.scripts)
     named = outermost(units)
     kept = (classes(units) | @leans.map(&:last)) & symbols(units.map(&:first), "DBRC") & named.keys
@@ -792,7 +806,8 @@ class Core
       void (*const root_inits[])(void) = { #{list.join(", ")}, 0 };
       void (*const root_later[])(void) = { #{[*more, 0].join(", ")} };
       #{[*lacks, *turns, *parts, *tells].map { |name| "extern void *const #{name};" }.join("\n")}
-      #{makes.map { |name| "extern void *const #{name}[];" }.join("\n")}
+      #{[*makes, *pairs].map { |name| "extern void *const #{name}[];" }.join("\n")}
+      void *const *const root_pairing[] = { #{[*pairs, 0].join(", ")} };
       void *const *const root_making[] = { #{[*makes, 0].join(", ")} };
       #{@allocating.map { |name| "extern void *const #{Answer.label(name)};" }.join("\n")}
       void *const *const root_allocating[] = { #{[*@allocating.map { |name| "&#{Answer.label(name)}" }, 0].join(", ")} };
@@ -829,7 +844,7 @@ class World
 
   attr_accessor :spread, :relays, :shown
   attr_reader :state, :wanted, :tags, :types, :told, :brief, :entered
-  attr_writer :entry, :context, :specials, :locks
+  attr_writer :entry, :context, :specials, :locks, :flagged
   attr_accessor :caught, :twins, :titles
 
   def initialize(units, machine, root)
@@ -908,8 +923,8 @@ class World
     return piece.text = "#{piece.text[/\A[^{]*/]}{ return #{name}(#{names.join(", ")}); }" if name
     return if names.empty? || piece.text.match?(/\A[^{]*\bstatic\b/) || piece.text.size >= BRIEF
 
-    name, list = alike(piece.text, given)
-    piece.text = "#{piece.text[/\A[^{]*/]}{ return #{name}(#{list.join(", ")}); }" if name
+    name, list, marked = alike(piece.text, given)
+    piece.text = "#{piece.text[/\A[^{]*/]}{ #{"extern void root_marked(int); root_marked(!!#{marked}); " if marked}return #{name}(#{list.join(", ")}); }" if name
   end
 
   def alike(text, given)
@@ -925,14 +940,14 @@ class World
       next unless parts.keys.select { |place| place.first == :set } == seen.keys.select { |place| place.first == :set }
 
       list = names.map { |word| parts.select { |_, value| bared(value) == word }.keys.map { |place| seen[place] && bared(seen[place]) }.uniq }
-      return [name, list.map(&:first)] if list.all? { |found| found.size == 1 && found.first }
+      return [name, list.map(&:first), body[/; if (\( [^()]* \)) \w+ -> \w+ \| = /, 1]] if list.all? { |found| found.size == 1 && found.first }
     end
     nil
   end
 
   def spare?(body)
     steps = body[2..-3].split(/(?<=;) /)
-    steps.pop.start_with?("return ") && steps.all? { |step| step.match?(/\A(?:struct \w+ (?:\* )?\w+(?: = [^;]*)? ;|\w+ \. \w+ = [^;]* ;|(?:if \( [^()]* \) )?\w+ -> \w+ \| = [^;]* ;)\z/) }
+    steps.pop.start_with?("return ") && steps.all? { |step| step.match(/\A(?:struct \w+ (?:\* )?\w+(?: = [^;]*)? ;|\w+ \. \w+ = [^;]* ;|if \( [^()]* \) \w+ -> (?<bit>\w+ \| = [^;]*) ;)\z/) && ($~[:bit].nil? || @flagged.to_a.include?($~[:bit])) } && steps.count { |step| step.start_with?("if ") } < 2
   end
 
   def unfolded(text)

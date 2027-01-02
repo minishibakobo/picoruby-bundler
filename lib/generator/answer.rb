@@ -8,7 +8,7 @@ class Answer
   MARK = /\A(?:[^,]*\bunsigned int\b[\s)]*\w+[\s)]*|\w+)\z/
   LIST = /(?:[^();{}]|(?<round>\((?:[^();{}]|\g<round>)*\)))*/
 
-  attr_reader :facts
+  attr_reader :facts, :pairers, :bits
 
 
   def self.label(name) = "root_of_#{name}"
@@ -70,7 +70,7 @@ class Answer
     @bodies = {}.compare_by_identity
     @owners, @makers, @given = owners, makers, given
     @facts = {}
-    @standing, @standers = {}, []
+    @standing, @standers, @pairers, @bits = {}, [], [], []
     @methods = owners.keys.sort.flat_map { |name| @near.fetch(name, []) }
     regions
     truths
@@ -871,13 +871,24 @@ class Answer
     @functions.each_value do |piece|
       found = body(piece).match(/\A\{ (?<before>.*?)VALUE (?<block>\w+) = \w+ \( \w+ \) ; struct \w+ (?<room>\w+) ; (?<guard>if \( \k<block> = = 0 \) \{ [^{}]* \}) \w+ \( & \k<room> , \k<block> \) ; (?<rest>.*) \}\z/) or next
       rest = found[:rest].gsub(/\b\w+ \( & #{found[:room]} , ((?:& )?\w+) \)/) { "root_range(#{found[:block]}, #{$1})" }
-      rest = rest.sub(/\bswitch \( \w+ \( & #{found[:room]} \) \) (?<round>\{(?:[^{}]|\g<round>)*\})/) { $~[:round][/\bcase \w+ : (?<way>\{ VALUE \w+ = #{found[:block]} ;(?:[^{}]|(?<round>\{(?:[^{}]|\g<round>)*\}))*\})/, "way"] || $& }
+      rest = rest.sub(/\bswitch \( \w+ \( & #{found[:room]} \) \) (?<round>\{(?:[^{}]|\g<round>)*\})/) { way($~[:round], found[:block], piece.name) || $& }
       rest = lambdas(rest) or next
       next if rest.match?(/\b#{found[:room]}\b/)
 
       head = found[:before][/\Aint [\w ,]+ ; /]
       @facts[piece.name] ||= Fact.new(piece.name, piece.source, "#{head}VALUE #{found[:block]}; #{found[:guard].sub(/\bif \( \w+ = = 0 \)/, "if (!rb_block_given_p())")} #{found[:block]} = rb_block_proc(); #{rest.gsub("! =", "!=").gsub("= =", "==")}", [], true)
     end
+  end
+
+  def way(round, block, name)
+    way = round[/\bcase \w+ : (?<way>\{ VALUE \w+ = #{block} ;(?:[^{}]|(?<round>\{(?:[^{}]|\g<round>)*\}))*\})/, "way"] or return
+    left = round.sub(way, "")
+    mark = left.match(/\bcase \w+ : \{ (?:const )?struct \w+ \* (?<held>\w+) = [^;]* ; if \( \k<held> -> (?<bit>\w+ & [^;]*) \) return (?<told>\d+) ; \}/)
+    return if left.sub(mark.to_s, "").match?(/\bif\b/)
+
+    @pairers |= [name] if mark
+    @bits |= [mark[:bit].sub(" & ", " | = ")] if mark
+    "#{"if (root_marks(#{block})) return #{mark[:told]}; " if mark}#{way}"
   end
 
   def lambdas(text)

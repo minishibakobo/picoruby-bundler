@@ -1041,6 +1041,37 @@ pass_step(mrb_state *state, const mrb_irep *irep, const mrb_code *pc, mrb_value 
 
 void side_passes(void) { mrb->code_fetch_hook = pass_step; }
 
+static struct pair { struct pair *next; const mrb_irep *irep; int (*teller)(void); } *paired;
+
+void
+side_pair_note(word home, uint32_t name, int (*teller)(void))
+{
+    struct RClass *place = KLASS(home);
+    mrb_method_t method = mrb_method_search_vm(mrb, &place, name);
+    const struct RProc *proc = MRB_METHOD_UNDEF_P(method) || !MRB_METHOD_PROC_P(method) ? NULL : MRB_METHOD_PROC(method);
+    struct pair *pair;
+    while (proc && MRB_PROC_ALIAS_P(proc)) proc = proc->upper;
+    if (!proc || MRB_PROC_CFUNC_P(proc)) return;
+    pair = malloc(sizeof(struct pair));
+    *pair = (struct pair){paired, proc->body.irep, teller};
+    paired = pair;
+}
+
+static int
+pair_apart(const mrb_callinfo *ci)
+{
+    const struct RProc *from = ci > mrb->c->cibase ? ci[-1].proc : NULL;
+    const struct pair *pair;
+    mrb_value block = mrb_obj_value((void *)ci->proc);
+    int marks;
+    if (!from || MRB_PROC_CFUNC_P(from)) return 0;
+    for (pair = paired; pair && pair->irep != from->body.irep; pair = pair->next) ;
+    if (!pair) return 0;
+    marks = side_block_marks(block.w, 0);
+    if (!(marks & BLOCK_ASKED)) marks = side_block_marks(block.w, BLOCK_ASKED | (far_asks(pair->teller, block.w) ? BLOCK_APART : 0));
+    return marks & BLOCK_APART;
+}
+
 static mrb_value
 enter(struct call *call, mrb_value self)
 {
@@ -1054,6 +1085,11 @@ enter(struct call *call, mrb_value self)
     else mrb_get_args(mrb, "*", &argv, &argc);
     if (call->block && ci->blk) block = mrb_obj_value(ci->blk);
     if (!call->block && call->arity >= 0 && argc != call->arity) mrb_argnum_error(mrb, argc, call->arity, call->arity);
+    if (call->block && argc == 1 && mrb_array_p(*argv) && pair_apart(ci)) {
+        mrb_value whole = *argv;
+        argc = RARRAY_LEN(whole);
+        argv = RARRAY_PTR(whole);
+    }
     call->self = self.w;
     call->given = block.w;
     call->argc = argc;
@@ -1245,14 +1281,26 @@ side_forget(word klass, uint32_t name, int whole)
 word
 side_block(void *body, word extra, uint32_t name, word given)
 {
-    mrb_value env[6];
+    mrb_value env[7];
     env[0] = mrb_int_value(mrb, (mrb_int)(uintptr_t)body);
     env[1] = value(extra);
     env[2] = mrb_symbol_value(name);
     env[3] = value(given);
     env[4] = mrb_fixnum_value(0);
     env[5] = mrb_fixnum_value(-1);
-    return kept(mrb_obj_value(mrb_proc_new_cfunc_with_env(mrb, block_entry, 6, env)));
+    env[6] = mrb_fixnum_value(0);
+    return kept(mrb_obj_value(mrb_proc_new_cfunc_with_env(mrb, block_entry, 7, env)));
+}
+
+int
+side_block_marks(word block, int more)
+{
+    struct RProc *proc = mrb_proc_ptr(value(block));
+    mrb_value *marks;
+    if (!MRB_PROC_CFUNC_P(proc) || MRB_PROC_ALIAS_P(proc) || proc->body.func != block_entry) return 0;
+    marks = &MRB_PROC_ENV(proc)->stack[6];
+    *marks = mrb_fixnum_value(mrb_fixnum(*marks) | more);
+    return (int)mrb_fixnum(*marks);
 }
 
 void
