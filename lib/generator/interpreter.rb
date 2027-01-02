@@ -1,5 +1,7 @@
 require "etc"
 require_relative "maker"
+require_relative "opcodes"
+require_relative "syntax"
 require_relative "waits"
 require "open3"
 require "shellwords"
@@ -83,6 +85,10 @@ class Interpreter
   def frames(border) = Waits.new(@source, Waits.frames(border)).list
 
   def compilers = Dir.glob(File.join(@source, "mrbgems", "*compiler*", "src", "*.c")).sort.map { |file| File.binread(file) }.uniq
+
+  def opcodes
+    @opcodes ||= Opcodes.new(Dir.glob(File.join(@tree, "mrbgems", "*compiler*", "src", "*.c")).sort.select { |file| File.binread(file).match?(/\bcase\s+\w+_NODE\s*:/) }.map { |file| Syntax.file(file, flags) }, Syntax.file(maker.machine.sub(@source, @tree) + "/vm.c", flags))
+  end
 
   def write(names, texts)
     chosen = File.basename(choose(programs(@tree), @work))

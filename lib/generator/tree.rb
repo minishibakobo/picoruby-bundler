@@ -23,6 +23,12 @@ module Tree
     found
   end
 
+  def self.file(path, flags)
+    told, error, status = Open3.capture3("clang", *flags.grep(/\A-[ID]/), "-w", "-fsyntax-only", "-Xclang", "-ast-dump=json", path)
+    abort("clang does not read #{path}\n#{error.lines.first(5).join}") unless status.success?
+    JSON.parse(told, max_nesting: false)["inner"].select { |node| node["kind"] == "FunctionDecl" && body(node) }
+  end
+
   def self.body(node) = inner(node).find { |one| one["kind"] == "CompoundStmt" }
 
   def self.inner(node) = node["inner"].to_a.select { |one| one["kind"] }

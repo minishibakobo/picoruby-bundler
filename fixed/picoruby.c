@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "seam.h"
+#define PACKED (((mrb_callinfo){.n = -1}).n)
 #include "loader/src/script.h"
 #include <alloca.h>
 #include <pthread.h>
@@ -971,7 +972,7 @@ side_pass(word v, uint32_t name)
     if (MRB_PROC_ALIAS_P(proc)) proc = proc->upper;
     irep = proc->body.irep;
     if (irep->iseq[0] != OP_ENTER) return 0;
-    held = PEEK_W(irep->iseq + 1);
+    held = mrb_decode_insn(irep->iseq).a;
     if (!MRB_ASPEC_REST(held) || MRB_ASPEC_POST(held) || MRB_ASPEC_KEY(held) || MRB_ASPEC_KDICT(held)) return 0;
     if (!passes(irep)) mrb_irep_incref(mrb, (mrb_irep *)irep);
     pass_add(irep);
@@ -1019,17 +1020,17 @@ pass_step(mrb_state *state, const mrb_irep *irep, const mrb_code *pc, mrb_value 
             MRB_CI_SET_GIVEN_CLASS(ci);
         }
     }
-    if (__builtin_expect(mrb->c->ci == mrb->c->cibase, 0) && (*pc == OP_STOP || *pc == OP_RETURN || *pc == OP_RETNIL || *pc == OP_RETSELF || *pc == OP_RETTRUE || *pc == OP_RETFALSE)) over();
+    if (__builtin_expect(mrb->c->ci == mrb->c->cibase, 0) && MADE_ENDS(*pc)) over();
     if (__builtin_expect(*pc != OP_ENTER, 1)) return;
     ci = mrb->c->ci;
-    if (__builtin_expect(!ci->kw && ci->n != 15, 1)) return;
-    held = PEEK_W(pc + 1);
+    if (__builtin_expect(!ci->kw && ci->n != PACKED, 1)) return;
+    held = mrb_decode_insn(pc).a;
     keyed = MRB_ASPEC_KEY(held) || MRB_ASPEC_KDICT(held);
     if (!ci->kw) {
         if (!passes(irep)) unpass(ci, keyed);
     }
     else if (!keyed && passes(irep)) {
-        int place = ci->n == 15 ? 2 : ci->n + 1;
+        int place = mrb_ci_bidx(ci) - 1;
         mrb_value hash = ci->stack[place];
         if (!mrb_hash_p(hash) || mrb_hash_empty_p(mrb, hash)) return;
         hash = mrb_hash_dup(mrb, hash);
@@ -1047,8 +1048,8 @@ enter(struct call *call, mrb_value self)
     mrb_int argc;
     mrb_callinfo *ci = mrb->c->ci;
     choose();
-    if (ci->n == 15 && !ci->kw) unpass(ci, 1);
-    call->keywords = ci->kw && !mrb_hash_empty_p(mrb, ci->stack[ci->n == 15 ? 2 : ci->n + 1]);
+    if (ci->n == PACKED && !ci->kw) unpass(ci, 1);
+    call->keywords = ci->kw && !mrb_hash_empty_p(mrb, ci->stack[mrb_ci_bidx(ci) - 1]);
     if (!call->block) mrb_get_args(mrb, "*&", &argv, &argc, &block);
     else mrb_get_args(mrb, "*", &argv, &argc);
     if (call->block && ci->blk) block = mrb_obj_value(ci->blk);
@@ -1060,49 +1061,42 @@ enter(struct call *call, mrb_value self)
     return value(far_call(call));
 }
 
-#ifndef MADE_LITERALS
-#define MADE_LITERALS
-#endif
-
 struct literal {
     const mrb_code *at;
     mrb_irep *irep;
     long next;
 };
 
-static const char *const literal_names[][2] = { MADE_LITERALS {0, 0} };
-static mrb_sym literal_words[sizeof(literal_names) / sizeof(literal_names[0])][2];
+struct step {
+    int op, at;
+    const char *name;
+    int may;
+};
+
+static const struct step made_steps[] = { MADE_LITERALS };
+static mrb_sym step_names[sizeof(made_steps) / sizeof(made_steps[0])];
+union longest {
+#define OPCODE(name, given) char name[2 + 3 * (sizeof(#given) - 1)];
+#include <mruby/ops.h>
+#undef OPCODE
+};
 static struct literal *literals;
 static long literal_lines[1 << 10], literal_count, literal_room, literal_spare = -1;
 static mrb_value literal_values;
 
 static int
-step_is(const mrb_code **at, int wanted, const mrb_irep *irep, mrb_sym name)
-{
-    const mrb_code *pc = *at;
-    int wide = *pc >= OP_EXT1 && *pc <= OP_EXT3 ? *pc++ - OP_EXT1 + 1 : 0, word;
-    if (*pc++ != wanted) return 0;
-    pc += wide & 1 ? 2 : 1;
-    if (wanted != OP_OCLASS) {
-        word = wide & 2 ? PEEK_S(pc) : PEEK_B(pc);
-        pc += wide & 2 ? 2 : 1;
-        if (name && irep->syms[word] != name) return 0;
-    }
-    if (wanted == OP_SEND) pc++;
-    *at = pc;
-    return 1;
-}
-
-static int
-literal_written(const mrb_irep *irep, const mrb_code *end, const mrb_sym *words, int argc)
+literal_written(const mrb_irep *irep, const mrb_code *end, long first, long last)
 {
     const mrb_code *from, *pc;
-    int i;
-    for (from = end - 9 - argc * 3; from >= irep->iseq && from >= end - 17 - argc * 6; from--) {
-        pc = from;
-        if (!step_is(&pc, OP_OCLASS, irep, 0) || !step_is(&pc, OP_GETMCNST, irep, words[0])) continue;
-        for (i = 0; i < argc && step_is(&pc, OP_STRING, irep, 0); i++) ;
-        if (i == argc && step_is(&pc, OP_SEND, irep, words[1]) && pc == end) return 1;
+    long i;
+    for (from = end - 1; from >= irep->iseq && end - from <= (last - first) * (long)sizeof(union longest); from--) {
+        for (pc = from, i = first; i < last && pc < end; i++) {
+            struct mrb_insn_data one = mrb_decode_insn(pc);
+            uint32_t given = made_steps[i].at == 0 ? one.a : made_steps[i].at == 1 ? one.b : one.c;
+            if (one.insn == made_steps[i].op && (!made_steps[i].name || irep->syms[given] == step_names[i])) pc = one.next;
+            else if (!made_steps[i].may) break;
+        }
+        if (i == last && pc == end) return 1;
     }
     return 0;
 }
@@ -1163,11 +1157,16 @@ static mrb_irep *
 literal_at(mrb_callinfo *ci, mrb_value self)
 {
     const struct RProc *around;
-    int i;
-    for (i = 0; literal_words[i][1] && literal_words[i][1] != ci->mid; i++) ;
-    if (!literal_words[i][1] || ci == mrb->c->cibase || ci->n == 15 || ci->kw || !mrb_class_p(self)) return NULL;
+    long first = 0, last;
+    if (ci == mrb->c->cibase || ci->kw || !mrb_class_p(self)) return NULL;
+    for (last = 0; ; last++) {
+        if (last == sizeof(made_steps) / sizeof(made_steps[0])) return NULL;
+        if (made_steps[last].op >= 0) continue;
+        if (step_names[last - 1] == ci->mid) break;
+        first = last + 1;
+    }
     around = ci[-1].proc;
-    if (!around || MRB_PROC_CFUNC_P(around) || !literal_written(around->body.irep, ci[-1].pc, literal_words[i], ci->n)) return NULL;
+    if (!around || MRB_PROC_CFUNC_P(around) || !literal_written(around->body.irep, ci[-1].pc, first, last)) return NULL;
     return (mrb_irep *)around->body.irep;
 }
 
@@ -1175,10 +1174,7 @@ static void
 literals_open(void)
 {
     size_t i;
-    for (i = 0; literal_names[i][0]; i++) {
-        literal_words[i][0] = mrb_intern_cstr(mrb, literal_names[i][0]);
-        literal_words[i][1] = mrb_intern_cstr(mrb, literal_names[i][1]);
-    }
+    for (i = 0; i < sizeof(made_steps) / sizeof(made_steps[0]); i++) step_names[i] = made_steps[i].name ? mrb_intern_cstr(mrb, made_steps[i].name) : 0;
     for (i = 0; i < sizeof(literal_lines) / sizeof(literal_lines[0]); i++) literal_lines[i] = -1;
     literal_values = mrb_ary_new(mrb);
     mrb_gc_register(mrb, literal_values);
@@ -1380,7 +1376,7 @@ side_block_range(word block, int *most)
     if (!proc->body.irep || !proc->body.irep->ilen) return 0;
     code = proc->body.irep->iseq;
     if (*code != OP_ENTER) return 0;
-    told = PEEK_W(code + 1);
+    told = mrb_decode_insn(code).a;
     least = MRB_ASPEC_REQ(told) + MRB_ASPEC_POST(told);
     *most = MRB_ASPEC_REST(told) ? -1 : least + MRB_ASPEC_OPT(told);
     return least;
@@ -1681,7 +1677,7 @@ strand_first(mrb_state *state, void *data)
     if (held->keywords) {
         struct mrb_context *inner = ((struct RFiber *)mrb_ptr(held->fiber))->cxt;
         inner->cibase->kw = TRUE;
-        inner->stbase[count < 15 ? count + 1 : 2] = mrb_hash_dup(state, RARRAY_PTR(held->given)[count]);
+        inner->stbase[count < PACKED ? count + 1 : 2] = mrb_hash_dup(state, RARRAY_PTR(held->given)[count]);
     }
     return mrb_fiber_resume(state, held->fiber, count, RARRAY_PTR(held->given));
 }

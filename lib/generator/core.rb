@@ -6,7 +6,6 @@ require_relative "casts"
 require_relative "caught"
 require_relative "region"
 require_relative "indexed"
-require_relative "literals"
 require_relative "titles"
 require_relative "twin"
 require_relative "specials"
@@ -158,7 +157,7 @@ class Core
   def fixed
     %w[cruby ordinary].each { |name| system(*flags, *%w[-w -g -O1 -fPIC -c -o], place("#{name}.o"), File.join(FIXED, "#{name}.c"), *anywhere, chdir: @work, exception: true) }
     places, types = @picoruby.maker.made
-    File.write(place("made.h"), "#define MADE_PLACES #{places.map { |name| "offsetof(mrb_state, #{name})" }.join(", ")}\n#define MADE_TYPES #{types.join(", ")}\n#define MADE_LITERALS #{Literals.found(@picoruby.compilers).map { |words| "{#{words.map(&:dump).join(", ")}}, " }.join}\n")
+    File.write(place("made.h"), "#define MADE_PLACES #{places.map { |name| "offsetof(mrb_state, #{name})" }.join(", ")}\n#define MADE_TYPES #{types.join(", ")}\n#define MADE_LITERALS #{@picoruby.opcodes.literals.map { |steps| [*steps.map { |op, at, name, may| "{#{op}, #{at}, #{name ? name.dump : 0}, #{may ? 1 : 0}}" }, "{-1, 0, 0, 0}"].join(", ") }.join(", ")}\n#define MADE_ENDS(op) (#{@picoruby.opcodes.ends.map { |op| "(op) == #{op}" }.join(" || ")})\n")
     system(*@picoruby.flags, "-I#{FIXED}", "-include", place("made.h"), *%w[-w -g -O1 -fPIC -c -o], place("picoruby.o"), File.join(FIXED, "picoruby.c"), *anywhere, chdir: @work, exception: true)
   end
 
