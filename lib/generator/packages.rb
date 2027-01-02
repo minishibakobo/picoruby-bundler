@@ -11,8 +11,6 @@ class Packages
 
   OWN = Gem.default_specifications_dir.delete_prefix("#{Gem.default_dir}/")
 
-  WASTE = "**/{gem_make.out,*.log,Makefile,*.o,*.a,*.time}"
-
   def initialize(directory, zone, compiler, given = Gem.default_dir)
     @given = given
     @directory = directory
@@ -32,10 +30,13 @@ class Packages
   def write
     unpack_all unless @specs
     FileUtils.mkdir_p([@bin, File.dirname(@home)])
-    made = Crew.map(@specs.keys.select { |spec| spec.extensions.any? }) { |spec| built(spec) }
+    made = Crew.map(@specs.keys.select { |spec| spec.extensions.any? }) { |spec| [spec, *built(spec)] }
     FileUtils.cp_r(@zone.published, @home)
     [*@own, *@specs.keys].each { |spec| spec.executables.sort.each { |name| start(spec, name) } }
-    made.each { |place, files| files.each { |file| bring(place, file) } }
+    made.each do |spec, place, files, left|
+      files.each { |file| bring(place, file) }
+      warn("the RubyGem #{spec.full_name} made these in its build and does not install them, the output has none of them: #{left.join(" ")}") if left.any?
+    end
   end
 
   private
@@ -71,10 +72,10 @@ class Packages
     home, told = @zone.built(spec.full_name), "#{@zone.built(spec.full_name)}.json"
     key = Digest::SHA256.hexdigest([Made.here, Pin::REVISION, Made.tools, *needed(spec).map { |one| @specs[one] }.compact.sort].join("\n"))
     kept = File.file?(told) ? JSON.parse(File.read(told)) : {}
-    return [home, kept["files"]] if kept["key"] == key && File.directory?(home)
+    return [home, kept["files"], kept["left"]] if kept["key"] == key && File.directory?(home)
 
     FileUtils.rm_f(told)
-    build(spec, key).tap { |_, files| File.write(told, JSON.generate(key: key, files: files)) }
+    build(spec, key).tap { |_, files, left| File.write(told, JSON.generate(key: key, files: files, left: left)) }
   end
 
   def needed(spec, found = [])
@@ -97,10 +98,18 @@ class Packages
       Gem::Ext::Builder.new(own).build_extensions
       FileUtils.mkdir_p(File.dirname(home))
       FileUtils.cp_r(room, home, preserve: true)
-      made = list(home) - before - Dir.glob(WASTE, base: home)
+      made, left = parted(own, room, list(home) - before)
       Room.leave(room, made.map { |file| File.join(home, file) })
-      [home, made]
+      [home, made, left.map { |file| file.delete_prefix("gems/#{spec.full_name}/") }]
     end
+  end
+
+  def parted(own, room, files)
+    within = ->(place) { "#{place.delete_prefix("#{room}/")}/" }
+    placed = within.(own.extension_dir)
+    copies = files.select { |file| file.start_with?(placed) }.map { |file| within.(File.join(own.full_gem_path, own.raw_require_paths.first)) + file.delete_prefix(placed) }
+    builds = own.extensions.map { |file| within.(File.expand_path(File.dirname(file), own.full_gem_path)) }
+    files.partition { |file| file.start_with?(placed) || copies.include?(file) || builds.none? { |place| file.start_with?(place) } }
   end
 
   def list(home) = Dir.glob("**/*", base: home).select { |file| File.file?(File.join(home, file)) }.sort

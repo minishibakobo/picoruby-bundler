@@ -25,7 +25,7 @@ Case.plain("a RubyGem that keeps the place and the time of its build gives the s
     first, second = %w[one another].map { |place| built(room, File.join(room, "given", "#{name}-1.gem"), place) }
     differing = (first.keys | second.keys).reject { |file| first[file] == second[file] }
     kept = first.select { |file, _| file.end_with?("#{name}.txt") }.values
-    Case.expect([2, [], []], [kept.size, kept.grep_v(%r{\A/dev/null/}), differing])
+    Case.expect([1, [], []], [kept.size, kept.grep_v(%r{\A/dev/null/}), differing])
   end
 end
 

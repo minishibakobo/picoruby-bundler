@@ -125,7 +125,7 @@ output: made, then only run
 The borders:
 
 - A thing crosses in one direction: outside, then the work directory, then the output. Nothing made is read again by a tool, except the headers of its own build.
-- A place and a time are no input. What is compiled here keeps no place of its source or of the work, and a RubyGem with an extension is built at a place in `/tmp` that the key of its build names, one build at a time, because its own configure writes that place into what it makes. In what was made, a place under `/dev/null` of the same length stands for it, so that nobody can put a library where one is looked for. Logs of a build stay out of the output.
+- A place and a time are no input. What is compiled here keeps no place of its source or of the work, and a RubyGem with an extension is built at a place in `/tmp` that the key of its build names, one build at a time, because its own configure writes that place into what it makes. In what was made, a place under `/dev/null` of the same length stands for it, so that nobody can put a library where one is looked for. What a RubyGem makes in the directory of its extension and does not install stays out of the output and is named, and no name of a file decides it.
 - The output is written and never read while it is made. A `.so` in it is for PicoRuby, and a CRuby that finds it takes it for its own.
 - A tool gets an environment made from nothing (`Zone#enter`). What the caller has in `RUBYLIB`, `RUBYOPT`, `GEM_HOME`, `CPATH` or its home directory is another zone.
 - A leak is closed by what a zone may see, never by the name of what leaked.
