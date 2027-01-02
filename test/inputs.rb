@@ -95,10 +95,10 @@ module Inputs
     directory
   end
 
-  def generate(rubygems, output, picoruby:, ruby: RbConfig.ruby, source: cruby_source)
+  def generate(rubygems, output, picoruby:, ruby: RbConfig.ruby, source: cruby_source, around: [])
     raise Failure, "no generator at #{GENERATOR.delete_prefix("#{ROOT}/")}" unless File.file?(GENERATOR)
 
-    shell(ruby, GENERATOR, rubygems, source, picoruby, picoruby_revision, output)
+    shell(*around, ruby, GENERATOR, rubygems, source, picoruby, picoruby_revision, output)
     raise Failure, "the generator made no bin/ruby" unless File.executable?(File.join(output, "bin", "ruby"))
 
     File.join(output, "bin")

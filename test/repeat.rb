@@ -3,6 +3,7 @@ require "digest"
 require "tmpdir"
 require_relative "inputs"
 require_relative "invented"
+require_relative "day"
 
 def contents(directory)
   Dir.glob("**/*", File::FNM_DOTMATCH, base: directory).sort.to_h do |file|
@@ -23,7 +24,8 @@ Inputs.judged("check B") do
       picoruby = Inputs.picoruby_copy(File.join(place, "picoruby"))
       source = Inputs.copy(Inputs.cruby_source, File.join(place, "cruby"))
       output = File.join(place, "output")
-      Inputs.generate(rubygems, output, picoruby: picoruby, source: source)
+      around = name == "one" ? [] : Day.other(File.join(work, "day"), 400)
+      Inputs.generate(rubygems, output, picoruby: picoruby, source: source, around: around)
       sleep(1.1)
       contents(output).tap { FileUtils.rm_rf(place) }
     end

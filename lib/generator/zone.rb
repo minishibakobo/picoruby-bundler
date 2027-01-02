@@ -27,8 +27,12 @@ class Zone
     FileUtils.mkdir_p(home)
     held = ENV.to_h.slice(*PASSED)
     path = [File.dirname(RbConfig.ruby), held["PATH"]].compact.join(File::PATH_SEPARATOR)
-    ENV.replace(held.merge("PATH" => path, "HOME" => home, "LANG" => "C.UTF-8", "SOURCE_DATE_EPOCH" => "0"))
+    ENV.replace(held.merge("PATH" => path, "HOME" => home, "LANG" => "C.UTF-8", "SOURCE_DATE_EPOCH" => "0", "LD_PRELOAD" => clock, "GIT_CEILING_DIRECTORIES" => File.dirname(File.realpath(@work))))
     Encoding.default_external = Encoding::UTF_8
+  end
+
+  def clock
+    File.join(@work, "clock.so").tap { |made| system("gcc", "-w", "-shared", "-fPIC", "-o", made, File.join(__dir__, "clock.c"), exception: true) }
   end
 
   def rubygem(room, compiler)

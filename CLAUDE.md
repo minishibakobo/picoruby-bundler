@@ -127,7 +127,7 @@ The borders:
 - A thing crosses in one direction: outside, then the work directory, then the output. Nothing made is read again by a tool, except the headers of its own build.
 - A place and a time are no input. What is compiled here keeps no place of its source or of the work, and a RubyGem with an extension is built at a place in `/tmp` that the key of its build names, one build at a time, because its own configure writes that place into what it makes. In what was made, a place under `/dev/null` of the same length stands for it, so that nobody can put a library where one is looked for. What a RubyGem makes in the directory of its extension and does not install stays out of the output and is named, and no name of a file decides it.
 - The output is written and never read while it is made. A `.so` in it is for PicoRuby, and a CRuby that finds it takes it for its own.
-- A tool gets an environment made from nothing (`Zone#enter`). What the caller has in `RUBYLIB`, `RUBYOPT`, `GEM_HOME`, `CPATH` or its home directory is another zone.
+- A tool gets an environment made from nothing (`Zone#enter`), and a clock that always tells the same. What the caller has in `RUBYLIB`, `RUBYOPT`, `GEM_HOME`, `CPATH` or its home directory is another zone.
 - A leak is closed by what a zone may see, never by the name of what leaked.
 
 A RubyGem and an mrbgem differ in where they are, in the C API they are written for and in when they enter. Always write which one is meant, and never "gem" alone.
@@ -140,7 +140,7 @@ A RubyGem and an mrbgem differ in where they are, in the C API they are written 
 | --- | --- | --- |
 | A | No hand-written file here defines, changes or lists what CRuby has, names a RubyGem that Apps uses, or replaces a line of PicoRuby. A word that CRuby's library also uses for a variable or a value is no evidence. In `fixed/`, a name from the public headers at hand is allowed; a name of a function that they do not declare, a RubyGem and a method of Ruby that is defined are not. Elsewhere a C file may define a function that the public headers of the system declare and its C library has, which is read at each run and has no name of CRuby in it | `test/names/check.rb` |
 | Rules | One rule at a time, in seconds, on small C and Ruby with random names. What needs PicoRuby is linked anew from an output that is there | `test/rules/*.rb` |
-| B | The same input gives the same bytes twice | `test/repeat.rb` |
+| B | The same input gives the same bytes twice, the second time 400 days later | `test/repeat.rb` |
 | C | A class, a method and a C function with random names, added to the source of CRuby, work on PicoRuby with nothing changed here, and PicoRuby is what runs the program | `test/unknown.rb` |
 | Apps | An app that `rails new` makes behaves as on CRuby, and PicoRuby is what runs it | `test/apps/run.rb` |
 | Way in | In a new app with the one line in its Gemfile, `bundle install` makes what PicoRuby runs, the same bytes as `bin/generate` at once. `bin/rails server` answers as on CRuby and PicoRuby is what runs it. A second `bundle install` makes nothing, one more RubyGem is all that is made, and a tool that is missing is named. Pages of errors are compared by Apps | `test/entry.rb` |
