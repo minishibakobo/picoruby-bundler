@@ -107,3 +107,13 @@ Case.same("the last match stays whole when a later search ends with an error", <
     p $~.class, $&
   end
 RUBY
+
+Case.same("a text keeps its encoding when C gives it the instance variables of another", <<~'RUBY', <<~'C')
+  from = +"x"
+  from.instance_variable_set(:@one, 1)
+  Encoding.list.each { |kind| p NAME((+"ab").force_encoding(kind), from).then { |text| [text.encoding, text.instance_variables] } }
+RUBY
+  #include <ruby.h>
+  static VALUE NAME(VALUE self, VALUE to, VALUE from) { rb_copy_generic_ivar(to, from); return to; }
+  void Init_NAME(void) { rb_define_global_function("NAME", NAME, 2); }
+C

@@ -104,7 +104,7 @@ class Native
       outer = node.constant_path.parent if node.constant_path.is_a?(Ruby::Prism::ConstantPathNode)
       edit(node.location.end_offset, node.location.end_offset, " if defined?(#{outer.slice})") if outer
     when Ruby::Prism::AliasMethodNode
-      guard(node, node.new_name.unescaped, false, @taken.include?(node.old_name.unescaped))
+      guard(node, node.new_name.unescaped, false, @taken.include?([@home, node.old_name.unescaped]))
     when Ruby::Prism::CallNode
       return if primitive(node, given)
 
@@ -112,7 +112,10 @@ class Native
     when Ruby::Prism::StatementsNode
       held = false
     end
+    outside = @home
+    @home = node if node.is_a?(Ruby::Prism::ClassNode) || node.is_a?(Ruby::Prism::ModuleNode) || node.is_a?(Ruby::Prism::SingletonClassNode)
     node.compact_child_nodes.each { |child| visit(child, given, held) }
+    @home = outside
   end
 
   def shut?(node)
@@ -132,7 +135,7 @@ class Native
 
   def define(node, held)
     works = works?(node)
-    @taken << node.name.to_s if works
+    @taken << [@home, node.name.to_s] if works && !node.receiver
     guard(node, node.name, !node.receiver.nil?, works) unless held
     return unless asks?(node.body)
 

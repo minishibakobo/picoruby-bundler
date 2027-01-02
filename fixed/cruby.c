@@ -431,6 +431,15 @@ extern const VALUE root_locks;
 #define MARKS (~(VALUE)0 << RUBY_FL_USHIFT)
 
 #define APART(type, member) offsetof(type, member)
+#define ROOM_MOST 640
+
+_Static_assert(ROOT_APART > ROOM_MOST, "no object reaches the place that stands for one outside");
+
+static size_t
+room_at(enum kind kind)
+{
+    return kind == KIND_TEXT ? APART(struct RString, as.embed.ary) : kind == KIND_LIST ? APART(struct RArray, as.ary) : 0;
+}
 
 static VALUE lent_mark;
 
@@ -946,7 +955,7 @@ half_open(word object)
             view = VIEW(root_half(up));
             bare = was;
         }
-        else view = view_new(640);
+        else view = view_new(ROOM_MOST);
         half_bind(view, object);
     }
     half_stamp(view);
@@ -2873,10 +2882,10 @@ VALUE
 rb_gc_impl_new_obj(void *space, void *cache, VALUE klass, VALUE flags, bool barrier, size_t size, size_t *actual)
 {
     enum kind kind = kind_for(flags & T_MASK);
-    struct view *view = view_new(kind == KIND_TEXT && size >= ROOT_APART ? size - ROOT_APART + APART(struct RString, as.embed.ary) : size);
+    struct view *view = view_new(room_at(kind) && size >= ROOT_APART ? size - ROOT_APART + room_at(kind) : size);
     struct RBasic *basic = (struct RBasic *)BODY(view);
     word home = klass ? out(klass) : side_constant(KIND_NIL), object;
-    *actual = kind == KIND_TEXT ? ROOT_APART + view->size - APART(struct RString, as.embed.ary) : view->size;
+    *actual = !room_at(kind) ? view->size : ROOT_APART + (kind == KIND_TEXT ? view->size - room_at(kind) : 0);
     basic->flags = flags;
     *(VALUE *)&basic->klass = klass;
     if (bare) {
@@ -2919,12 +2928,12 @@ rb_gc_impl_copy_attributes(void *space, VALUE into, VALUE from)
 size_t rb_gc_impl_obj_slot_size(VALUE obj)
 {
     struct view *view = VIEW(root_view(obj, 0));
-    if (view->kind != KIND_TEXT) return view->size;
-    return ROOT_APART + (view->born && !(((struct RBasic *)BODY(view))->flags & RSTRING_NOEMBED) ? view->size - APART(struct RString, as.embed.ary) : 0);
+    if (!room_at(view->kind)) return view->size;
+    return ROOT_APART + (view->kind == KIND_TEXT && view->born && !(((struct RBasic *)BODY(view))->flags & RSTRING_NOEMBED) ? view->size - room_at(view->kind) : 0);
 }
 size_t rb_gc_impl_size_slot_size(void *space, size_t size) { return ((size + sizeof(struct view) + UNIT - 1) / UNIT) * UNIT - sizeof(struct view); }
-bool rb_gc_impl_size_allocatable_p(size_t size) { return size <= 640; }
-size_t rb_gc_impl_max_allocation_size(void) { return 640; }
+bool rb_gc_impl_size_allocatable_p(size_t size) { return size <= ROOM_MOST; }
+size_t rb_gc_impl_max_allocation_size(void) { return ROOM_MOST; }
 
 static void *
 allocated(void *place)

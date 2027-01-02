@@ -365,7 +365,7 @@ void side_class_set(word v, word klass) { mrb_basic_ptr(value(v))->c = KLASS(kla
 #define READING_BESIDE (READING_MASK >> READING_SHIFT)
 mrb_static_assert(!(READING_MASK & MRB_FL_HAS_GIV) && READING_BESIDE > 0);
 
-static mrb_sym reading_name(void) { return mrb_intern_lit(mrb, "reading"); }
+static mrb_sym reading_name(void) { return mrb_intern_lit(mrb, "__reading__"); }
 
 static int
 reading_of(struct RString *str)
@@ -375,7 +375,8 @@ reading_of(struct RString *str)
     if (!RSTR_BINARY_P(str)) return READING_TEXT;
     if (reading < READING_BESIDE) return reading;
     beside = mrb_iv_get(mrb, mrb_obj_value(str), reading_name());
-    return mrb_integer_p(beside) ? (int)mrb_integer(beside) : 0;
+    if (!mrb_integer_p(beside)) mrb_raise(mrb, E_NOTIMP_ERROR, "the encoding of a String is lost");
+    return (int)mrb_integer(beside);
 }
 
 static void
@@ -426,6 +427,11 @@ side_text(word v, struct bytes *bytes)
         str->frozen = frozen;
     }
     if (RSTR_EMBED_P(str) || !RSTR_PTR(str)) text_settle(str);
+    else if (!bytes->lent && str->as.heap.aux.capa < ROOM_LEAST) {
+        str->as.heap.ptr = mrb_realloc(mrb, str->as.heap.ptr, ROOM_LEAST + ROOM_AFTER);
+        memset(str->as.heap.ptr + str->as.heap.len, 0, ROOM_LEAST + ROOM_AFTER - str->as.heap.len);
+        str->as.heap.aux.capa = ROOM_LEAST;
+    }
     bytes->place = RSTR_PTR(str);
     bytes->length = RSTR_LEN(str);
     bytes->room = bytes->lent ? RSTR_LEN(str) : RSTR_CAPA(str);
@@ -1683,7 +1689,13 @@ side_variable_each(word v, int (*step)(uint32_t, word, void *), void *data)
     mrb_iv_foreach(mrb, value(v), walking_step, &walking);
 }
 
-void side_variable_copy(word target, word source) { mrb_iv_copy(mrb, value(target), value(source)); }
+void
+side_variable_copy(word target, word source)
+{
+    int text = mrb_string_p(value(target)), reading = text ? reading_of(mrb_str_ptr(value(target))) : 0;
+    mrb_iv_copy(mrb, value(target), value(source));
+    if (text) reading_set(mrb_str_ptr(value(target)), reading);
+}
 word side_constant_missing(word space, uint32_t name) { return kept(mrb_const_missing(mrb, value(space), name)); }
 word side_constant_get(word space, uint32_t name) { return kept(mrb_const_get(mrb, value(space), name)); }
 int side_constant_p(word space, uint32_t name, int here) { return here ? mrb_const_defined_at(mrb, value(space), name) : mrb_const_defined(mrb, value(space), name); }

@@ -62,6 +62,8 @@ class Core
     machine, kept = units.partition { |_, unit| unit.pieces.any? { |piece| @cruby.machine?(piece.origin) } }
     @native = Native.new(units.map(&:last), machine.map(&:last), @cruby.root)
     units = kept
+    strange = Core.inner.reject { |tag, member| units.any? { |_, unit| unit.functions.any? { |piece| Core.apart(piece.text, [[tag, member]]) != piece.text } } }
+    abort("CRuby no longer asks where the content inside an object begins: #{strange.map { |pair| pair.join(".") }.join(", ")}") if strange.any?
     Rules.build(@work)
     Start.add(units)
     (@begun = Begun.new(units, machine)).open
@@ -211,7 +213,7 @@ class Core
 
   def self.inner = @inner ||= File.read(File.join(FIXED, "cruby.c")).scan(/\bAPART\(struct (\w+), ([\w.]+)\)/).uniq
 
-  def self.apart(text) = inner.inject(text) { |made, (tag, member)| made.gsub(/\b__builtin_offsetof\s*\(\s*struct\s+#{tag}\s*,\s*#{member.split(".").join('\s*\.\s*')}\s*\)/, "ROOT_APART") }
+  def self.apart(text, places = inner) = places.inject(text) { |made, (tag, member)| made.gsub(/\b__builtin_offsetof\s*\(\s*struct\s+#{tag}\s*,\s*#{member.split(".").join('\s*\.\s*')}\s*\)/, "ROOT_APART") }
 
   def self.open(piece, casts)
     values = piece.text.scan(/\bVALUE\s+(\w+)/).to_h { |name,| [name, true] }

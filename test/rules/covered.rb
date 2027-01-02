@@ -29,6 +29,6 @@ Case.same("a class that CRuby makes whole takes the place that CRuby gives it, a
   srand(5)
   p rand(100), [1, 2, 3, 4].shuffle, [1, 2, 3, 4].sample, Random.rand(3.0), Random.seed, Random.bytes(3)
   p [1, 2, 3].shuffle(random: Random.new(1)), [1, 2, 3].sample(2, random: Random.new(1))
-  Given = Class.new(Random)
+  Given = Class.new(Random) { define_method(:rand) { |*given| super(*given) } }
   p Given.new(4).rand(1000), Given.instance_method(:seed).owner, Marshal.load(Marshal.dump(Random.new(3))).rand(9)
 RUBY
