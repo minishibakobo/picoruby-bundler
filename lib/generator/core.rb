@@ -209,6 +209,10 @@ class Core
 
   def self.sized(text) = text.gsub(/\b(?:sizeof|__builtin_offsetof)\s*\(\s*struct\s+(?=(?:#{closed.join("|")})\b(?!\s*\*))/) { |head| head + SIZED }
 
+  def self.inner = @inner ||= File.read(File.join(FIXED, "cruby.c")).scan(/\bAPART\(struct (\w+), ([\w.]+)\)/).uniq
+
+  def self.apart(text) = inner.inject(text) { |made, (tag, member)| made.gsub(/\b__builtin_offsetof\s*\(\s*struct\s+#{tag}\s*,\s*#{member.split(".").join('\s*\.\s*')}\s*\)/, "ROOT_APART") }
+
   def self.open(piece, casts)
     values = piece.text.scan(/\bVALUE\s+(\w+)/).to_h { |name,| [name, true] }
     piece.state.each do |part|
@@ -259,7 +263,7 @@ class Core
         next
       end
       piece.text = piece.text.gsub(idle) { "#{$1};" } if idle.is_a?(Regexp)
-      piece.text = Core.sized(frameless.fold(piece.text))
+      piece.text = Core.apart(Core.sized(frameless.fold(piece.text)))
       turn(piece)
       unit.segment(piece)
       Core.open(piece, casts) unless piece.origin == PRELUDE

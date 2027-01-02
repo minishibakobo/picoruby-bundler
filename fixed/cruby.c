@@ -401,6 +401,8 @@ extern const VALUE root_locks;
 
 #define MARKS (~(VALUE)0 << RUBY_FL_USHIFT)
 
+#define APART(type, member) offsetof(type, member)
+
 static VALUE lent_mark;
 
 _Static_assert(sizeof(struct RString) - offsetof(struct RString, as.embed.ary) == ROOM_LEAST + 1, "the least room of a String");
@@ -459,7 +461,7 @@ borrowed(const void *place)
     return dladdr(place, &info) != 0;
 }
 
-static int
+static struct view *
 handed(struct view *view, const char *place)
 {
     struct frame *frame;
@@ -467,10 +469,10 @@ handed(struct view *view, const char *place)
     for (frame = now; frame; frame = frame->below) {
         for (other = frame->views; other; other = other->line) {
             struct RString *str = (struct RString *)BODY(other);
-            if (other != view && other->kind == KIND_TEXT && (str->basic.flags & RSTRING_NOEMBED) && str->as.heap.ptr == place) return 1;
+            if (other != view && other->kind == KIND_TEXT && (str->basic.flags & RSTRING_NOEMBED) && str->as.heap.ptr == place) return other;
         }
     }
-    return 0;
+    return NULL;
 }
 
 static struct view *
@@ -531,6 +533,19 @@ text_born(struct view *view, const struct bytes *bytes)
     return 1;
 }
 
+static int
+text_lent(struct view *view, const struct bytes *bytes)
+{
+    struct RString *str = (struct RString *)BODY(view);
+    struct view *other;
+    struct bytes held;
+    if (!lent_mark || (str->basic.flags & (lent_mark | RUBY_ELTS_SHARED)) != lent_mark || !(other = handed(view, bytes->place)) || other->born) return 0;
+    side_text(other->object, &held);
+    if (!held.lent || held.place != bytes->place || held.length != bytes->length) return 0;
+    side_text_share(view->object, other->object, 0, bytes);
+    return 1;
+}
+
 static void
 text_close(struct view *view)
 {
@@ -545,7 +560,7 @@ text_close(struct view *view)
     memset(&held, 0, sizeof(held));
     if (!view->born) side_text(view->object, &held);
     given = heap && shared && bytes.place == held.place;
-    if (view->born && text_born(view, &bytes)) ;
+    if (view->born && (text_born(view, &bytes) || text_lent(view, &bytes))) ;
     else if (given && text_shared(view, &held, &bytes)) ;
     else if (heap && !shared && held.lent && bytes.place == held.place && bytes.length == held.length && bytes.reading == held.reading) ;
     else if (heap && !shared && !held.lent && bytes.place && bytes.place == held.place) {
@@ -2816,11 +2831,11 @@ stander(word home)
 VALUE
 rb_gc_impl_new_obj(void *space, void *cache, VALUE klass, VALUE flags, bool barrier, size_t size, size_t *actual)
 {
-    struct view *view = view_new(size);
-    struct RBasic *basic = (struct RBasic *)BODY(view);
     enum kind kind = kind_for(flags & T_MASK);
+    struct view *view = view_new(kind == KIND_TEXT && size >= ROOT_APART ? size - ROOT_APART + APART(struct RString, as.embed.ary) : size);
+    struct RBasic *basic = (struct RBasic *)BODY(view);
     word home = klass ? out(klass) : side_constant(KIND_NIL), object;
-    *actual = view->size;
+    *actual = kind == KIND_TEXT ? ROOT_APART + view->size - APART(struct RString, as.embed.ary) : view->size;
     basic->flags = flags;
     *(VALUE *)&basic->klass = klass;
     if (bare) {
@@ -2863,10 +2878,11 @@ rb_gc_impl_copy_attributes(void *space, VALUE into, VALUE from)
 size_t rb_gc_impl_obj_slot_size(VALUE obj)
 {
     struct view *view = VIEW(root_view(obj, 0));
-    return view->kind == KIND_TEXT ? offsetof(struct RString, as.embed.ary) : view->size;
+    if (view->kind != KIND_TEXT) return view->size;
+    return ROOT_APART + (view->born && !(((struct RBasic *)BODY(view))->flags & RSTRING_NOEMBED) ? view->size - APART(struct RString, as.embed.ary) : 0);
 }
 size_t rb_gc_impl_size_slot_size(void *space, size_t size) { return ((size + sizeof(struct view) + UNIT - 1) / UNIT) * UNIT - sizeof(struct view); }
-bool rb_gc_impl_size_allocatable_p(size_t size) { return size <= offsetof(struct RString, as.embed.ary); }
+bool rb_gc_impl_size_allocatable_p(size_t size) { return size <= 640; }
 size_t rb_gc_impl_max_allocation_size(void) { return 640; }
 
 static void *

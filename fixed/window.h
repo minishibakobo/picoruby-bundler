@@ -1,6 +1,7 @@
 #ifndef WINDOW_H
 #define WINDOW_H
 #define BUILDING_MODULAR_GC 1
+#define ROOT_APART 4096ul
 
 struct RBasic;
 
