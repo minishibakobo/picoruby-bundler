@@ -75,3 +75,34 @@ Case.same("a text that C begins empty has the least room that it has on CRuby", 
   40.times { |one| (text << "a") && one % 7 == 0 && text.prepend("b") }
   puts text, "%s" % "", "ab".center(30), "".ljust(3).size, [""].pack("a20").size
 RUBY
+
+Case.same("a text that shares its bytes keeps their place while C walks over it", <<~'RUBY')
+  text = "ab\ncd"
+  [text, text.dup, String.new(text), "x#{text}"[1, 5], String.new(text * 9), ("x" + text * 9)[1, 45]].each do |one|
+    lines = []
+    one.each_line { |line| lines << line }
+    p lines
+  end
+RUBY
+
+Case.same("a text keeps its instance variables and its encoding, whatever the encoding is", <<~'RUBY')
+  Encoding.list.each do |kind|
+    text = (+"ab").force_encoding(kind)
+    text.instance_variable_set(:@one, 1)
+    text << "".dup.force_encoding(kind)
+    other = text.dup
+    p [kind, text, other, Marshal.load(Marshal.dump(text))].map { |one| one.is_a?(String) ? [one.encoding, one.instance_variables] : one }
+    text.remove_instance_variable(:@one)
+    text.instance_variable_set(:@one, 2)
+    p text.instance_variable_get(:@one)
+  end
+RUBY
+
+Case.same("the last match stays whole when a later search ends with an error", <<~'RUBY')
+  form = Regexp.new('B{10}|(a|aa)+\1Z', timeout: 0.01)
+  ["B" * 10, "B" * 20].each do |head|
+    (head + "a" * 5000).scan(form)
+  rescue Regexp::TimeoutError
+    p $~.class, $&
+  end
+RUBY

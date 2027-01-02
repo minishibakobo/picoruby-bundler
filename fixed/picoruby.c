@@ -361,8 +361,31 @@ word side_class_of(word v) { return klass_word(mrb_class(mrb, value(v))); }
 void side_class_set(word v, word klass) { mrb_basic_ptr(value(v))->c = KLASS(klass); }
 
 #define READING_SHIFT (MRB_STR_ENCODING_SHIFT + MRB_STR_ENCODING_BITS)
-#define READING_MASK (READING_MOST << READING_SHIFT)
-mrb_static_assert(READING_MASK < 1 << 20);
+#define READING_MASK ((MRB_FL_HAS_GIV - 1) >> READING_SHIFT << READING_SHIFT)
+#define READING_BESIDE (READING_MASK >> READING_SHIFT)
+mrb_static_assert(!(READING_MASK & MRB_FL_HAS_GIV) && READING_BESIDE > 0);
+
+static mrb_sym reading_name(void) { return mrb_intern_lit(mrb, "reading"); }
+
+static int
+reading_of(struct RString *str)
+{
+    int reading = (str->flags & READING_MASK) >> READING_SHIFT;
+    mrb_value beside;
+    if (!RSTR_BINARY_P(str)) return READING_TEXT;
+    if (reading < READING_BESIDE) return reading;
+    beside = mrb_iv_get(mrb, mrb_obj_value(str), reading_name());
+    return mrb_integer_p(beside) ? (int)mrb_integer(beside) : 0;
+}
+
+static void
+reading_set(struct RString *str, int reading)
+{
+    int inside = reading == READING_TEXT ? 0 : reading < READING_BESIDE ? reading : READING_BESIDE;
+    RSTR_ENCODING_SET(str, reading == READING_TEXT ? MRB_STR_ENCODING_UTF8 : MRB_STR_ENCODING_BINARY);
+    str->flags = (str->flags & ~READING_MASK) | (uint32_t)inside << READING_SHIFT;
+    if (inside == READING_BESIDE) side_variable_set(mrb_obj_value(str).w, reading_name(), mrb_int_value(mrb, reading).w);
+}
 
 static int lending;
 
@@ -406,14 +429,13 @@ side_text(word v, struct bytes *bytes)
     bytes->place = RSTR_PTR(str);
     bytes->length = RSTR_LEN(str);
     bytes->room = bytes->lent ? RSTR_LEN(str) : RSTR_CAPA(str);
-    bytes->reading = RSTR_BINARY_P(str) ? (int)((str->flags & READING_MASK) >> READING_SHIFT) : READING_TEXT;
+    bytes->reading = reading_of(str);
 }
 
 static void
 text_marks(struct RString *str, const struct bytes *bytes)
 {
-    RSTR_ENCODING_SET(str, bytes->reading == READING_TEXT ? MRB_STR_ENCODING_UTF8 : MRB_STR_ENCODING_BINARY);
-    str->flags = (str->flags & ~READING_MASK) | (bytes->reading == READING_TEXT ? 0 : (uint32_t)bytes->reading << READING_SHIFT);
+    reading_set(str, bytes->reading);
     RSTR_CODERANGE_SET(str, MRB_STR_CODERANGE_UNKNOWN);
 }
 
@@ -1650,7 +1672,7 @@ static int
 walking_step(mrb_state *state, mrb_sym name, mrb_value held, void *data)
 {
     struct walking *walking = data;
-    if (!mrb_immediate_p(held) && !mrb_basic_ptr(held)->c) return 0;
+    if (name == reading_name() || (!mrb_immediate_p(held) && !mrb_basic_ptr(held)->c)) return 0;
     return walking->step(name, held.w, walking->data);
 }
 
