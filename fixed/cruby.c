@@ -1544,6 +1544,8 @@ running(word home, void *body)
 
 static int works_here(word home, void *body) { return !listed(root_lacks, body) && !running(home, body) && !makes_far(body); }
 
+static int mixes(word klass) { return type_of(klass) == T_MODULE || side_class_made(klass); }
+
 static void
 define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access)
 {
@@ -3269,6 +3271,7 @@ root_ready(void)
     root_passes();
     side_passes();
     heirs_meet();
+    side_mixes(mixes);
 }
 
 extern const unsigned long root_passed;

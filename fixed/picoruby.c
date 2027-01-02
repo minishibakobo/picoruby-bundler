@@ -963,15 +963,22 @@ side_uncover(void)
     cover_count = 0;
 }
 
+static int (*mixes)(word);
+
+void side_mixes(int (*ask)(word)) { mixes = ask; }
+
 static mrb_value
 held_entry(mrb_state *state, mrb_value self)
 {
     mrb_sym name;
-    mrb_bool single;
+    mrb_bool single, works = FALSE;
     mrb_value own;
-    mrb_get_args(mrb, "onb", &own, &name, &single);
+    word home;
+    mrb_get_args(mrb, "onb|b", &own, &name, &single, &works);
+    home = single ? mrb_singleton_class(mrb, own).w : own.w;
+    if (!side_defined_here(home, name) || (works && mixes(own.w))) return mrb_false_value();
     if (!single) cover_keep(mrb_class_ptr(own), name);
-    return mrb_bool_value(side_defined_here(single ? mrb_singleton_class(mrb, own).w : own.w, name));
+    return mrb_true_value();
 }
 
 static void
@@ -982,7 +989,7 @@ natives_begin(void)
     mrb_gc_register(mrb, mrb_obj_value(unset));
     mrb_define_singleton_method(mrb, mrb_obj_ptr(door), "__native", native_entry, MRB_ARGS_ANY());
     mrb_define_singleton_method(mrb, mrb_obj_ptr(door), "__unset", unset_entry, MRB_ARGS_NONE());
-    mrb_define_singleton_method(mrb, mrb_obj_ptr(door), "__held", held_entry, MRB_ARGS_REQ(3));
+    mrb_define_singleton_method(mrb, mrb_obj_ptr(door), "__held", held_entry, MRB_ARGS_ARG(3, 1));
     mrb_define_singleton_method(mrb, mrb_obj_ptr(door), "__alias", alias_entry, MRB_ARGS_REQ(2));
     mrb_gv_set(mrb, mrb_intern_cstr(mrb, "$__core"), door);
 }

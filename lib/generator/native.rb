@@ -13,7 +13,7 @@ class Native
   def self.label(file, name) = "#{file}/#{name}"
 
   attr_reader :context
-  attr_writer :shut
+  attr_writer :shut, :works
 
   def initialize(units, machine, root)
     @root = root
@@ -103,7 +103,7 @@ class Native
       outer = node.constant_path.parent if node.constant_path.is_a?(Ruby::Prism::ConstantPathNode)
       edit(node.location.end_offset, node.location.end_offset, " if defined?(#{outer.slice})") if outer
     when Ruby::Prism::AliasMethodNode
-      guard(node, node.new_name.unescaped, false)
+      guard(node, node.new_name.unescaped, false, true)
     when Ruby::Prism::CallNode
       return if primitive(node, given)
 
@@ -117,16 +117,20 @@ class Native
   def shut?(node)
     return false unless @shut&.any? && node.body.is_a?(Ruby::Prism::StatementsNode)
 
-    node.body.body.any? { |item| item.is_a?(Ruby::Prism::CallNode) && (name = named(item)) && @shut.include?(@rows.fetch(@file, {})[name.match?(INLINE) ? "_bi#{@source.byteslice(0, item.location.start_offset).b.count("\n") + 1}" : name]) }
+    node.body.body.any? { |item| item.is_a?(Ruby::Prism::CallNode) && (body = row(item)) && @shut.include?(body) }
   end
 
-  def guard(node, name, single)
+  def works?(node) = calls(node).filter_map { |call| row(call) }.all? { |body| @works&.include?(body) }
+
+  def row(call) = (name = named(call)) && @rows.fetch(@file, {})[name.match?(INLINE) ? "_bi#{@source.byteslice(0, call.location.start_offset).b.count("\n") + 1}" : name]
+
+  def guard(node, name, single, works)
     edit(node.location.start_offset, node.location.start_offset, "(")
-    edit(node.location.end_offset, node.location.end_offset, ") unless #{DOOR}.__held(self, #{name.to_sym.inspect}, #{single})")
+    edit(node.location.end_offset, node.location.end_offset, ") unless #{DOOR}.__held(self, #{[name.to_sym.inspect, single, *(true if works)].join(", ")})")
   end
 
   def define(node, held)
-    guard(node, node.name, !node.receiver.nil?) unless held
+    guard(node, node.name, !node.receiver.nil?, works?(node)) unless held
     return unless asks?(node.body)
 
     given = node.parameters&.block

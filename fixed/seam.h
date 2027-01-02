@@ -159,6 +159,7 @@ int side_arity(word klass, uint32_t name);
 void side_define(word klass, uint32_t name, void *body, int arity, enum access access, long index);
 void side_cover(word klass, int (*hides)(word klass, uint32_t name, void *body));
 void side_uncover(void);
+void side_mixes(int (*ask)(word klass));
 void side_alias(word klass, uint32_t name, uint32_t old);
 void side_forget(word klass, uint32_t name, int whole);
 word side_block(void *body, word extra, uint32_t name, word given);

@@ -16,3 +16,14 @@ Case.same("a method that CRuby gives a class itself stays with the class", <<~'R
   end
   p Comparable.told
 RUBY
+
+Case.same("a method that CRuby writes in Ruby is the one of CRuby when its part in C works, as one in C is", <<~'RUBY')
+  p [3, 1, 2].then.inspect, 7.then.inspect, [1, 2].fetch_values(0, 1), 5.ceildiv(2), 3.bit_length
+  p Marshal.load(Marshal.dump([1, "a", :b, { c: 2.5 }, 2**70, nil])), (Marshal.load("\x04\x08i") rescue $!.class)
+  p [1, 2, 3].pack("Cn*"), [65, 66].pack("U*").encoding, "\x01\x00\x02".unpack("Cn"), "abc".unpack1("@1a")
+  p Integer("0x1f", 16), Integer("z", exception: false), Float("1.5"), nil.to_i, -3.abs, 2.5.abs
+  taken = Queue.new
+  reader = Thread.new { 3.times.map { taken.pop } }
+  3.times { |one| taken << one }
+  p reader.value, Mutex.new.synchronize { 4 }
+RUBY
