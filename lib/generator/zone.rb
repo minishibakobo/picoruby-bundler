@@ -1,4 +1,6 @@
+require "digest"
 require "fileutils"
+require "open3"
 require "rbconfig"
 
 class Zone
@@ -32,7 +34,18 @@ class Zone
   end
 
   def clock
-    File.join(@work, "clock.so").tap { |made| system("gcc", "-w", "-shared", "-fPIC", "-o", made, File.join(__dir__, "clock.c"), exception: true) }
+    made, told = %w[clock.so clock.key].map { |name| File.join(@work, name) }
+    source = File.join(__dir__, "clock.c")
+    command = ["gcc", "-w", "-shared", "-fPIC", "-o", "#{made}.new", source]
+    around = ENV.to_h.slice(*PASSED)
+    key = Digest::SHA256.hexdigest([File.binread(source), Open3.capture2e(around, "gcc", "-v", unsetenv_others: true).first, *command].join("\0"))
+    return made if File.file?(made) && File.file?(told) && File.read(told) == key
+
+    FileUtils.rm_f(told)
+    system(around, *command, unsetenv_others: true, exception: true)
+    File.rename("#{made}.new", made)
+    File.write(told, key)
+    made
   end
 
   def rubygem(room, compiler)
