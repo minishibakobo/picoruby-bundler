@@ -293,6 +293,17 @@ try("a check that is put right asks the same generator again, and what was told 
   expect("what a run does not use starts none", place.hook.first == 0)
 end
 
+try("a topic branch and a mark to go back to are pushed without a result and say so, and nothing else is") do |place|
+  FileUtils.mkdir_p(File.join(place.root, "hooks"))
+  FileUtils.cp(File.join(Made::ROOT, "hooks", "pre-push"), File.join(place.root, "hooks"))
+  commit = Open3.capture2("git", "-C", place.root, "rev-parse", "HEAD").first.strip
+  pushed = ->(ref) { Open3.capture2e(RbConfig.ruby, File.join(place.root, "hooks", "pre-push"), stdin_data: "#{ref} #{commit} #{ref} #{"0" * 40}\n").then { |told, status| [status.success?, told.include?("not run")] } }
+  free = %w[refs/heads/claude/one refs/tags/back/one].map(&pushed)
+  held = %w[refs/heads/main refs/heads/one refs/tags/v0.2.0 refs/tags/claude/one refs/heads/one/claude/two].map { |ref| pushed.call(ref).first }
+  expect("free ones pass and say that nothing ran: #{free}", free == [[true, true]] * 2)
+  expect("the others are held: #{held}", held.none?)
+end
+
 try("the run sees the files as they were when it began") do |place|
   place.put("fixed/told", "test 1.5")
   first = Thread.new { place.hook }
