@@ -41,6 +41,13 @@ class Stand
 
   def self.result(digest) = File.join(place(digest), "result")
 
+  def self.tests
+    files = Dir.glob("test/**/*", base: Made::ROOT).sort.grep_v(%r{\Atest/(?:stand/standing|watch)}).select { |file| File.file?(File.join(Made::ROOT, file)) }
+    Made.digest(files.to_h { |file| [file, Made.blob(File.binread(File.join(Made::ROOT, file)))] })
+  end
+
+  def self.current(digest) = held(result(digest)).then { |told| told["tests"] == tests ? told : {} }
+
   def self.made(app, made, output, commit)
     told = Made.read(output) || { "generator" => committed(commit), "cruby" => git("show", "#{commit}:cruby.pin"), "picoruby" => ENV.fetch("PICORUBY_REVISION") }
     new(app, made, output, nil, told, git("rev-parse", commit))
@@ -58,7 +65,7 @@ class Stand
   end
 
   def self.note(digest)
-    told = held(result(digest))
+    told = current(digest)
     told = { "stand" => "not run", "generator" => digest } if told.empty?
     NOTED.to_h { |key| [key, told[key].to_s] }
   end
@@ -114,7 +121,7 @@ class Stand
     lines << (reached == Steps::NAMES.size ? "stopped: no" : "stopped: #{steps.last.name}, exit #{steps.last.exit}#{", #{steps.last.detail}" unless steps.last.detail.empty?}")
     lines << "base: #{standing.empty? ? "none" : "#{standing["reached"]} #{standing["commit"]}"}"
     lines << "commit: #{@commit}#{" and what is not committed" unless Stand.committed(@commit) == @digest}"
-    lines << "generator: #{@digest}"
+    lines << "generator: #{@digest}" << "tests: #{Stand.tests}"
     lines << "output: #{@sources ? "generated here" : "made before"}"
     lines << "cruby: #{@told.fetch("cruby")}" << "picoruby: #{@told.fetch("picoruby")}"
     lines << Cut.told(@outside)

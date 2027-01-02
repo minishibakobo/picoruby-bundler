@@ -116,22 +116,23 @@ class Watch
   def due
     made = inputs.fetch("outputs").flat_map { |place| Dir.glob(File.join(place, "{,*/}engine", "made")) }.sort.map { |file| File.dirname(file, 2) }
     others = made.to_h { |output| [Made.read(output).fetch("generator"), output] }.except(Made.here)
-    { Made.here => nil, **others }.reject { |digest, _| File.file?(Stand.result(digest)) }.to_a
+    { Made.here => nil, **others }.reject { |digest, output| output ? File.file?(Stand.result(digest)) : Stand.current(digest).any? }.to_a
   end
 
   def go(digest, output)
     clear(digest)
     tree = File.join(held, "tree")
-    copied = copy(tree)
+    copied, tests = copy(tree), Stand.tests
     digest = copied unless output
     place = Stand.place(digest)
     FileUtils.mkdir_p(place)
+    FileUtils.rm_f(Stand.result(digest))
     File.write(files(digest), JSON.generate(blobs(tree))) unless output
     standing = File.join("test", "stand", "standing")
     before = text(File.join(tree, standing))
     log = File.join(place, "log")
     system(environment, inputs.fetch("ruby"), File.join(tree, "test", "stand.rb"), *words(output), in: File::NULL, out: log, err: [:child, :out])
-    ended(digest, $?, log) unless File.file?(Stand.result(digest))
+    ended(digest, tests, $?, log) unless File.file?(Stand.result(digest))
     after = text(File.join(tree, standing))
     File.write(File.join(ROOT, standing), after) if after != before && text(File.join(ROOT, standing)) == before
     digest
@@ -186,8 +187,8 @@ class Watch
     )
   end
 
-  def ended(digest, status, log)
-    put(Stand.result(digest), "stand: FAILED\nreached: nothing\nstopped: test/stand.rb itself, #{status}, log #{log}\ngenerator: #{digest}\n#{File.readlines(log).last(10).join}")
+  def ended(digest, tests, status, log)
+    put(Stand.result(digest), "stand: FAILED\nreached: nothing\nstopped: test/stand.rb itself, #{status}, log #{log}\ngenerator: #{digest}\ntests: #{tests}\n#{File.readlines(log).last(10).join}")
   end
 
   def put(file, text)

@@ -279,6 +279,20 @@ try("a file of rules that breaks off stops a version, also when a rule before th
   expect(told, told.include?("stand: FAILED") && told.include?("one ended early (LOST)"))
 end
 
+try("a check that is put right asks the same generator again, and what was told of the other check does not stand for it") do |place|
+  rules = File.join(place.root, "test", "rules", "one.rb")
+  whole = File.read(rules)
+  place.put("test/rules/one.rb", whole.sub("puts \"ended\"", "abort"))
+  _, told = place.hook
+  expect("the check is broken: #{told}", told.include?("stand: FAILED") && told.include?("one ended early (LOST)"))
+  place.put("test/rules/one.rb", whole)
+  code, told = place.hook
+  expect("the same generator again, got #{code}: #{told}", code == 2 && told.start_with?("stand: passed"))
+  expect("twice: #{place.runs}", place.runs.size == 4)
+  place.put("test/watch_test.rb", "")
+  expect("what a run does not use starts none", place.hook.first == 0)
+end
+
 try("the run sees the files as they were when it began") do |place|
   place.put("fixed/told", "test 1.5")
   first = Thread.new { place.hook }
