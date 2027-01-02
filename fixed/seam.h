@@ -19,7 +19,6 @@ struct bytes {
     char *place;
     long length;
     long room;
-    int inside;
     int reading;
     long lent;
 };
@@ -83,7 +82,7 @@ void side_class_set(word v, word klass);
 
 void side_text(word v, struct bytes *bytes);
 void side_text_lend(void);
-void side_text_share(word v, word from, const struct bytes *bytes);
+void side_text_share(word v, word from, long skipped, const struct bytes *bytes);
 int side_text_leave(word v);
 void side_text_adopt(word v, const struct bytes *bytes);
 void side_text_copy(word v, const struct bytes *bytes);

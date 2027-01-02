@@ -417,27 +417,22 @@ text_open(struct view *view)
 {
     VALUE raw = BODY(view);
     struct RString *str = (struct RString *)raw;
+    int hidden;
     struct bytes now_held;
     side_text(view->object, &now_held);
-    if (view->copy && !memcmp(&now_held, &view->seen, sizeof(now_held)) && (!now_held.inside || !memcmp(view->copy, now_held.place, now_held.length + 1))) {
+    if (!view->freed && !memcmp(&now_held, &view->seen, sizeof(now_held))) {
         if (side_frozen(view->object)) str->basic.flags |= RUBY_FL_FREEZE;
         return;
     }
-    stamp(view, T_STRING | (now_held.inside ? 0 : RSTRING_NOEMBED) | (now_held.lent ? lent_mark : 0) | (str->basic.flags & root_locks));
+    hidden = str->basic.flags && !str->basic.klass;
+    stamp(view, T_STRING | RSTRING_NOEMBED | (now_held.lent ? lent_mark : 0) | (str->basic.flags & root_locks));
+    if (hidden) *(VALUE *)&str->basic.klass = 0;
     str->len = now_held.length;
-    if (now_held.inside) {
-        memcpy(str->as.embed.ary, now_held.place, now_held.length);
-        str->as.embed.ary[now_held.length] = 0;
-    }
-    else {
-        str->as.heap.ptr = now_held.place;
-        str->as.heap.aux.capa = now_held.room;
-    }
+    str->as.heap.ptr = now_held.place;
+    str->as.heap.aux.capa = now_held.room;
     RB_ENCODING_SET_INLINED(raw, now_held.reading == READING_TEXT ? rb_utf8_encindex() : now_held.reading);
     view->seen = now_held;
     view->freed = 0;
-    if (!view->copy) view->copy = malloc(64);
-    if (now_held.inside) memcpy(view->copy, now_held.place, now_held.length + 1);
 }
 
 static void
@@ -469,24 +464,61 @@ handed(struct view *view, const char *place)
     return 0;
 }
 
+static struct view *
+text_root(const struct RString *str)
+{
+    struct view *root = inside(str->as.heap.aux.shared) ? VIEW(str->as.heap.aux.shared) : find(str->as.heap.aux.shared);
+    return root && root->kind == KIND_TEXT ? root : NULL;
+}
+
+static void
+text_again(struct view *view, VALUE kept)
+{
+    struct RBasic *basic = (struct RBasic *)BODY(view);
+    kept &= basic->flags;
+    view->freed = 1;
+    text_open(view);
+    basic->flags |= kept;
+}
+
 static int
 text_shared(struct view *view, const struct bytes *held, const struct bytes *bytes)
 {
     struct RString *str = (struct RString *)BODY(view), *root;
     struct view *other;
     struct bytes given;
-    VALUE flags;
     if (!lent_mark || held->length != bytes->length || held->reading != bytes->reading || held->place[held->length]) return 0;
-    other = inside(str->as.heap.aux.shared) ? VIEW(str->as.heap.aux.shared) : find(str->as.heap.aux.shared);
-    if (!other || other->kind != KIND_TEXT) return 0;
+    other = text_root(str);
+    if (!other) return 0;
     root = (struct RString *)BODY(other);
     if (!(root->basic.flags & RSTRING_NOEMBED) || root->as.heap.ptr != bytes->place) return 1;
     if (root->len != bytes->length) return 0;
     text_reading(BODY(other), &given);
-    side_text_share(other->object, view->object, &given);
-    flags = root->basic.flags & (RUBY_ENC_CODERANGE_MASK | RSTRING_FSTR | RUBY_FL_FREEZE);
-    text_open(other);
-    root->basic.flags |= flags;
+    given.length = root->len;
+    side_text_share(other->object, view->object, 0, &given);
+    other->born = 0;
+    text_again(other, RUBY_ENC_CODERANGE_MASK | RSTRING_FSTR | RUBY_FL_FREEZE);
+    return 1;
+}
+
+static int
+text_waits(const struct view *view)
+{
+    return view->kind == KIND_TEXT && view->born && ((struct RBasic *)BODY(view))->flags & RUBY_ELTS_SHARED;
+}
+
+static int
+text_born(struct view *view, const struct bytes *bytes)
+{
+    struct RString *str = (struct RString *)BODY(view), *root;
+    struct view *other;
+    long from;
+    if (!lent_mark || !text_waits(view) || !(other = text_root(str)) || other->born) return 0;
+    root = (struct RString *)BODY(other);
+    from = bytes->place - root->as.heap.ptr;
+    if (from < 0 || from + bytes->length != root->len) return 0;
+    side_text_share(view->object, other->object, from, bytes);
+    text_again(other, RUBY_ENC_CODERANGE_MASK | RSTRING_FSTR | RUBY_FL_FREEZE);
     return 1;
 }
 
@@ -501,9 +533,11 @@ text_close(struct view *view)
     bytes.place = heap ? str->as.heap.ptr : str->as.embed.ary;
     bytes.length = str->len;
     text_reading(raw, &bytes);
-    side_text(view->object, &held);
-    given = heap && shared && !held.inside && bytes.place == held.place;
-    if (given && text_shared(view, &held, &bytes)) ;
+    memset(&held, 0, sizeof(held));
+    if (!view->born) side_text(view->object, &held);
+    given = heap && shared && bytes.place == held.place;
+    if (view->born && text_born(view, &bytes)) ;
+    else if (given && text_shared(view, &held, &bytes)) ;
     else if (heap && !shared && held.lent && bytes.place == held.place && bytes.length == held.length && bytes.reading == held.reading) ;
     else if (heap && !shared && !held.lent && bytes.place && bytes.place == held.place) {
         bytes.room = str->as.heap.aux.capa;
@@ -514,23 +548,11 @@ text_close(struct view *view)
         side_text_adopt(view->object, &bytes);
     }
     else if (given || view->born || view->freed || held.reading != bytes.reading || held.length != bytes.length || (bytes.length && memcmp(held.place, bytes.place, bytes.length))) {
-        if (!heap && !held.inside && held.place && !side_text_leave(view->object) && !view->freed && !handed(view, held.place)) side_release(held.place);
+        if (!heap && held.place && !side_text_leave(view->object) && !view->freed && !handed(view, held.place)) side_release(held.place);
         side_text_copy(view->object, &bytes);
     }
     marks_close(view);
-    if (heap) {
-        VALUE flags = str->basic.flags & (RUBY_ENC_CODERANGE_MASK | RSTRING_FSTR);
-        free(view->copy);
-        view->copy = NULL;
-        text_open(view);
-        str->basic.flags |= flags;
-    }
-    else {
-        side_text(view->object, &view->seen);
-        view->freed = 0;
-        if (!view->copy) view->copy = malloc(64);
-        if (view->seen.inside) memcpy(view->copy, view->seen.place, view->seen.length + 1);
-    }
+    text_again(view, RUBY_ENC_CODERANGE_MASK | RSTRING_FSTR);
     if (str->basic.flags & ~view->marks & RSTRING_FSTR) {
         view->marks |= RSTRING_FSTR;
         side_keep(view->object);
@@ -1081,9 +1103,15 @@ root_note(VALUE v, size_t size)
 static void
 settle(void)
 {
-    int i;
+    long i, first = 0;
     struct sheet *sheet;
     if (sheets) for (i = 0; i < waiting_count; i++) if (waiting[i]->kind == KIND_LIST) list_apart(waiting[i]);
+    for (i = 0; i < waiting_count; i++) {
+        struct view *view = waiting[i];
+        if (!text_waits(view)) continue;
+        waiting[i] = waiting[first];
+        waiting[first++] = view;
+    }
     while (waiting_count > 0) {
         struct view *view = waiting[--waiting_count];
         view->fresh = 0;
@@ -2737,9 +2765,13 @@ rb_gc_impl_copy_attributes(void *space, VALUE into, VALUE from)
     if (!SPECIAL_CONST_P(into) && ours(into)) touch(foreign(into));
 }
 
-size_t rb_gc_impl_obj_slot_size(VALUE obj) { return VIEW(root_view(obj, 0))->size; }
+size_t rb_gc_impl_obj_slot_size(VALUE obj)
+{
+    struct view *view = VIEW(root_view(obj, 0));
+    return view->kind == KIND_TEXT ? offsetof(struct RString, as.embed.ary) : view->size;
+}
 size_t rb_gc_impl_size_slot_size(void *space, size_t size) { return ((size + sizeof(struct view) + UNIT - 1) / UNIT) * UNIT - sizeof(struct view); }
-bool rb_gc_impl_size_allocatable_p(size_t size) { return size <= 640; }
+bool rb_gc_impl_size_allocatable_p(size_t size) { return size <= offsetof(struct RString, as.embed.ary); }
 size_t rb_gc_impl_max_allocation_size(void) { return 640; }
 
 static void *
@@ -2760,7 +2792,7 @@ freed_look(void *place)
     struct view *view;
     for (frame = now; frame; frame = frame->below)
         for (view = frame->views; view; view = view->line)
-            if (view->kind == KIND_TEXT && !view->seen.inside && view->seen.place == place) view->freed = 1;
+            if (view->kind == KIND_TEXT && view->seen.place == place) view->freed = 1;
 }
 
 void

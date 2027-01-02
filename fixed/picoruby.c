@@ -368,6 +368,19 @@ static int lending;
 
 void side_text_lend(void) { lending = 1; }
 
+static void
+text_settle(struct RString *str)
+{
+    size_t length = RSTR_EMBED_P(str) ? RSTR_EMBED_LEN(str) : 0;
+    char *place = mrb_malloc(mrb, length + 8);
+    memcpy(place, RSTR_EMBED_PTR(str), length);
+    memset(place + length, 0, 8);
+    RSTR_SET_TYPE(str, NORMAL);
+    str->as.heap.ptr = place;
+    str->as.heap.len = length;
+    str->as.heap.aux.capa = length;
+}
+
 void
 side_text(word v, struct bytes *bytes)
 {
@@ -380,14 +393,9 @@ side_text(word v, struct bytes *bytes)
         RSTR_CODERANGE_SET(str, range);
         str->frozen = frozen;
     }
-    if (!RSTR_PTR(str)) {
-        RSTR_SET_TYPE(str, EMBED);
-        RSTR_SET_EMBED_LEN(str, 0);
-        *RSTR_PTR(str) = 0;
-    }
+    if (RSTR_EMBED_P(str) || !RSTR_PTR(str)) text_settle(str);
     bytes->place = RSTR_PTR(str);
     bytes->length = RSTR_LEN(str);
-    bytes->inside = !!RSTR_EMBED_P(str);
     bytes->room = bytes->lent ? RSTR_LEN(str) : RSTR_CAPA(str);
     bytes->reading = RSTR_BINARY_P(str) ? (int)((str->flags & READING_MASK) >> READING_SHIFT) : READING_TEXT;
 }
@@ -414,11 +422,17 @@ side_text_leave(word v)
 }
 
 void
-side_text_share(word v, word from, const struct bytes *bytes)
+side_text_share(word v, word from, long skipped, const struct bytes *bytes)
 {
-    struct RString *str = mrb_str_ptr(value(v)), *spare = mrb_str_ptr(mrb_str_dup(mrb, value(from)));
+    struct RString *str = mrb_str_ptr(value(v)), *whole = mrb_str_ptr(value(from)), *spare;
+    mrb_int length = whole->as.heap.len;
+    if (length <= RSTRING_EMBED_LEN_MAX) whole->as.heap.len = RSTRING_EMBED_LEN_MAX + 1;
+    spare = mrb_str_ptr(mrb_str_dup(mrb, value(from)));
+    whole->as.heap.len = length;
     side_text_leave(v);
     str->as.heap = spare->as.heap;
+    str->as.heap.ptr += skipped;
+    str->as.heap.len = bytes->length;
     RSTR_SET_TYPE(str, SHARED);
     RSTR_SET_TYPE(spare, EMBED);
     RSTR_SET_EMBED_LEN(spare, 0);
@@ -440,23 +454,12 @@ side_text_adopt(word v, const struct bytes *bytes)
 void
 side_text_copy(word v, const struct bytes *bytes)
 {
-    struct RString *str = mrb_str_ptr(value(v));
-    if (bytes->length <= RSTRING_EMBED_LEN_MAX) {
-        side_text_leave(v);
-        RSTR_SET_TYPE(str, EMBED);
-        if (bytes->length) memcpy(RSTR_EMBED_PTR(str), bytes->place, bytes->length);
-        RSTR_EMBED_PTR(str)[bytes->length] = 0;
-        RSTR_SET_EMBED_LEN(str, bytes->length);
-        text_marks(str, bytes);
-    }
-    else {
-        struct bytes copy = *bytes;
-        copy.place = mrb_malloc(mrb, bytes->length + 8);
-        memcpy(copy.place, bytes->place, bytes->length);
-        memset(copy.place + bytes->length, 0, 8);
-        copy.room = bytes->length;
-        side_text_adopt(v, &copy);
-    }
+    struct bytes copy = *bytes;
+    copy.place = mrb_malloc(mrb, bytes->length + 8);
+    if (bytes->length) memcpy(copy.place, bytes->place, bytes->length);
+    memset(copy.place + bytes->length, 0, 8);
+    copy.room = bytes->length;
+    side_text_adopt(v, &copy);
 }
 
 void
