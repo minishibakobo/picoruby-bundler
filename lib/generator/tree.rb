@@ -16,6 +16,7 @@ module Tree
       lines[piece.name] = from..text.count("\n") if kept && piece.kind == :function
     end
     told, error, = Open3.capture3("clang", "-x", "c", "-w", "-fsyntax-only", "-ferror-limit=0", "-Xclang", "-ast-dump=json", "-", stdin_data: text)
+    yield(text) if block_given?
     wrong = error.scan(/^<stdin>:(\d+):\d+: (?:fatal )?error:/).flatten.map(&:to_i)
     found = JSON.parse(told, max_nesting: false)["inner"].select { |node| node["kind"] == "FunctionDecl" && names.include?(node["name"]) && body(node) }.to_h { |node| [node["name"], node] }
     left = names.reject { |name| found[name] && lines[name] && wrong.none? { |line| lines[name].cover?(line) } }

@@ -68,7 +68,7 @@ void side_class_bearing(word klass, int able);
 void side_become(word target, word source);
 void side_keep(word v);
 enum scoped { SCOPED_LINE, SCOPED_MATCH };
-enum { BLOCK_MARKED = 1, BLOCK_ASKED = 2, BLOCK_APART = 4 };
+enum { BLOCK_OWN = 1, BLOCK_ASKED = 2, BLOCK_APART = 4, BLOCK_MARKED = 8 };
 word side_scoped(enum scoped which);
 void side_scoped_set(enum scoped which, word v);
 int side_class_filled(word klass);

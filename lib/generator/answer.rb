@@ -10,9 +10,8 @@ class Answer
 
   RANGED = /\A\{ (?<before>.*?)VALUE (?<block>\w+) = \w+ \( \w+ \) ; struct \w+ (?<room>\w+) ; (?<guard>if \( \k<block> = = 0 \) \{ [^{}]* \}) \w+ \( & \k<room> , \k<block> \) ; (?<rest>.*) \}\z/
   CASES = /\bswitch \( \w+ \( & \w+ \) \) (?<round>\{(?:[^{}]|\g<round>)*\})/
-  MARKED = /\bcase \w+ : \{ (?:const )?struct \w+ \* (?<held>\w+) = [^;]* ; if \( \k<held> -> (?<bit>\w+ & [^;]*) \) return (?<told>\d+) ; \}/
 
-  attr_reader :facts, :pairers, :bits
+  attr_reader :facts, :pairers
 
 
   def self.label(name) = "root_of_#{name}"
@@ -56,19 +55,11 @@ class Answer
 
   def self.seen(shapes, kind, text) = shapes.filter_map { |name, pattern| pattern.match(text) if name.start_with?(kind) }.first
 
-  def self.set(mark) = mark[:bit].sub(" & ", " | = ")
-
-  def self.bit(text)
-    return unless text.match?(/\bswitch\b/) && (found = plain(text).match(RANGED)) && (cases = found[:rest].match(CASES))
-
-    mark = cases[:round].match(MARKED)
-    mark && set(mark)
-  end
-
   def self.plain(text) = text[/\{.*\z/m].scan(Unit::TOKEN).reject { |word| word.match?(/\A\s/) }.join(" ")
 
-  def initialize(units, owners, makers, opened, contents, shapes, given, methods, instants)
+  def initialize(units, owners, makers, opened, contents, shapes, given, methods, instants, marks)
     @instants = instants
+    @reads = marks
     @kinds = contents
     @direct = methods.select(&:direct)
     @content = /\bstruct\s+(?:#{contents.join("|")})\b/
@@ -83,7 +74,7 @@ class Answer
     @bodies = {}.compare_by_identity
     @owners, @makers, @given = owners, makers, given
     @facts = {}
-    @standing, @standers, @pairers, @bits = {}, [], [], []
+    @standing, @standers, @pairers = {}, [], []
     @methods = owners.keys.sort.flat_map { |name| @near.fetch(name, []) }
     regions
     truths
@@ -883,25 +874,21 @@ class Answer
   def ranges
     @functions.each_value do |piece|
       found = body(piece).match(RANGED) or next
+      marked = @reads.read(piece.name, found[:block])
+      found = Answer.plain(marked).match(RANGED) or next if marked
       rest = found[:rest].gsub(/\b\w+ \( & #{found[:room]} , ((?:& )?\w+) \)/) { "root_range(#{found[:block]}, #{$1})" }
-      rest = rest.sub(/\bswitch \( \w+ \( & #{found[:room]} \) \) (?<round>\{(?:[^{}]|\g<round>)*\})/) { way($~[:round], found[:block], piece.name) || $& }
+      rest = rest.sub(/\bswitch \( \w+ \( & #{found[:room]} \) \) (?<round>\{(?:[^{}]|\g<round>)*\})/) { way($~[:round], found[:block]) || $& } unless marked
       rest = lambdas(rest) or next
       next if rest.match?(/\b#{found[:room]}\b/)
 
       head = found[:before][/\Aint [\w ,]+ ; /]
+      @pairers |= [piece.name] if marked
       @facts[piece.name] ||= Fact.new(piece.name, piece.source, "#{head}VALUE #{found[:block]}; #{found[:guard].sub(/\bif \( \w+ = = 0 \)/, "if (!rb_block_given_p())")} #{found[:block]} = rb_block_proc(); #{rest.gsub("! =", "!=").gsub("= =", "==")}", [], true)
     end
   end
 
-  def way(round, block, name)
-    way = round[/\bcase \w+ : (?<way>\{ VALUE \w+ = #{block} ;(?:[^{}]|(?<round>\{(?:[^{}]|\g<round>)*\}))*\})/, "way"] or return
-    left = round.sub(way, "")
-    mark = left.match(MARKED)
-    return if left.sub(mark.to_s, "").match?(/\bif\b/)
-
-    @pairers |= [name] if mark
-    @bits |= [Answer.set(mark)] if mark
-    "#{"if (root_marks(#{block})) return #{mark[:told]}; " if mark}#{way}"
+  def way(round, block)
+    round[/\bcase \w+ : (?<way>\{ VALUE \w+ = #{block} ;(?:[^{}]|(?<round>\{(?:[^{}]|\g<round>)*\}))*\})/, "way"]
   end
 
   def lambdas(text)

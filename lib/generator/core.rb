@@ -6,6 +6,7 @@ require_relative "casts"
 require_relative "caught"
 require_relative "region"
 require_relative "indexed"
+require_relative "marks"
 require_relative "titles"
 require_relative "twin"
 require_relative "specials"
@@ -70,7 +71,7 @@ class Core
     tags = @tags = Casts.tags(units.map(&:last), base, made: true)
     Reads.new([*units, *machine].map(&:last), tags - Core.opened)
     Idle.new([*units, *machine].map(&:last))
-    world = World.new(units.map(&:last), machine.map(&:last), @cruby.root)
+    world = World.new(units.map(&:last), machine.map(&:last), @cruby.root, Marks.new(units.map(&:last), machine.map(&:last)) { |piece| World.brief?(piece) && Answer.plain(piece.text).match?(World::RECORD) })
     world.titles = Titles.new([*units, *machine].map(&:last)) { |kind, text| Answer.seen(Answer.shapes(shapes), kind, text) }.list
     @half = Half.new([*units, *machine].map(&:last), given, world.tags, world.types)
     @noted = Casts.tags(units.map(&:last), @half.narrowed)
@@ -102,14 +103,14 @@ class Core
     @owners = owners
     makers = units.flat_map { |_, unit| unit.functions.flat_map { |piece| piece.text.scan(MAKER).flatten } }.uniq
     given_names = given.to_h { |name| [name, true] }
-    answer = Answer.new(units.map(&:last), owners, makers, Core.opened, @tags - closed - [base], Unit.preprocess(File.join(FIXED, "shapes.c"), flags), given_names, @native.methods, @picoruby.maker.named.keys.map { |name| "rb_c#{name}" })
+    answer = Answer.new(units.map(&:last), owners, makers, Core.opened, @tags - closed - [base], Unit.preprocess(File.join(FIXED, "shapes.c"), flags), given_names, @native.methods, @picoruby.maker.named.keys.map { |name| "rb_c#{name}" }, world.marks)
     @standers = standers(units, answer.standers)
     @types = types(units, answer.types)
     pass(units, answer)
     @facts = answer.facts
     @pairers = answer.pairers
-    unseen = answer.bits - world.flagged
-    abort("what marks a block is not known in time: #{unseen.join(", ")}") if unseen.any?
+    left = world.marks.left(@pairers)
+    abort("no rule carries a mark of a block: #{left.join(", ")}") if left.any?
     @allocating = answer.allocating
     @inner = answer.inner
     answer.homes = @picoruby.maker.made.first.map { |name| name.delete_suffix("_class") }
@@ -860,12 +861,13 @@ class World
   SPACE = /\brb_[cm][A-Z]\w*\s*=\s*\(*\w+\s*\([^;"]*"([A-Z]\w*)"[^;"]*;/
 
   attr_accessor :spread, :relays, :shown
-  attr_reader :state, :wanted, :tags, :types, :told, :brief, :entered, :flagged
+  attr_reader :state, :wanted, :tags, :types, :told, :brief, :entered, :marks
   attr_writer :entry, :context, :specials, :locks
   attr_accessor :caught, :twins, :titles
 
-  def initialize(units, machine, root)
+  def initialize(units, machine, root, marks)
     @root = root
+    @marks = marks
     @tags = {}
     @types = {}
     [*units, *machine].each do |unit|
@@ -879,7 +881,6 @@ class World
     @written = machine.flat_map { |unit| included(unit).flat_map { |piece| piece.text.scan(/->\s*(\w+)\s*=[^=]/).flatten } }.uniq
     @spaces = machine.flat_map { |unit| unit.functions.select { |piece| piece.origin == main(unit) }.flat_map { |piece| (piece.source || piece.text).scan(SPACE).flatten } }.uniq
     @wanted = []
-    @flagged = units.flat_map { |unit| unit.functions.filter_map { |piece| Answer.bit(piece.text) } }.uniq
     @brief = machine.flat_map(&:functions).select { |piece| piece.text.size < BRIEF }.to_h { |piece| [piece.name, piece.text] }
     @entered = machine.flat_map(&:functions).flat_map { |piece| piece.text.scan(Twin::ENTERED).map(&:reverse) }.reverse.to_h
     @told = machine.flat_map(&:functions).select { |piece| Answer.parameters(piece.text).map(&:last).then { |list| list.size == 2 && list[0].match?(/\AVALUE\b/) && list[1].match?(/\AID\b/) } }.to_h { |piece| [piece.name, piece.text] }
@@ -890,6 +891,8 @@ class World
     @bearers = machine.flat_map { |unit| unit.pieces.select { |piece| %i[function variable prototype].include?(piece.kind) && @state.include?(reached(piece)) }.map(&:name) }.uniq
     @keeper = held.map(&:first).max_by { |unit| held.count { |entry| entry.first.equal?(unit) } }
   end
+
+  def self.brief?(piece) = piece.text.size < BRIEF && !piece.text.match?(/\A[^{]*\bstatic\b/)
 
   def shut = @shut ||= @state.flat_map { |tag| members(tag).filter_map { |name, kind| kind if @written.include?(name) } }.uniq - @state
 
@@ -939,10 +942,13 @@ class World
     return piece.text = "#{piece.text[/\A[^{]*/]}{ extern VALUE root_path(void); return root_path(); }" if names.empty? && piece.text.match?(/\A[^{]*\bVALUE\b/) && yield("part_placed", piece.text)
     name, = piece.text.to_enum(:scan, /\breturn\s+(\w+)\s*\(([^()]*)\)\s*;/).map { $~.captures }.find { |other, list| given[other] && names.any? && Answer.split(list) == names }
     return piece.text = "#{piece.text[/\A[^{]*/]}{ return #{name}(#{names.join(", ")}); }" if name
-    return if names.empty? || piece.text.match?(/\A[^{]*\bstatic\b/) || piece.text.size >= BRIEF
+    return if names.empty? || !World.brief?(piece)
 
-    name, list, marked = alike(piece.text, given)
-    piece.text = "#{piece.text[/\A[^{]*/]}{ #{"extern void root_marked(int); root_marked(!!#{marked}); " if marked}return #{name}(#{list.join(", ")}); }" if name
+    steps = @marks.steps(piece.name)
+    return if @marks.sets?(piece.name) && !steps
+
+    name, list = alike(steps.to_a.reduce(piece.text) { |text, step| text.sub(/#{Regexp.escape(step)}(?:\s*;)?/, "") }, given)
+    piece.text = "#{piece.text[/\A[^{]*/]}{ #{"extern void root_marked(int); root_marked(#{@marks.carry(piece.name)}); " if steps}return #{name}(#{list.join(", ")}); }" if name
   end
 
   def alike(text, given)
@@ -958,14 +964,14 @@ class World
       next unless parts.keys.select { |place| place.first == :set } == seen.keys.select { |place| place.first == :set }
 
       list = names.map { |word| parts.select { |_, value| bared(value) == word }.keys.map { |place| seen[place] && bared(seen[place]) }.uniq }
-      return [name, list.map(&:first), body[/; if (\( [^()]* \)) \w+ -> \w+ \| = /, 1]] if list.all? { |found| found.size == 1 && found.first }
+      return [name, list.map(&:first)] if list.all? { |found| found.size == 1 && found.first }
     end
     nil
   end
 
   def spare?(body)
     steps = body[2..-3].split(/(?<=;) /)
-    steps.pop.start_with?("return ") && steps.all? { |step| step.match(/\A(?:struct \w+ (?:\* )?\w+(?: = [^;]*)? ;|\w+ \. \w+ = [^;]* ;|if \( [^()]* \) \w+ -> (?<bit>\w+ \| = [^;]*) ;)\z/) && ($~[:bit].nil? || @flagged.include?($~[:bit])) } && steps.count { |step| step.start_with?("if ") } < 2
+    steps.pop.start_with?("return ") && steps.all? { |step| step.match?(/\A(?:struct \w+ (?:\* )?\w+(?: = [^;]*)? ;|\w+ \. \w+ = [^;]* ;)\z/) }
   end
 
   def unfolded(text)

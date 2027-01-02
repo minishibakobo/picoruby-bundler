@@ -1899,13 +1899,13 @@ VALUE rb_yield_splat(VALUE ary) { return rb_yield_splat_kw(ary, 0); }
 VALUE rb_yield_block(VALUE yielded, VALUE extra, int argc, const VALUE *argv, VALUE block) { return yield(argc, argv); }
 
 static int marking;
-void root_marked(int marked) { marking = marked; }
+void root_marked(int marked) { marking = marked / 2; }
 
 static word
 block_new(rb_block_call_func_t body, VALUE extra)
 {
     word made = side_block((void *)body, outward(extra), now->call ? now->call->name : side_intern("", 0), given());
-    if (marking) side_block_marks(made, BLOCK_MARKED);
+    if (marking) side_block_marks(made, marking * BLOCK_MARKED);
     marking = 0;
     return made;
 }
@@ -2107,7 +2107,12 @@ sending_body(VALUE data)
     return called(sending->recv, sending->mid, sending->argc, sending->argv, sending->block, sending->keywords);
 }
 
-int root_marks(VALUE block) { return side_block_marks(outward(block), 0) & BLOCK_MARKED; }
+int
+root_marks(VALUE block)
+{
+    int marks = side_block_marks(outward(block), 0);
+    return marks & BLOCK_OWN ? marks / BLOCK_MARKED * 2 + 1 : 0;
+}
 
 int
 far_asks(int (*teller)(void), word block)

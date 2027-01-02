@@ -1314,7 +1314,7 @@ side_block_marks(word block, int more)
     if (!MRB_PROC_CFUNC_P(proc) || MRB_PROC_ALIAS_P(proc) || proc->body.func != block_entry) return 0;
     marks = &MRB_PROC_ENV(proc)->stack[6];
     *marks = mrb_fixnum_value(mrb_fixnum(*marks) | more);
-    return (int)mrb_fixnum(*marks);
+    return (int)mrb_fixnum(*marks) | BLOCK_OWN;
 }
 
 void
