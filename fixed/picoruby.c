@@ -1482,9 +1482,20 @@ methods_drop(struct RClass *home)
 }
 
 void
-side_class_take(word klass)
+side_class_take(word klass, word super)
 {
     struct RClass *home = KLASS(klass);
+    if (!mrb_nil_p(value(super))) {
+        struct RClass *above = KLASS(super), *own = mrb_class_ptr(mrb_singleton_class(mrb, value(klass))), *way = mrb_class_ptr(mrb_singleton_class(mrb, value(super)));
+        mrb_mc_clear_by_class(mrb, home);
+        mrb_mc_clear_by_class(mrb, own);
+        home->super = above;
+        own->super = way;
+        above->flags |= MRB_FL_CLASS_IS_INHERITED;
+        way->flags |= MRB_FL_CLASS_IS_INHERITED;
+        mrb_field_write_barrier(mrb, (struct RBasic *)home, (struct RBasic *)above);
+        mrb_field_write_barrier(mrb, (struct RBasic *)own, (struct RBasic *)way);
+    }
     methods_drop(home);
     if (home->c->tt == MRB_TT_SCLASS) methods_drop(home->c);
     MRB_SET_INSTANCE_TT(home, MRB_TT_CDATA);

@@ -175,7 +175,7 @@ void side_stack_check(void);
 void *side_closed(const char *);
 void side_faulted(int (*)(void *));
 int side_foreign_p(word v);
-void side_class_take(word klass);
+void side_class_take(word klass, word super);
 int side_singleton_p(word klass);
 int side_block_range(word block, int *most);
 int side_block_marks(word block, int more);

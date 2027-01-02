@@ -27,3 +27,14 @@ Case.same("a method that CRuby writes in Ruby is the one of CRuby when its part 
   3.times { |one| taken << one }
   p reader.value, Mutex.new.synchronize { 4 }
 RUBY
+
+Case.same("a class that CRuby makes whole takes the place that CRuby gives it, and there is one state of random numbers", <<~'RUBY')
+  p Random.superclass, Random.new(42).rand(100), Random.new(3) == Random.new(3), Random.new(5).dup.rand(1000)
+  srand(5)
+  p rand(100), [1, 2, 3, 4].shuffle, [1, 2, 3, 4].sample, Random.rand(3.0), Random.seed, Random.bytes(3)
+  p [1, 2, 3].shuffle(random: Random.new(1)), [1, 2, 3].sample(2, random: Random.new(1))
+  class Given < Random
+    def rand(*) = super
+  end
+  p Given.new(4).rand(1000), Given.instance_method(:seed).owner, Marshal.load(Marshal.dump(Random.new(3))).rand(9)
+RUBY

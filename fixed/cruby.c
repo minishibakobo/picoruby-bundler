@@ -1453,6 +1453,7 @@ makes_far(void *body)
     return 0;
 }
 
+static uint32_t above_mark(void) { return side_intern("__above__", 9); }
 static uint32_t taken_mark(void) { return side_intern("__taken__", 9); }
 
 static int
@@ -1712,7 +1713,7 @@ static int probing;
 static void
 take(word klass)
 {
-    side_class_take(klass);
+    side_class_take(klass, side_variable_p(klass, above_mark()) ? side_variable(klass, above_mark()) : side_constant(KIND_NIL));
     side_variable_set(klass, side_intern("__own__", 7), side_constant(KIND_NIL));
     side_variable_set(klass, taken_mark(), side_constant(KIND_TRUE));
     far_made(klass);
@@ -1841,6 +1842,7 @@ class_at(VALUE outer, ID id, VALUE super, int module)
         heirs = realloc(heirs, (heir_count + 1) * sizeof(word));
         heirs[heir_count++] = made;
     }
+    if (starting && held && super && side_up(made) != outward(super)) side_variable_set(made, above_mark(), outward(super));
     if (!held) far_made(made);
     else if (starting && !side_variable_p(made, taken_mark()) && taken(made)) take(made);
     else if (starting && !taken(made)) side_variable_set(made, side_intern("__own__", 7), side_constant(KIND_TRUE));
@@ -2703,7 +2705,7 @@ kind_for(VALUE type)
 
 void root_inner(void) { inner = 1; }
 VALUE root_inner_end(VALUE made) { inner = 0; return made; }
-int root_makes(VALUE klass) { return !bare && !inner && !SPECIAL_CONST_P(klass) && (!side_class_filled(outward(klass)) || told(outward(klass))); }
+int root_makes(VALUE klass) { return !probing && !bare && !inner && !SPECIAL_CONST_P(klass) && (!side_class_filled(outward(klass)) || told(outward(klass))); }
 VALUE root_new(VALUE klass) { return rb_class_new_instance(0, NULL, klass); }
 static int self_near(VALUE self) { return now->call && now->call->native && (now->call->self == outward(self) || (SPECIAL_CONST_P(self) && in(now->call->self) == self)); }
 static int asked_near(VALUE self) { return !bare && !inner && !self_near(self) && !loose(self) && (SPECIAL_CONST_P(self) || !side_foreign_p(outward(self))); }
