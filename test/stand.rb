@@ -117,7 +117,7 @@ class Stand
     lines << "generator: #{@digest}"
     lines << "output: #{@sources ? "generated here" : "made before"}"
     lines << "cruby: #{@told.fetch("cruby")}" << "picoruby: #{@told.fetch("picoruby")}"
-    lines << "outside: #{@outside.zero? ? "nothing was asked" : "asked #{@outside} times"}"
+    lines << Cut.told(@outside)
     lines << "check-A: #{named ? "passed" : "FAILED"}, #{File.join(@place, "logs", "names.log")}" if @sources
     lines << "rules: #{rules}" if @kept
     steps.each { |step| lines << "#{step.name}: exit #{step.exit}#{", #{step.detail}" unless step.detail.empty?}, #{step.log}" }

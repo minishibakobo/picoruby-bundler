@@ -25,4 +25,15 @@ module Cut
     six = File.file?("/proc/net/snmp6") ? File.read("/proc/net/snmp6")[/^Ip6OutNoRoutes\s+(\d+)/, 1] : 0
     names.zip(values).to_h.fetch("OutNoRoutes").to_i + six.to_i
   end
+
+  def told(times) = "outside: #{times.zero? ? "nothing was asked" : "asked #{times} times"}"
+end
+
+if $PROGRAM_NAME == __FILE__
+  Cut.off(__FILE__)
+  Cut.open
+  system(RbConfig.ruby, *ARGV)
+  ended, times = $?.exitstatus || 1, Cut.asked
+  puts Cut.told(times)
+  exit(times.zero? ? ended : [ended, 1].max)
 end

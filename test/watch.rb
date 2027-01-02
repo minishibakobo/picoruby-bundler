@@ -152,7 +152,7 @@ class Watch
 
     FileUtils.mkdir_p(File.dirname(ended))
     began = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    system(environment.merge("CRUBY_SOURCE" => inputs.fetch("cruby"), "GENERATOR_WORK" => nil), inputs.fetch("ruby"), File.join(tree, "test", "#{name}.rb"), in: File::NULL, out: "#{ended}.log", err: [:child, :out])
+    system(environment.merge("CRUBY_SOURCE" => inputs.fetch("cruby"), "GENERATOR_WORK" => nil), inputs.fetch("ruby"), File.join(tree, "test", "cut.rb"), File.join(tree, "test", "#{name}.rb"), in: File::NULL, out: "#{ended}.log", err: [:child, :out])
     seconds = (Process.clock_gettime(Process::CLOCK_MONOTONIC) - began).round
     put(ended, "#{name}: #{$?.success? ? "passed" : "FAILED"}, #{$?.exitstatus ? "exit #{$?.exitstatus}" : "signal #{$?.termsig}"}, #{seconds}s, #{ended}.log\ngenerator: #{digest}\n")
   end

@@ -409,6 +409,14 @@ try("the keeper runs Rails and then the other checks by itself, and the exit sta
   end
 end
 
+try("a check that tries to reach something outside fails, whatever it says itself") do |place|
+  place.put("test/unknown.rb", "require \"socket\"\nTCPSocket.new(\"192.0.2.1\", 80) rescue nil\nputs \"fine\"\n")
+  kept(place) do
+    file = soon { Dir.glob(File.join(place.root, ".git", "stand", "*", "checks", "*", "unknown")).first }
+    expect("it is told: #{file && File.read(file)}", file && File.read(file).start_with?("unknown: FAILED") && File.read("#{file}.log").include?("outside: asked 1 times"))
+  end
+end
+
 try("a change comes before the checks, one keeper is enough, and a version that fails is not checked") do |place|
   kept(place) do
     expect("the first ran", soon { place.runs.include?("end first") })

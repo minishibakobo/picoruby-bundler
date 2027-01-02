@@ -8,6 +8,7 @@ require_relative "../lib/generator/sources"
 module Inputs
   ROOT = File.expand_path("..", __dir__)
   CACHE = File.expand_path(ENV["CHECK_CACHE"] || File.join(Dir.tmpdir, "picoruby-bundler-#{Process.uid}"))
+  PUBLISHED, KEPT = %w[published rubygems].map { |name| File.join(CACHE, name) }
   GENERATOR = File.join(ROOT, "bin", "generate")
   Failure = Sources::Failure
 
@@ -45,12 +46,19 @@ module Inputs
   def apps = Dir.glob("*/Gemfile", base: File.join(__dir__, "apps")).sort.map { |file| File.dirname(file) }
 
   def lock(app)
-    placed(File.join(CACHE, "locks", app)) do |partial|
-      FileUtils.mkdir_p(partial)
-      FileUtils.cp(File.join(__dir__, "apps", app, "Gemfile"), partial)
-      shell({ "BUNDLE_GEMFILE" => File.join(partial, "Gemfile") }, RbConfig.ruby, beside("bundle"), "lock", chdir: partial)
+    file = File.join(CACHE, "locks", app, "Gemfile.lock")
+    File.exist?(file) ? file : locked(app)
+  end
+
+  def locked(app)
+    place = File.join(CACHE, "locks", app)
+    Dir.mktmpdir do |work|
+      FileUtils.cp(File.join(__dir__, "apps", app, "Gemfile"), work)
+      shell({ "BUNDLE_GEMFILE" => File.join(work, "Gemfile") }, RbConfig.ruby, beside("bundle"), "lock", chdir: work)
+      FileUtils.mkdir_p(place)
+      FileUtils.cp(File.join(work, "Gemfile.lock"), place)
     end
-    File.join(CACHE, "locks", app, "Gemfile.lock")
+    File.join(place, "Gemfile.lock")
   end
 
   def rubygem_names
@@ -70,20 +78,19 @@ module Inputs
 
   def fetch(versions, directory)
     FileUtils.mkdir_p(directory)
-    kept = File.join(CACHE, "rubygems")
-    FileUtils.mkdir_p(kept)
+    FileUtils.mkdir_p(KEPT)
     waiting = versions.dup
     lacking = []
     Array.new(8) do
       Thread.new do
         while (name, version = waiting.shift)
           file = "#{name}-#{version}.gem"
-          system(RbConfig.ruby, beside("gem"), "fetch", name, "--version", version, "--platform", "ruby", chdir: kept, out: File::NULL, err: File::NULL) unless File.exist?(File.join(kept, file))
-          File.exist?(File.join(kept, file)) ? FileUtils.cp(File.join(kept, file), directory) : lacking << "#{name} #{version}"
+          system(RbConfig.ruby, beside("gem"), "fetch", name, "--version", version, "--platform", "ruby", chdir: KEPT, out: File::NULL, err: File::NULL) unless File.exist?(File.join(KEPT, file))
+          File.exist?(File.join(KEPT, file)) ? FileUtils.cp(File.join(KEPT, file), directory) : lacking << "#{name} #{version}"
         end
       end
     end.each(&:join)
-    raise Failure, "no source of these RubyGem packages\n#{lacking.sort.join("\n")}" if lacking.any?
+    raise Failure, "no source of these RubyGem packages, test/gather.rb fetches them\n#{lacking.sort.join("\n")}" if lacking.any?
 
     directory
   end

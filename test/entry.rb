@@ -8,6 +8,7 @@ require "securerandom"
 require "socket"
 require "tmpdir"
 require_relative "apps/apart"
+require_relative "index"
 require_relative "stand"
 
 class EntryCheck
@@ -19,6 +20,10 @@ class EntryCheck
     @work = work
     @given = JSON.parse(File.read(Stand.place("inputs")))
     @failed = []
+  end
+
+  def start
+    Index.open(@given.fetch("rubygems"), File.join(@given.fetch("cache"), "published")) { |config| @config = config and run }
   end
 
   def run
@@ -207,9 +212,10 @@ class EntryCheck
 
   def environment
     home = File.join(@work, "home")
-    FileUtils.mkdir_p(home)
+    FileUtils.mkdir_p(File.join(home, ".bundle"))
+    File.write(File.join(home, ".bundle", "config"), @config) unless File.exist?(File.join(home, ".bundle", "config"))
     { "HOME" => home, "LANG" => "C.UTF-8", "PATH" => path.join(":"), "CRUBY_SOURCE" => @given.fetch("cruby"), "PICORUBY_SOURCE" => @given.fetch("picoruby"), "GIT_CONFIG_COUNT" => "2",
-      "GIT_CONFIG_KEY_0" => "url.#{File.join(@work, "own.git")}.insteadOf", "GIT_CONFIG_VALUE_0" => LINE[/https:[^"]+/], "GIT_CONFIG_KEY_1" => "safe.directory", "GIT_CONFIG_VALUE_1" => "*", "GEMSRC_SKIP" => "1", "GEM_HOME" => own }.merge(ENV.slice("TMPDIR", "HTTPS_PROXY", "SSL_CERT_FILE"))
+      "GIT_CONFIG_KEY_0" => "url.#{File.join(@work, "own.git")}.insteadOf", "GIT_CONFIG_VALUE_0" => LINE[/https:[^"]+/], "GIT_CONFIG_KEY_1" => "safe.directory", "GIT_CONFIG_VALUE_1" => "*", "GEMSRC_SKIP" => "1", "GEM_HOME" => own }.merge(ENV.slice("TMPDIR"))
   end
 
   def command(place, *words, more: {})
@@ -226,4 +232,4 @@ class EntryCheck
 end
 
 ENV.delete_if { |name, _| name.start_with?("GIT_") } if $PROGRAM_NAME == __FILE__
-Dir.mktmpdir { |work| Stand.alone(true) { EntryCheck.new(File.realpath(work)).run } } if $PROGRAM_NAME == __FILE__
+Dir.mktmpdir { |work| Stand.alone(true) { EntryCheck.new(File.realpath(work)).start } } if $PROGRAM_NAME == __FILE__

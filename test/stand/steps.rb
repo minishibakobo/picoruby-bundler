@@ -17,7 +17,7 @@ class Steps
   def run
     FileUtils.rm_rf(@place)
     FileUtils.mkdir_p(File.join(@place, "home"))
-    Index.open(@sources&.first) do |config|
+    Index.open(*@sources&.first) do |config|
       FileUtils.mkdir_p(File.join(@place, "home", ".bundle"))
       File.write(File.join(@place, "home", ".bundle", "config"), config)
       NAMES.each_with_object([]) do |name, done|
