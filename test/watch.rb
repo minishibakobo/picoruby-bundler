@@ -178,7 +178,8 @@ class Watch
 
   def environment
     ENV.keys.grep(/\A(?:BUNDLE|BUNDLER|GEM|RUBY)/).to_h { |name| [name, nil] }.merge(
-      "PATH" => [File.dirname(inputs.fetch("ruby")), *inputs["lean"], "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(":"), "CHECK_CACHE" => inputs.fetch("cache"), "PICORUBY_REVISION" => inputs.fetch("revision"), "GENERATOR_WORK" => inputs["work"]
+      "PATH" => [File.dirname(inputs.fetch("ruby")), *inputs["lean"], "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(":"), "CHECK_CACHE" => inputs.fetch("cache"), "PICORUBY_REVISION" => inputs.fetch("revision"), "GENERATOR_WORK" => inputs["work"],
+      "LANG" => "C.UTF-8", "LC_ALL" => nil, "LC_CTYPE" => nil
     )
   end
 
@@ -228,6 +229,7 @@ end
 
 if $PROGRAM_NAME == __FILE__
   ENV.delete_if { |name, _| name.start_with?("GIT_") }
+  Encoding.default_external = Encoding::UTF_8
   exit(Watch.wait(Integer(ARGV.fetch(1)))) if ARGV.first == "wait"
   exit(Watch.keep) if ARGV.first == "keep"
   words = $stdin.tty? ? "" : $stdin.read

@@ -107,8 +107,8 @@ class Place
 
   def shell(line) = system("sh", "-c", line, chdir: @root, exception: true)
 
-  def hook(told = {})
-    _, error, status = Open3.capture3(RbConfig.ruby, File.join(@root, "test", "watch.rb"), stdin_data: JSON.generate({ "hook_event_name" => "PostToolUse" }.merge(told)))
+  def hook(told = {}, environment = {})
+    _, error, status = Open3.capture3(environment, RbConfig.ruby, File.join(@root, "test", "watch.rb"), stdin_data: JSON.generate({ "hook_event_name" => "PostToolUse" }.merge(told)))
     [status.exitstatus, error]
   end
 
@@ -128,6 +128,13 @@ try("a change made by the shell alone starts a run, and its result comes back wi
   expect("exit 2, got #{code}: #{told}", code == 2)
   expect("where it stopped: #{told}", told.include?("stopped: test, exit 1") && told.include?("reached: start"))
   expect("the changed version ran: #{place.runs}", place.runs.last == "end test-shell")
+end
+
+try("the language of the caller changes neither what is read nor what runs") do |place|
+  place.put("test/names/check.rb", "puts \"check A: \#{Encoding.default_external == Encoding::UTF_8 ? \"passed\" : \"FAILED\"}\"\n")
+  code, told = place.hook({ "tool_input" => "\u3042" }, { "LANG" => nil, "LC_ALL" => "C", "LC_CTYPE" => nil })
+  expect("the word is read, got #{code}: #{told}", code == 2 && told.include?("reached: used"))
+  expect("what runs has one language: #{told}", told.include?("check-A: passed"))
 end
 
 try("nothing changed: nothing runs and nothing is told again") do |place|
