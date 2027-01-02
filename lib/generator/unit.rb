@@ -275,14 +275,16 @@ class Unit
     Unit.unadorned(text)
   end
 
+  def named(head) = head[/\A[^(]*\(\s*(?:(\w+)\s*\)\s*\(|\*[\s*]*(\w+)\s*\()/] ? $1 || $2 : head[/(\w+)\s*\)*\s*\(/, 1]
+
   def describe(text, origin)
     plain = strip(text)
     head = plain[/\A[^{=]*/]
     kind, name =
       if plain.match?(/\A(?:__extension__\s*)?typedef\b/) then [:type, plain[/(\w+)\s*(?:\[[^\]]*\]\s*)*;\z/, 1]]
-      elsif text.end_with?("}") then [:function, head[/(\w+)\s*\)*\s*\(/, 1]]
+      elsif text.end_with?("}") then [:function, named(head)]
       elsif plain.match?(/\A\s*(?:struct|union|enum)\s*\w*\s*(?<curl>\{(?:[^{}]|\g<curl>)*\})\s*;\z/) || plain.match?(/\A\s*(?:struct|union|enum)\s+\w+\s*;\z/) then [:tag, plain[/\A\s*\w+\s+(\w+)/, 1]]
-      elsif head.include?("(") && !plain.include?("=") && !head.match?(/\(\s*\*/) then [:prototype, head[/(\w+)\s*\)*\s*\(/, 1]]
+      elsif head.include?("(") && !plain.include?("=") && !head.match?(/\(\s*\*/) then [:prototype, named(head)]
       else [:variable, head.sub(/(?:\[[^\]]*\]\s*)+;?\s*\z/, "")[/(\w+)\s*;?\s*\z/, 1]]
       end
     Piece.new(text, kind, name, origin, nil)
