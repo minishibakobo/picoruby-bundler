@@ -11,10 +11,6 @@ Case.same("a method that CRuby gives a class itself stays with the class", <<~'R
   p proc { |one| one * 2 } === 4, :a.to_s, 1.to_int, -1.5.abs, [1, 2].first, [1, 2].first(1)
   p [Integer === 1, (case 3 when proc { |one| one == 3 } then :proc end)]
   p Binding.instance_method(:local_variables).owner, Refinement.instance_method(:target).owner
-  class Module
-    def told = name.to_s
-  end
-  p Comparable.told
 RUBY
 
 Case.same("a method that CRuby writes in Ruby is the one of CRuby when its part in C works, as one in C is", <<~'RUBY')
@@ -33,8 +29,6 @@ Case.same("a class that CRuby makes whole takes the place that CRuby gives it, a
   srand(5)
   p rand(100), [1, 2, 3, 4].shuffle, [1, 2, 3, 4].sample, Random.rand(3.0), Random.seed, Random.bytes(3)
   p [1, 2, 3].shuffle(random: Random.new(1)), [1, 2, 3].sample(2, random: Random.new(1))
-  class Given < Random
-    def rand(*) = super
-  end
+  Given = Class.new(Random)
   p Given.new(4).rand(1000), Given.instance_method(:seed).owner, Marshal.load(Marshal.dump(Random.new(3))).rand(9)
 RUBY

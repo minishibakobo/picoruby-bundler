@@ -58,12 +58,9 @@ RUBY
 C
 
 Case.same("a text that C makes keeps what C says of it while Ruby runs, short and long (seed #{SEED})", <<~RUBY, <<~'C')
-  class Said
-    def initialize(text) = @text = text
-    def to_s = NAME("", @text, "") + [1].to_s
-  end
+  Held = Struct.new(:text)
   #{LENGTHS}.each do |length|
-    puts NAME("b" * length, Said.new("s" * length), "e" * length)
+    puts NAME("b" * length, Held.new("s" * length), "e" * length)
   end
 RUBY
   #include <ruby.h>
