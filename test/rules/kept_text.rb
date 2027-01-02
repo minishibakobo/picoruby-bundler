@@ -82,6 +82,7 @@ Case.same("a text that shares its bytes keeps their place while C walks over it"
     lines = []
     one.each_line { |line| lines << line }
     p lines
+    p one.sub("b") { $~[0].upcase }
   end
 RUBY
 

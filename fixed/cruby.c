@@ -28,6 +28,7 @@ struct view {
     struct view *line;
     unsigned long holder;
     struct bytes seen;
+    struct view *near, **nearer;
     int freed;
     word *copy;
     long count;
@@ -290,9 +291,37 @@ view_new(size_t size)
     return view;
 }
 
+static struct view *places[1 << 12];
+
+static struct view **placed(const void *place) { return &places[((word)place >> 4) * 2654435761UL % COUNT(places)]; }
+
+static void
+seen_drop(struct view *view)
+{
+    if (!view->nearer) return;
+    *view->nearer = view->near;
+    if (view->near) view->near->nearer = view->nearer;
+    view->nearer = NULL;
+}
+
+static void
+seen_set(struct view *view, const struct bytes *bytes)
+{
+    struct view **line;
+    if (view->seen.place != bytes->place || !view->nearer) {
+        seen_drop(view);
+        line = view->nearer = placed(bytes->place);
+        view->near = *line;
+        if (*line) (*line)->nearer = &view->near;
+        *line = view;
+    }
+    view->seen = *bytes;
+}
+
 static void
 view_free(struct view *view)
 {
+    seen_drop(view);
     size_t room = ((view->size + sizeof(struct view) + UNIT - 1) / UNIT);
     free(view->copy);
     if (room >= COUNT(spare)) {
@@ -442,7 +471,7 @@ text_open(struct view *view)
     str->as.heap.ptr = now_held.place;
     str->as.heap.aux.capa = now_held.room;
     RB_ENCODING_SET_INLINED(raw, now_held.reading == READING_TEXT ? rb_utf8_encindex() : now_held.reading);
-    view->seen = now_held;
+    seen_set(view, &now_held);
     view->freed = 0;
 }
 
@@ -462,14 +491,14 @@ borrowed(const void *place)
 }
 
 static struct view *
-handed(struct view *view, const char *place)
+handed(struct view *view, const char *place, int born)
 {
     struct frame *frame;
     struct view *other;
     for (frame = now; frame; frame = frame->below) {
         for (other = frame->views; other; other = other->line) {
             struct RString *str = (struct RString *)BODY(other);
-            if (other != view && other->kind == KIND_TEXT && (str->basic.flags & RSTRING_NOEMBED) && str->as.heap.ptr == place) return other;
+            if (other != view && (born || !other->born) && other->kind == KIND_TEXT && (str->basic.flags & RSTRING_NOEMBED) && str->as.heap.ptr == place) return other;
         }
     }
     return NULL;
@@ -539,7 +568,7 @@ text_lent(struct view *view, const struct bytes *bytes)
     struct RString *str = (struct RString *)BODY(view);
     struct view *other;
     struct bytes held;
-    if (!lent_mark || (str->basic.flags & (lent_mark | RUBY_ELTS_SHARED)) != lent_mark || !(other = handed(view, bytes->place)) || other->born) return 0;
+    if (!lent_mark || (str->basic.flags & (lent_mark | RUBY_ELTS_SHARED)) != lent_mark || !(other = handed(view, bytes->place, 0))) return 0;
     side_text(other->object, &held);
     if (!held.lent || held.place != bytes->place || held.length != bytes->length) return 0;
     side_text_share(view->object, other->object, 0, bytes);
@@ -574,7 +603,7 @@ text_close(struct view *view)
         side_text_adopt(view->object, &bytes);
     }
     else if (given || view->born || view->freed || held.reading != bytes.reading || held.length != bytes.length || (bytes.length && memcmp(held.place, bytes.place, bytes.length))) {
-        if (!heap && held.place && !side_text_leave(view->object) && !view->freed && !handed(view, held.place)) side_release(held.place);
+        if (!heap && held.place && !side_text_leave(view->object) && !view->freed && !handed(view, held.place, 1)) side_release(held.place);
         side_text_copy(view->object, &bytes);
     }
     marks_close(view);
@@ -2913,11 +2942,8 @@ void *rb_gc_impl_realloc(void *space, void *place, size_t size, size_t held, boo
 static void
 freed_look(void *place)
 {
-    struct frame *frame;
     struct view *view;
-    for (frame = now; frame; frame = frame->below)
-        for (view = frame->views; view; view = view->line)
-            if (view->kind == KIND_TEXT && view->seen.place == place) view->freed = 1;
+    for (view = *placed(place); view; view = view->near) if (view->seen.place == place) view->freed = 1;
 }
 
 void
