@@ -2,7 +2,7 @@ require_relative "../names/gate"
 require "bundler"
 require "tmpdir"
 require_relative "../inputs"
-require_relative "../marked_picoruby"
+require_relative "../outside"
 require_relative "../sandbox"
 require_relative "apart"
 
@@ -29,9 +29,9 @@ end
 
 def used(output) = Dir.glob(File.join(output, "home", "specifications", "*.gemspec")).sort.map { |file| Gem::Specification.load(file) }.map { |spec| [spec.name, spec.version.to_s] }.uniq
 
-def scenario(bin, box, work, *more, environment: {})
+def scenario(bin, box, work, *more)
   FileUtils.mkdir_p(work)
-  output, status = Open3.capture2({ "TMPDIR" => work, "PATH" => Inputs.without_ruby(ENV.fetch("PATH")) }.merge(environment), RbConfig.ruby, File.join(__dir__, "scenario.rb"), bin, box.init.to_s, *more)
+  output, status = Open3.capture2({ "TMPDIR" => work, "PATH" => Inputs.without_ruby(ENV.fetch("PATH")) }, RbConfig.ruby, File.join(__dir__, "scenario.rb"), bin, box.init.to_s, *more)
   "#{output}exit #{status.exitstatus.inspect}\n"
 end
 
@@ -52,17 +52,16 @@ Inputs.apps.each do |app|
       puts "CRuby ran the scenario: #{expected.lines.size} lines, #{versions.size} RubyGem packages, #{whole.size} with what their sources need"
       FileUtils.rm_rf(cruby)
 
-      marked = MarkedPicoRuby.new(work)
-      puts marked
+      outside = Outside.new(work, Inputs.picoruby)
+      puts outside
       output = File.join(work, "output")
-      Inputs.generate(rubygems, output, picoruby: marked.source)
+      Outside.untouched(Inputs.picoruby) { Inputs.generate(rubygems, output, picoruby: Inputs.picoruby) }
       processes = File.join(work, "processes")
-      marked.on(output, place) do
-        actual = scenario(marked.bin, marked.box, place, marked.traces, processes, environment: marked.environment.except("PATH"))
-        marked.keep
+      outside.on(output, place) do
+        actual = scenario(outside.bin, outside.box, place, outside.engine, outside.inside.first, processes)
         File.write(File.join(Inputs::CACHE, "app-picoruby.txt"), actual)
-        marked.prove_all(File.readlines(processes, chomp: true).map { |line| line.split("\t") })
-        marked.prove
+        outside.prove_all(processes)
+        outside.prove
         raise Inputs::Failure, "PicoRuby and CRuby differ, see app-cruby.txt and app-picoruby.txt in #{Inputs::CACHE}\n#{Apart.told(expected, actual)}" unless actual == expected
       end
     end

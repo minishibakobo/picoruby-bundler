@@ -7,18 +7,20 @@ require "tempfile"
 require "timeout"
 require "tmpdir"
 require_relative "../sandbox"
-require_relative "../traces"
+require_relative "../outside"
 
 LIMIT = Integer(ENV["RUN_TIMEOUT"] || 120)
 ENGINE = ENV.reject { |name, _| name.match?(/\A(?:BUNDLE|BUNDLER|GEM|RUBY)/) }.merge("PATH" => "#{ARGV.fetch(0)}:#{ENV["PATH"]}", "RAILS_LOG_TO_STDOUT" => nil)
 
 BOX = Sandbox.new(Integer(ARGV.fetch(1)))
-TRACES, PROCESSES = ARGV.drop(2)
+PICORUBY, INSIDE, PROCESSES = ARGV.drop(2)
+WATCHES = []
+at_exit { WATCHES.each(&:join) }
 COUNT = Enumerator.produce(1, &:succ)
 
 def started(name, command)
   pid = BOX.pid(name)
-  File.write(PROCESSES, "#{command.join(" ")}\t#{pid}\n", mode: "a") if PROCESSES
+  WATCHES << Outside.watch(command.join(" "), BOX.outer(pid), PICORUBY, INSIDE, PROCESSES) if PICORUBY
   pid
 end
 
@@ -48,7 +50,7 @@ def serve(directory, *command, port)
     begin
       wait_for(port, pid, log.path)
       yield Net::HTTP.start("127.0.0.1", port, read_timeout: LIMIT)
-      stopped(inner, port) if TRACES
+      stopped(BOX.outer(inner), port) if PICORUBY
       BOX.signal("TERM", inner)
       status = Timeout.timeout(LIMIT) { Process.wait2(pid).last }
       puts "== ended by TERM: #{status.termsig.inspect} #{status.exitstatus.inspect}"
@@ -60,7 +62,8 @@ def serve(directory, *command, port)
 end
 
 def stopped(pid, port)
-  Traces.new(TRACES).held(pid) do
+  WATCHES.last.join(LIMIT) || abort("the server is not seen in time")
+  Outside.held(pid, INSIDE) do
     answer = Net::HTTP.start("127.0.0.1", port, read_timeout: 3) { |http| http.get("/up").code }
     abort("the server is not PicoRuby: it answers #{answer} while PicoRuby in it is stopped")
   rescue Net::ReadTimeout

@@ -87,5 +87,14 @@ class Sandbox
     self.class.wait { File.exist?(file) && File.read(file)[/\A\d+$/] }.to_i.tap { File.delete(file) }
   end
 
+  def outer(pid)
+    space = File.readlink("/proc/#{@init}/ns/pid")
+    Dir.children("/proc").grep(/\A\d+\z/).find do |one|
+      File.readlink("/proc/#{one}/ns/pid") == space && File.read("/proc/#{one}/status")[/^NSpid:.*\t(\d+)$/, 1].to_i == pid
+    rescue Errno::ENOENT, Errno::ESRCH, Errno::EACCES
+      false
+    end&.to_i
+  end
+
   def signal(name, pid) = system(*command("signal", "/", "sh", "-c", "kill -#{name} #{pid}"))
 end

@@ -3,7 +3,7 @@ require "etc"
 require "tmpdir"
 require_relative "inputs"
 require_relative "invented"
-require_relative "marked_picoruby"
+require_relative "outside"
 
 class ChangedCRuby
   STARTER = /^\s*[A-Z]+\(\w+\);\n/
@@ -113,15 +113,15 @@ Inputs.judged("check C") do
     raise Inputs::Failure, "CRuby itself does not run what was added\n#{expected}" unless expected.lines.size == 5 && status.success?
 
     puts changed, "CRuby:", expected
-    marked = MarkedPicoRuby.new(work)
-    puts marked
+    outside = Outside.new(work, Inputs.picoruby)
+    puts outside
     output = File.join(work, "output")
-    Inputs.generate(File.dirname(rubygem), output, ruby: changed.ruby, source: changed.source, picoruby: marked.source)
-    marked.on(output) do
+    Outside.untouched(Inputs.picoruby) { Inputs.generate(File.dirname(rubygem), output, ruby: changed.ruby, source: changed.source, picoruby: Inputs.picoruby) }
+    outside.on(output) do
       puts "an empty program:"
-      marked.prove
+      outside.prove
       puts "the program that uses what was added:"
-      actual = marked.prove(program)
+      actual = outside.prove(program)
       raise Inputs::Failure, "PicoRuby:\n#{actual}" unless actual == expected
     end
   end
