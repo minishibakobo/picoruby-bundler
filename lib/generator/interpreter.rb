@@ -61,6 +61,8 @@ class Interpreter
   MAGIC = "\x7FELF".b
   PATIENCE = 10
 
+  def self.making = ["rake", "--jobs", Etc.nprocessors.to_s, Recipe::PROGRAMS]
+
   def initialize(source, cruby, library, zone)
     @source, @cruby, @library, @output, @work = source, cruby, library, zone.output, zone.work
     @tree = zone.picoruby
@@ -114,7 +116,7 @@ class Interpreter
     File.write(@recipe, Recipe.new(@tree, @cruby, @library, names, @flags, program).text)
     log = "#{@output}.log"
     environment = { "MRUBY_CONFIG" => @recipe, "CFLAGS" => "-O2 -ffile-prefix-map=#{@tree}=." }
-    done = system(environment, "rake", "--jobs", Etc.nprocessors.to_s, chdir: @tree, out: [log, "a"], err: [:child, :out])
+    done = system(environment, *Interpreter.making, chdir: @tree, out: [log, "a"], err: [:child, :out])
     abort("PicoRuby does not build, see #{log}") unless done
   end
 

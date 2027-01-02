@@ -2,6 +2,7 @@ class Recipe
   Part = Data.define(:name, :features, :brings, :runs)
 
   DEFINED = /\bmrb_define_(class|module)(?:_id)?\s*\(\s*\w+\s*,\s*(?:MRB_SYM\(\s*(\w+)\s*\)|"(\w+)")/
+  PROGRAMS = "picoruby-bundler"
   NAMES = %w[MRB_USE_ALL_SYMBOLS MRB_USE_DEBUG_HOOK].freeze
   LOADER = File.expand_path("../../fixed/loader", __dir__)
 
@@ -29,6 +30,7 @@ class Recipe
         end
         build.gems.each { |part| part.lazy_init = true if late.include?(part.name) }
 
+        Rake::Task.define_task(#{PROGRAMS.dump} => [*build.bins, *build.gems.flat_map(&:bins)].uniq.map { |name| build.exefile(File.join(build.build_dir, "bin", name)) })
         build.gem #{LOADER.dump}
         build.linker.flags << "-rdynamic" << #{@names.map { |name| "-Wl,-u,#{name}" }.join(" ").dump}
         at_exit { File.write(#{@flags.dump}, Dir.chdir(MRUBY_ROOT) { [build.cc.command, *build.cc.all_flags].join(" ") }) }
