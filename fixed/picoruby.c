@@ -903,6 +903,66 @@ alias_entry(mrb_state *state, mrb_value self)
 
 static mrb_value unset_entry(mrb_state *state, mrb_value self) { return mrb_obj_value(unset); }
 
+static mrb_value method_entry(mrb_state *state, mrb_value self);
+
+static struct cover { struct RClass *klass; mrb_sym name; mrb_method_t method; } *covers;
+static int cover_count;
+
+static const mrb_value *
+made_here(mrb_method_t method)
+{
+    struct RProc *proc = MRB_METHOD_UNDEF_P(method) || MRB_METHOD_FUNC_P(method) ? NULL : MRB_METHOD_PROC(method);
+    return proc && MRB_PROC_CFUNC_P(proc) && MRB_PROC_CFUNC(proc) == method_entry ? MRB_PROC_ENV(proc)->stack : NULL;
+}
+
+struct uncovering {
+    struct RClass *klass;
+    int (*hides)(word, uint32_t, void *);
+};
+
+static int
+cover_note(mrb_state *state, mrb_sym name, mrb_method_t method, void *data)
+{
+    struct uncovering *given = data;
+    struct RClass *home = given->klass->super;
+    const mrb_value *env;
+    if (MRB_METHOD_UNDEF_P(method) || MRB_METHOD_VISIBILITY(method) != MRB_METHOD_PUBLIC_FL || made_here(method)) return 0;
+    if (!(env = made_here(mrb_method_search_vm(state, &home, name))) || !given->hides(mrb_obj_value(given->klass).w, name, (void *)(uintptr_t)mrb_integer(env[0]))) return 0;
+    covers = realloc(covers, (cover_count + 1) * sizeof(*covers));
+    covers[cover_count++] = (struct cover){given->klass, name, method};
+    return 0;
+}
+
+void
+side_cover(word klass, int (*hides)(word, uint32_t, void *))
+{
+    struct uncovering given = {KLASS(klass), hides};
+    mrb_mt_foreach(mrb, given.klass, cover_note, &given);
+}
+
+static void
+cover_keep(struct RClass *klass, mrb_sym name)
+{
+    int i;
+    for (i = 0; i < cover_count; i++) if (covers[i].klass == klass && covers[i].name == name) covers[i].klass = NULL;
+}
+
+void
+side_uncover(void)
+{
+    int i;
+    for (i = 0; i < cover_count; i++) {
+        struct RClass *home = covers[i].klass;
+        mrb_method_t method;
+        if (!home) continue;
+        method = mrb_method_search_vm(mrb, &home, covers[i].name);
+        if (home == covers[i].klass && method.flags == covers[i].method.flags && method.as.proc == covers[i].method.as.proc) mrb_remove_method(mrb, home, covers[i].name);
+    }
+    free(covers);
+    covers = NULL;
+    cover_count = 0;
+}
+
 static mrb_value
 held_entry(mrb_state *state, mrb_value self)
 {
@@ -910,6 +970,7 @@ held_entry(mrb_state *state, mrb_value self)
     mrb_bool single;
     mrb_value own;
     mrb_get_args(mrb, "onb", &own, &name, &single);
+    if (!single) cover_keep(mrb_class_ptr(own), name);
     return mrb_bool_value(side_defined_here(single ? mrb_singleton_class(mrb, own).w : own.w, name));
 }
 

@@ -1476,6 +1476,59 @@ told(word klass)
 
 static struct own allocating;
 
+struct said { word home; uint32_t name; };
+
+static struct said *said;
+static size_t said_count, said_room;
+static int saying = 1;
+static word *heirs;
+static int heir_count;
+
+static struct said *
+said_at(word home, uint32_t name)
+{
+    size_t at = ((home >> 4) * 31 + name) * 0x9E3779B97F4A7C15UL % said_room;
+    while (said[at].home && (said[at].home != home || said[at].name != name)) at = (at + 1) % said_room;
+    return said + at;
+}
+
+static void
+say(word home, uint32_t name)
+{
+    struct said *place;
+    if (!saying) return;
+    if (said_count * 2 >= said_room) {
+        struct said *held = said;
+        size_t room = said_room, i;
+        said_room = room * 2 + 8192;
+        said = calloc(said_room, sizeof(struct said));
+        for (i = 0; i < room; i++) if (held[i].home) *said_at(held[i].home, held[i].name) = held[i];
+        free(held);
+    }
+    place = said_at(home, name);
+    if (!place->home) said_count++;
+    place->home = home;
+    place->name = name;
+}
+
+static int works_here(word home, void *body);
+
+static int
+hides(word home, uint32_t name, void *body)
+{
+    return !said_at(home, name)->home && works_here(home, body);
+}
+
+static void
+heirs_meet(void)
+{
+    int i;
+    for (i = 0; i < heir_count; i++) if (!said_at(heirs[i], 0)->home) side_cover(heirs[i], hides);
+    free(heirs);
+    free(said);
+    saying = 0;
+}
+
 static int near_own(VALUE klass);
 extern void *const *const root_runners[];
 extern const struct root_stander { VALUE *const *place; const char *name; } root_standers[];
@@ -1489,6 +1542,8 @@ running(word home, void *body)
     return 0;
 }
 
+static int works_here(word home, void *body) { return !listed(root_lacks, body) && !running(home, body) && !makes_far(body); }
+
 static void
 define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access)
 {
@@ -1497,6 +1552,7 @@ define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access
     struct own *entry;
     static word kept;
     int telling = listed(root_telling, (void *)body), parted = listed(root_parted, (void *)body), opens = parted || listed(root_turned, (void *)body), turned = opens || telling;
+    say(home, name);
     if (starting && !allocating.body && side_defined_here(home, name) && listed(root_allocating, (void *)body)) {
         allocating.body = (void *)body;
         allocating.home = home;
@@ -1504,7 +1560,7 @@ define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access
         side_keep(home);
         own_name(&allocating);
     }
-    if (starting && (side_defined_here(home, name) || (!opens && near_own(klass) && !side_singleton_p(home) && !taken(home) && side_class_responds(home, name)) || (!opens && side_singleton_p(home) && side_class_responds(home, name))) && (turned || listed(root_lacks, (void *)body) || running(home, (void *)body) || makes_far((void *)body))) {
+    if (starting && (side_defined_here(home, name) || (!opens && near_own(klass) && !side_singleton_p(home) && !taken(home) && side_class_responds(home, name)) || (!opens && side_singleton_p(home) && side_class_responds(home, name))) && (turned || !works_here(home, (void *)body))) {
         entry = malloc(sizeof(struct own));
         entry->body = (void *)body;
         entry->home = home;
@@ -1521,7 +1577,7 @@ define(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc, enum access access
 }
 
 unsigned int root_index(void) { return now->call ? (unsigned int)now->call->index : 0; }
-void root_indexed(VALUE klass, ID mid, void *body, int argc, unsigned int index) { if (starting && side_defined_here(outward(klass), far_name(mid))) return; side_define(outward(klass), far_name(mid), body, argc, ACCESS_PUBLIC, index); }
+void root_indexed(VALUE klass, ID mid, void *body, int argc, unsigned int index) { say(outward(klass), far_name(mid)); if (starting && side_defined_here(outward(klass), far_name(mid))) return; side_define(outward(klass), far_name(mid), body, argc, ACCESS_PUBLIC, index); }
 
 void (rb_define_method_id)(VALUE klass, ID mid, VALUE (*body)(ANYARGS), int argc) { define(klass, mid, body, argc, ACCESS_PUBLIC); }
 void (rb_define_method)(VALUE klass, const char *name, VALUE (*body)(ANYARGS), int argc) { define(klass, rb_intern(name), body, argc, ACCESS_PUBLIC); }
@@ -1532,6 +1588,7 @@ void (rb_define_private_method)(VALUE klass, const char *name, VALUE (*body)(ANY
 void
 rb_undef(VALUE klass, ID mid)
 {
+    say(outward(klass), 0);
     if (!starting) side_forget(outward(klass), far_name(mid), 0);
 }
 
@@ -1540,6 +1597,7 @@ void rb_undef_method(VALUE klass, const char *name) { rb_undef(klass, rb_intern(
 void
 rb_alias(VALUE klass, ID mid, ID old)
 {
+    say(outward(klass), far_name(mid));
     if (starting && side_defined_here(outward(klass), far_name(mid))) return;
     side_alias(outward(klass), far_name(mid), far_name(old));
 }
@@ -1777,11 +1835,17 @@ class_at(VALUE outer, ID id, VALUE super, int module)
     int held = side_constant_p(space, name, 1);
     made = BACK(AWAY(side_class_at(space, name, super ? outward(super) : nil, module)));
     if (starting) settled(space, name, 1);
+    if (starting && held && super && side_up(made) == outward(super)) {
+        heirs = realloc(heirs, (heir_count + 1) * sizeof(word));
+        heirs[heir_count++] = made;
+    }
     if (!held) far_made(made);
     else if (starting && !side_variable_p(made, taken_mark()) && taken(made)) take(made);
     else if (starting && !taken(made)) side_variable_set(made, side_intern("__own__", 7), side_constant(KIND_TRUE));
     return in(made);
 }
+
+void root_said(VALUE klass, ID mid) { say(outward(klass), far_name(mid)); }
 
 VALUE (rb_define_class)(const char *name, VALUE super) { return class_at(0, rb_intern(name), super, 0); }
 VALUE (rb_define_class_under)(VALUE outer, const char *name, VALUE super) { return class_at(outer, rb_intern(name), super, 0); }
@@ -2294,7 +2358,12 @@ rb_thread_call_with_gvl(void *(*body)(void *), void *data)
     return result;
 }
 
-__attribute__((visibility("default"))) void root_opened(void) { side_open(); }
+__attribute__((visibility("default"))) void
+root_opened(void)
+{
+    side_uncover();
+    side_open();
+}
 int root_seated(void) { return side_seated(); }
 int root_known(void) { return side_known(); }
 
@@ -3199,6 +3268,7 @@ root_ready(void)
     side_finish(root_finish);
     root_passes();
     side_passes();
+    heirs_meet();
 }
 
 extern const unsigned long root_passed;

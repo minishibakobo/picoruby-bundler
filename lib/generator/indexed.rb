@@ -48,7 +48,7 @@ class Indexed
     origin = unit.functions.find { |item| item.text.match?(/\b#{piece.name}\s*\(/) }.origin
     last = Answer.parameters(piece.text).last.first
     cases = bodies.map { |reader, (name, _)| "case #{reader.kind}: root_indexed(#{found[:klass]}, #{found[:id]}, (void *)#{name}, #{reader.count}, #{found[:number]}); return;" }
-    text = "#{piece.text[/\A[^{]*/]}{ if (#{last} == #{open}) switch (#{found[:given]}) { #{cases.join(" ")} default: break; } absent(\"#{piece.name}\"); }"
+    text = "#{piece.text[/\A[^{]*/]}{ if (#{last} == #{open}) switch (#{found[:given]}) { #{cases.join(" ")} default: root_said(#{found[:klass]}, #{found[:id]}); break; } absent(\"#{piece.name}\"); }"
     bodies.each_value { |name, source| unit.pieces << Unit::Piece.new(source, :function, name, origin) }
     unit.pieces << Unit::Piece.new(text, :function, piece.name, origin)
   end
