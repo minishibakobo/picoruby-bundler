@@ -419,6 +419,7 @@ text_open(struct view *view)
     struct RString *str = (struct RString *)raw;
     int hidden;
     struct bytes now_held;
+    memset(&now_held, 0, sizeof(now_held));
     side_text(view->object, &now_held);
     if (!view->freed && !memcmp(&now_held, &view->seen, sizeof(now_held))) {
         if (side_frozen(view->object)) str->basic.flags |= RUBY_FL_FREEZE;
@@ -1478,11 +1479,14 @@ told(word klass)
 static struct own allocating;
 
 struct said { word home; uint32_t name; };
+struct heir { word home; void (*unit)(void); };
 
 static struct said *said;
 static size_t said_count, said_room;
 static int saying = 1;
-static word *heirs;
+static void (*unit_now)(void), (**halted)(void);
+static int halted_count;
+static struct heir *heirs;
 static int heir_count;
 
 static struct said *
@@ -1515,6 +1519,14 @@ say(word home, uint32_t name)
 static int works_here(word home, void *body);
 
 static int
+known_whole(const struct heir *heir)
+{
+    int i;
+    for (i = 0; i < halted_count; i++) if (halted[i] == heir->unit) return 0;
+    return !said_at(heir->home, 0)->home;
+}
+
+static int
 hides(word home, uint32_t name, void *body)
 {
     return !said_at(home, name)->home && works_here(home, body);
@@ -1524,9 +1536,10 @@ static void
 heirs_meet(void)
 {
     int i;
-    for (i = 0; i < heir_count; i++) if (!said_at(heirs[i], 0)->home) side_cover(heirs[i], hides);
+    for (i = 0; i < heir_count; i++) if (known_whole(&heirs[i])) side_cover(heirs[i].home, hides);
     free(heirs);
     free(said);
+    free(halted);
     saying = 0;
 }
 
@@ -1839,8 +1852,8 @@ class_at(VALUE outer, ID id, VALUE super, int module)
     made = BACK(AWAY(side_class_at(space, name, super ? outward(super) : nil, module)));
     if (starting) settled(space, name, 1);
     if (starting && held && super && side_up(made) == outward(super)) {
-        heirs = realloc(heirs, (heir_count + 1) * sizeof(word));
-        heirs[heir_count++] = made;
+        heirs = realloc(heirs, (heir_count + 1) * sizeof(*heirs));
+        heirs[heir_count++] = (struct heir){made, unit_now};
     }
     if (starting && held && super && side_up(made) != outward(super)) side_variable_set(made, above_mark(), outward(super));
     if (!held) far_made(made);
@@ -1848,8 +1861,6 @@ class_at(VALUE outer, ID id, VALUE super, int module)
     else if (starting && !taken(made)) side_variable_set(made, side_intern("__own__", 7), side_constant(KIND_TRUE));
     return in(made);
 }
-
-void root_said(VALUE klass, ID mid) { say(outward(klass), far_name(mid)); }
 
 VALUE (rb_define_class)(const char *name, VALUE super) { return class_at(0, rb_intern(name), super, 0); }
 VALUE (rb_define_class_under)(VALUE outer, const char *name, VALUE super) { return class_at(outer, rb_intern(name), super, 0); }
@@ -3098,6 +3109,15 @@ root_guard(void *room)
     return side_guard(guard->side);
 }
 
+static void
+halt(void)
+{
+    probing = 0;
+    if (!saying) return;
+    halted = realloc(halted, (halted_count + 1) * sizeof(*halted));
+    halted[halted_count++] = unit_now;
+}
+
 void
 root_unguard(void *room, const char *unit)
 {
@@ -3107,6 +3127,7 @@ root_unguard(void *room, const char *unit)
     leaps = guard->leap;
     epoch++;
     if (side_kind(error) != KIND_NIL && !starting) side_raise(error);
+    if (side_kind(error) != KIND_NIL) halt();
     if (side_kind(error) != KIND_NIL && getenv("ROOT_NOTES")) {
         VALUE text = in(side_send(error, side_intern("inspect", 7), 0, NULL, side_constant(KIND_NIL), 0));
         fprintf(stderr, "%s: %s\n", unit, StringValueCStr(text));
@@ -3151,11 +3172,14 @@ void root_region_end(void *room) { region_close(room); }
 int
 root_try(void (*body)(void), const char *unit)
 {
-    int error;
+    int error, outer = !unit_now;
     word result;
     settle();
+    if (outer) unit_now = body;
     result = side_protect(begin_body, (void *)body, &error);
     epoch++;
+    if (error) halt();
+    if (outer) unit_now = NULL;
     if (error && getenv("ROOT_NOTES")) {
         VALUE text = in(side_send(result, side_intern("inspect", 7), 0, NULL, side_constant(KIND_NIL), 0));
         fprintf(stderr, "%s: %s\n", unit, StringValueCStr(text));

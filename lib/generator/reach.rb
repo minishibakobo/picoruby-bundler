@@ -84,6 +84,8 @@ class Reach
 
   def works?(key) = !@near.key?(key) || !(kind(key).then { |kind| kind && kind != :opens } || stuck?(key))
 
+  def strays?(key, place) = strands?(key, place, {})
+
   def shut
     @near.keys.select { |key| @methods[key.last] }.filter_map { |key| (kind = kind(key)) && [key, kind] }.to_h
   end

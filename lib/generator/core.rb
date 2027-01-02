@@ -153,7 +153,7 @@ class Core
     units.each { |object, unit| unit.functions.each { |piece| @shut[[object, piece.name]] = :opens if piece.source && answer.twice.include?(piece.name) } }
     @reads = units.flat_map { |object, unit| unit.functions.filter_map { |piece| [object, unit] if @shut[[object, piece.name]] && !blank?(piece) } }.uniq(&:first)
     @reads = Crew.map(@reads) { |object, unit| Attribute.new(unit, unit.functions.filter_map { |piece| piece.name if owners[piece.name] && @shut[[object, piece.name]] && !blank?(piece) }, looks).reads.map { |name, list| [[object, name], list] } }.flatten(1).to_h
-    @native.works = @native.methods.flat_map(&:bodies).uniq.select { |name| pieces.keys.select { |key| key.last == name }.then { |keys| keys.any? && keys.all? { |key| !@shut[key] && reach.works?(key) && !(members && reach.runs?(key, tag, members)) } } }
+    @native.works = @native.methods.flat_map(&:bodies).uniq.select { |name| pieces.keys.select { |key| key.last == name }.then { |keys| keys.any? && keys.all? { |key| !@shut[key] && reach.works?(key) && !reach.strays?(key, Native::SELF) && !(members && reach.runs?(key, tag, members)) } } }
     world.locks = answer.locks
     world.specials = Specials.new(world.brief, @picoruby.compilers, functions.reject { |_, _, source| source.match?(/\A[^{]*\bstatic\b/) }.to_h { |_, name, source| [name, Unit.unadorned(source[/\A[^{]*/]).strip] }).text
     units = Crew.map(units) { |object, unit| [object, finish(object, unit, given, owners)] }

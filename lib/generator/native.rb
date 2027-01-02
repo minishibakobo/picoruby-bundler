@@ -6,6 +6,7 @@ class Native
   LOCAL = /\b(\w+)\s*=\s*\w+->\w+->\w+\s*\[\s*-\s*\d+\s*\]\s*;/
   INLINE = /\b(?:cexpr|cstmt|cconst)!\z/
   DOOR = "$__core"
+  SELF = 1
 
   Edit = Struct.new(:from, :upto, :text)
   Method = Struct.new(:home, :name, :bodies, :direct)
@@ -84,7 +85,7 @@ class Native
 
   def text(file)
     source = File.read(path(file), encoding: "UTF-8")
-    @source, @file, @edits = source, file, []
+    @source, @file, @edits, @taken = source, file, [], []
     visit(Ruby::Prism.parse(source).value, nil, false)
     source = source.b
     @edits.each_with_index.sort_by { |edit, index| [-edit.from, -edit.upto, index] }.each { |edit, _| source[edit.from...edit.upto] = edit.text.b }
@@ -103,7 +104,7 @@ class Native
       outer = node.constant_path.parent if node.constant_path.is_a?(Ruby::Prism::ConstantPathNode)
       edit(node.location.end_offset, node.location.end_offset, " if defined?(#{outer.slice})") if outer
     when Ruby::Prism::AliasMethodNode
-      guard(node, node.new_name.unescaped, false, true)
+      guard(node, node.new_name.unescaped, false, @taken.include?(node.old_name.unescaped))
     when Ruby::Prism::CallNode
       return if primitive(node, given)
 
@@ -130,7 +131,9 @@ class Native
   end
 
   def define(node, held)
-    guard(node, node.name, !node.receiver.nil?, works?(node)) unless held
+    works = works?(node)
+    @taken << node.name.to_s if works
+    guard(node, node.name, !node.receiver.nil?, works) unless held
     return unless asks?(node.body)
 
     given = node.parameters&.block
