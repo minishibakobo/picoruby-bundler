@@ -13,6 +13,7 @@ class Place
     note = ->(word) { File.write(File.join(picoruby, "runs"), "#{word} #{told.first}\n", mode: "a") }
     note.call("begin")
     sleep(told[1].to_f)
+    (require "socket") && (TCPSocket.new(ENV["https_proxy"] ? "127.0.0.1" : "192.0.2.1", 80) rescue nil) if told.first.start_with?("asks")
     abort("a part of the work failed") if told.first.start_with?("generate")
     require "fileutils"
     parts = %w[bin engine].map { |name| File.join(output, name) }
@@ -74,7 +75,7 @@ class Place
     @work = work
     @root = File.join(work, "repository")
     %w[bin fixed lib/generator test/names test/apps test/rules test/stand].each { |name| FileUtils.mkdir_p(File.join(@root, name)) }
-    %w[lib/generator/made.rb lib/generator/pin.rb cruby.pin picoruby.pin test/stand.rb test/stand/steps.rb test/watch.rb].each { |file| FileUtils.cp(File.join(Made::ROOT, file), File.join(@root, file)) if File.file?(File.join(Made::ROOT, file)) }
+    %w[lib/generator/made.rb lib/generator/pin.rb cruby.pin picoruby.pin test/stand.rb test/stand/steps.rb test/watch.rb test/cut.rb test/index.rb].each { |file| FileUtils.cp(File.join(Made::ROOT, file), File.join(@root, file)) if File.file?(File.join(Made::ROOT, file)) }
     put("bin/generate", GENERATE)
     put("test/names/check.rb", CHECK)
     put("test/rules/one.rb", RULES)
@@ -135,6 +136,16 @@ try("the language of the caller changes neither what is read nor what runs") do 
   code, told = place.hook({ "tool_input" => "\u3042" }, { "LANG" => nil, "LC_ALL" => "C", "LC_CTYPE" => nil })
   expect("the word is read, got #{code}: #{told}", code == 2 && told.include?("reached: used"))
   expect("what runs has one language: #{told}", told.include?("check-A: passed"))
+end
+
+try("a run reaches nothing outside, and one that tries to does not pass") do |place|
+  _, told = place.hook
+  expect("none tried: #{told}", told.match?(/^outside: nothing was asked$/) && told.start_with?("stand: passed"))
+  place.put("fixed/told", "asks")
+  ENV["https_proxy"] = "http://127.0.0.1:80"
+  _, told = place.hook
+  ENV.delete("https_proxy")
+  expect("one tried: #{told}", told.match?(/^outside: asked 1 times$/) && told.start_with?("stand: FAILED") && told.include?("reached: used"))
 end
 
 try("nothing changed: nothing runs and nothing is told again") do |place|

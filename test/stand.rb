@@ -1,11 +1,12 @@
 require "fileutils"
 require "open3"
 require_relative "../lib/generator/made"
+require_relative "cut"
 require_relative "stand/steps"
 
 class Stand
   FILE = File.join(__dir__, "stand", "standing").freeze
-  NOTED = %w[stand reached stopped base generator cruby picoruby check-A rules].freeze
+  NOTED = %w[stand reached stopped base generator cruby picoruby outside check-A rules].freeze
 
   ALONE = "STAND_ALONE"
 
@@ -36,7 +37,7 @@ class Stand
     end
   end
 
-  def self.held(file) = File.file?(file) ? File.readlines(file, chomp: true).to_h { |line| line.split(": ", 2) } : {}
+  def self.held(file) = File.file?(file) ? File.readlines(file, chomp: true).grep(/: /).to_h { |line| line.split(": ", 2) } : {}
 
   def self.result(digest) = File.join(place(digest), "result")
 
@@ -72,12 +73,13 @@ class Stand
 
   def run
     steps = Steps.new(@app, @made, @output, File.join(@place, "logs"), @sources).run
+    @outside = Cut.asked
     named = named_nothing
     @kept, @failed = ruled if @sources && steps.size > 1
     standing = Stand.held(FILE)
     @lost = [*@failed] & standing["kept"].to_s.split("; ") | [*@failed].grep(/\A\S+ ended early\z/)
     reached = steps.take_while(&:passed).size
-    passed = @lost.empty? && reached >= Steps::NAMES.index(standing["reached"]).to_i + (standing.empty? ? 0 : 1)
+    passed = @lost.empty? && @outside.zero? && reached >= Steps::NAMES.index(standing["reached"]).to_i + (standing.empty? ? 0 : 1)
     result = told(steps, reached, standing, passed, named)
     File.write("#{Stand.result(@digest)}.new", result)
     File.rename("#{Stand.result(@digest)}.new", Stand.result(@digest))
@@ -115,6 +117,7 @@ class Stand
     lines << "generator: #{@digest}"
     lines << "output: #{@sources ? "generated here" : "made before"}"
     lines << "cruby: #{@told.fetch("cruby")}" << "picoruby: #{@told.fetch("picoruby")}"
+    lines << "outside: #{@outside.zero? ? "nothing was asked" : "asked #{@outside} times"}"
     lines << "check-A: #{named ? "passed" : "FAILED"}, #{File.join(@place, "logs", "names.log")}" if @sources
     lines << "rules: #{rules}" if @kept
     steps.each { |step| lines << "#{step.name}: exit #{step.exit}#{", #{step.detail}" unless step.detail.empty?}, #{step.log}" }
@@ -122,4 +125,8 @@ class Stand
   end
 end
 
-exit(Stand.alone(true) { ARGV.first == "made" ? Stand.made(*ARGV.drop(1)).run : Stand.make(*ARGV).run }) if $PROGRAM_NAME == __FILE__
+if $PROGRAM_NAME == __FILE__
+  Cut.off(__FILE__)
+  Cut.open
+  exit(Stand.alone(true) { ARGV.first == "made" ? Stand.made(*ARGV.drop(1)).run : Stand.make(*ARGV).run })
+end

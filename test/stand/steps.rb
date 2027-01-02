@@ -1,6 +1,7 @@
 require "fileutils"
 require "net/http"
 require "socket"
+require_relative "../index"
 
 class Steps
   Step = Data.define(:name, :passed, :exit, :detail, :log)
@@ -16,9 +17,13 @@ class Steps
   def run
     FileUtils.rm_rf(@place)
     FileUtils.mkdir_p(File.join(@place, "home"))
-    NAMES.each_with_object([]) do |name, done|
-      done << send(name)
-      return done unless done.last.passed
+    Index.open(@sources&.first) do |config|
+      FileUtils.mkdir_p(File.join(@place, "home", ".bundle"))
+      File.write(File.join(@place, "home", ".bundle", "config"), config)
+      NAMES.each_with_object([]) do |name, done|
+        done << send(name)
+        return done unless done.last.passed
+      end
     end
   ensure
     FileUtils.rm_rf(spare)
