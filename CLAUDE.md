@@ -138,7 +138,7 @@ A RubyGem and an mrbgem differ in where they are, in the C API they are written 
 
 | Check | What it asks | File |
 | --- | --- | --- |
-| A | No hand-written file here defines, changes or lists what CRuby has, names a RubyGem that Apps uses, or replaces a line of PicoRuby. A word that CRuby's library also uses for a variable or a value is no evidence. In `fixed/`, a name from the public headers at hand is allowed; a name of a function that they do not declare, a RubyGem and a method of Ruby that is defined are not | `test/names/check.rb` |
+| A | No hand-written file here defines, changes or lists what CRuby has, names a RubyGem that Apps uses, or replaces a line of PicoRuby. A word that CRuby's library also uses for a variable or a value is no evidence. In `fixed/`, a name from the public headers at hand is allowed; a name of a function that they do not declare, a RubyGem and a method of Ruby that is defined are not. Elsewhere a C file may define a function that the public headers of the system declare and its C library has, which is read at each run and has no name of CRuby in it | `test/names/check.rb` |
 | Rules | One rule at a time, in seconds, on small C and Ruby with random names. What needs PicoRuby is linked anew from an output that is there | `test/rules/*.rb` |
 | B | The same input gives the same bytes twice | `test/repeat.rb` |
 | C | A class, a method and a C function with random names, added to the source of CRuby, work on PicoRuby with nothing changed here, and PicoRuby is what runs the program | `test/unknown.rb` |

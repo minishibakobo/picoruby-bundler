@@ -7,7 +7,7 @@ directory = File.expand_path(ARGV.fetch(0, Inputs::ROOT))
 cruby = CRubyNames.new(rubygems: Inputs.rubygem_names)
 source = Inputs.picoruby
 picoruby = PicoRubySource.load(source, "#{source}.names-#{RUBY_VERSION}")
-repository = Repository.new(directory, cruby, picoruby, PublicHeaders.new(Inputs.cruby_source, source))
+repository = Repository.new(directory, cruby, picoruby, PublicHeaders.new(Inputs.cruby_source, source), SystemHeaders.new(cruby))
 findings = repository.findings
 
 puts "check A: #{repository.files.size} files of #{directory}"

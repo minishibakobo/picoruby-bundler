@@ -6,8 +6,8 @@ class CScan
   Call = Data.define(:callee, :tokens, :line, :depth, :body)
   RESERVED = /\A(?:if|for|while|switch|return)\z/
 
-  def initialize(text, file:, line:, cruby:, picoruby:)
-    @text, @file, @line, @cruby, @picoruby = text, file, line, cruby, picoruby
+  def initialize(text, file:, line:, cruby:, picoruby:, system: [])
+    @text, @file, @line, @cruby, @picoruby, @system = text, file, line, cruby, picoruby, system
     @findings = []
   end
 
@@ -27,7 +27,7 @@ class CScan
 
   private
 
-  def known?(name) = @cruby.function?(name) || @picoruby.functions.include?(name)
+  def known?(name) = !@system.include?(name) && (@cruby.function?(name) || @picoruby.functions.include?(name))
 
   def add(line, rule, detail) = @findings << Finding.new(@file, line, rule, detail)
 

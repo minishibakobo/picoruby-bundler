@@ -4,14 +4,15 @@ require_relative "scan_c"
 require_relative "scan_fixed"
 require_relative "scan_ruby"
 require_relative "scan_text"
+require_relative "system_headers"
 
 class Repository
   RUBY = /\.(?:rb|rake|gemspec|ru|gembox)\z|(?:\A|\/)(?:Rakefile|Gemfile)\z/
   FIXED = %r{\Afixed/}
   C = /\.(?:c|h|cc|cpp|inc|y)\z/
 
-  def initialize(directory, cruby, picoruby, public)
-    @directory, @cruby, @picoruby, @public = directory, cruby, picoruby, public
+  def initialize(directory, cruby, picoruby, public, system)
+    @directory, @cruby, @picoruby, @public, @system = directory, cruby, picoruby, public, system
   end
 
   def files
@@ -59,7 +60,7 @@ class Repository
     return RubyScan.new(tree, line: 1, facts: facts, **common).findings + data_of(content, common) if tree
     return [Finding.new(file, 1, "file that the check cannot read", "not Ruby")] if file.match?(RUBY)
     return FixedScan.new(content, line: 1, public: @public, **common).findings if file.match?(C) && file.match?(FIXED)
-    return CScan.new(content, line: 1, **common).findings if file.match?(C)
+    return CScan.new(content, line: 1, system: @system, **common).findings if file.match?(C)
 
     TextScan.new(content, **common).findings + CScan.new(content, line: 1, **common).findings
   end
