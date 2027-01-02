@@ -57,9 +57,9 @@ class Answer
 
   def self.plain(text) = text[/\{.*\z/m].scan(Unit::TOKEN).reject { |word| word.match?(/\A\s/) }.join(" ")
 
-  def initialize(units, owners, makers, opened, contents, shapes, given, methods, instants, marks)
+  def initialize(units, owners, makers, opened, contents, shapes, given, methods, instants, apart)
     @instants = instants
-    @reads = marks
+    @reads = apart
     @kinds = contents
     @direct = methods.select(&:direct)
     @content = /\bstruct\s+(?:#{contents.join("|")})\b/
