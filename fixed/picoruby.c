@@ -1255,16 +1255,30 @@ block_entry(mrb_state *state, mrb_value self)
     return result;
 }
 
+static int
+counted_most(mrb_aspec asked)
+{
+    mrb_aspec held = mrb_proc_decompress_caspec(mrb_proc_compress_aspec(asked));
+    return MRB_ASPEC_REQ(held) + MRB_ASPEC_OPT(held);
+}
+
 void
 side_define(word klass, uint32_t name, void *body, int arity, enum access access, long index)
 {
     mrb_value env[4];
+    struct RProc *proc;
     mrb_method_t method;
     env[0] = mrb_int_value(mrb, (mrb_int)(uintptr_t)body);
     env[1] = mrb_fixnum_value(arity);
     env[2] = mrb_symbol_value(name);
     env[3] = mrb_fixnum_value(index);
-    MRB_METHOD_FROM_PROC(method, mrb_proc_new_cfunc_with_env(mrb, method_entry, 4, env));
+    proc = mrb_proc_new_cfunc_with_env(mrb, method_entry, 4, env);
+    if (arity >= 0) {
+        int first = arity < counted_most(MRB_ARGS_REQ(31)) ? arity : counted_most(MRB_ARGS_REQ(31));
+        mrb_aspec asked = MRB_ARGS_REQ(first) | MRB_ARGS_POST(arity - first);
+        if (mrb_proc_decompress_caspec(mrb_proc_compress_aspec(asked)) == asked) mrb_proc_set_cfunc_aspec(proc, asked);
+    }
+    MRB_METHOD_FROM_PROC(method, proc);
     MRB_METHOD_SET_VISIBILITY(method, access == ACCESS_PRIVATE ? MRB_METHOD_PRIVATE_FL : access == ACCESS_PROTECTED ? MRB_METHOD_PROTECTED_FL : MRB_METHOD_PUBLIC_FL);
     mrb_define_method_raw(mrb, KLASS(klass), name, method);
 }
@@ -1312,7 +1326,7 @@ side_block_count(word block, int least, int most, int strict)
     env->stack[5] = mrb_fixnum_value(most);
     if (!strict) return;
     proc->flags |= MRB_PROC_STRICT;
-    if (least <= 7 && most - least <= 7) mrb_proc_set_cfunc_aspec(proc, MRB_ARGS_REQ(least) | (most < 0 ? MRB_ARGS_REST() : MRB_ARGS_OPT(most - least)));
+    if (least <= counted_most(MRB_ARGS_REQ(31)) && most - least <= counted_most(MRB_ARGS_OPT(31))) mrb_proc_set_cfunc_aspec(proc, MRB_ARGS_REQ(least) | (most < 0 ? MRB_ARGS_REST() : MRB_ARGS_OPT(most - least)));
 }
 
 int side_block_p(word v) { return mrb_proc_p(value(v)); }
