@@ -6,6 +6,8 @@ require "tmpdir"
 require_relative "../lib/generator/made"
 
 class Place
+  PLAIN = { "GIT_CONFIG_GLOBAL" => File::NULL, "GIT_CONFIG_NOSYSTEM" => "1" }.freeze
+
   GENERATE = <<~'RUBY'
     require_relative "../lib/generator/made"
     *, picoruby, revision, output = ARGV
@@ -104,9 +106,9 @@ class Place
 
   def put(file, text) = File.write(File.join(@root, file), text)
 
-  def git(*arguments) = system("git", "-C", @root, *arguments, exception: true)
+  def git(*arguments) = system(PLAIN, "git", "-C", @root, *arguments, exception: true)
 
-  def shell(line) = system("sh", "-c", line, chdir: @root, exception: true)
+  def shell(line) = system(PLAIN, "sh", "-c", line, chdir: @root, exception: true)
 
   def hook(told = {}, environment = {})
     _, error, status = Open3.capture3(environment, RbConfig.ruby, File.join(@root, "test", "watch.rb"), stdin_data: JSON.generate({ "hook_event_name" => "PostToolUse" }.merge(told)))

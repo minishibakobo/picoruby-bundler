@@ -81,7 +81,7 @@ end
 
 Case.plain("no tool sees what day it is, or whose repository the work lies in") do |name|
   Dir.mktmpdir do |room|
-    [%w[init -q], %W[-c user.name=#{name} -c user.email=#{name}@example.invalid commit -q --allow-empty -m one]].each { |words| system("git", "-C", room, *words, exception: true) }
+    [%w[init -q], %W[-c user.name=#{name} -c user.email=#{name}@example.invalid commit -q --allow-empty -m one]].each { |words| system({ "GIT_CONFIG_GLOBAL" => File::NULL, "GIT_CONFIG_NOSYSTEM" => "1" }, "git", "-C", room, *words, exception: true) }
     File.write(File.join(room, "one.c"), "#include <stdio.h>\n#include <sys/time.h>\n#include <time.h>\nint main(void) { struct timeval one; struct timespec two; gettimeofday(&one, 0); timespec_get(&two, TIME_UTC); printf(\"%ld %ld %ld %ld %ld\\n\", (long)time(0), (long)one.tv_sec, (long)one.tv_usec, (long)two.tv_sec, two.tv_nsec); return 0; }\n")
     commands = [["ruby", "-e", "puts Time.now.to_f, Process.clock_gettime(Process::CLOCK_REALTIME)"], %w[date +%s.%N], ["sh", "-c", "gcc -o one ../one.c && ./one"], ["sh", "-c", "git log -1 --format=%h 2>/dev/null | wc -l"]]
     script = "require #{File.expand_path("../../lib/generator", __dir__).dump}; zone = Zone.new(*ARGV.first(2)); zone.enter; Dir.chdir(ARGV.first); commands = #{commands.inspect}; commands.each { |words| system(*words, exception: true) }; File.write(\"fresh\", \"\"); puts system(\"ruby\", \"-e\", \"exit(File.mtime('fresh') <= Time.now)\")"
