@@ -46,13 +46,13 @@ class Joined
 
   def headers = [File.join(@cruby, "include"), *Dir.glob(File.join(@work, "cruby", ".ext", "include", "*"))].flat_map { |path| ["-I", path] }
 
-  def steps(more, *asked)
+  def steps(more, all: false)
     Dir.mktmpdir do |room|
       zone = Zone.new(@work, @output)
       recipe = File.join(room, "recipe.rb")
       File.write(recipe, Recipe.new(zone.picoruby, zone.source, Library.new(@output, zone.published), [], File.join(room, "flags")).text + more)
-      command = Interpreter.making
-      text, status = Open3.capture2e({ "MRUBY_CONFIG" => recipe }, *(asked.empty? ? command : command[0...-1] + asked), "--dry-run", chdir: zone.picoruby)
+      command = all ? ["rake"] : Interpreter.making(zone.picoruby, recipe)
+      text, status = Open3.capture2e({ "MRUBY_CONFIG" => recipe }, *command, "--dry-run", chdir: zone.picoruby)
       [text, status.exitstatus]
     end
   end
