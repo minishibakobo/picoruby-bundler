@@ -2200,7 +2200,6 @@ rb_exc_raise(VALUE error)
     side_raise(v);
 }
 void rb_exc_fatal(VALUE exc) { rb_exc_raise(exc); }
-VALUE rb_exc_new_str(VALUE klass, VALUE text) { return rb_class_new_instance(1, &text, klass); }
 
 struct started { VALUE (*body)(void *); void *data; };
 
@@ -3152,6 +3151,8 @@ root_finish(void)
 }
 
 
+extern void root_passes(void);
+
 void
 root_ready(void)
 {
@@ -3164,7 +3165,6 @@ root_ready(void)
 }
 
 extern const unsigned long root_passed;
-extern void root_passes(void);
 
 int
 far_passed(word hash)

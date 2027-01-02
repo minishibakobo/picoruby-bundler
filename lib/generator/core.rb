@@ -93,7 +93,7 @@ class Core
     lost += @offered
     world.find(units.map(&:last), missing(lost))
     given = names_given
-    excess = yielded(units, given, lost).sort
+    excess = (yielded(units, given, lost) - Core.seated(%w[cruby ordinary].map { |name| File.join(FIXED, "#{name}.c") }, File.join(FIXED, "seam.h"), flags)).sort
     abort("fixed/ writes what the source of CRuby yields: #{excess.join(" ")}") if excess.any?
     @done = true
     FileUtils.mkdir_p(File.join(@work, "done"))
@@ -179,6 +179,20 @@ class Core
   def self.base = File.read(PRELUDE)[/^struct (\w+);/, 1]
 
   def self.opened = @opened ||= File.read(File.join(FIXED, "cruby.c")).scan(/\bstruct\s+(R[A-Z]\w+)\s*\*/).flatten.uniq - [base]
+
+  def self.seated(files, seam, flags)
+    doors = File.read(seam).gsub(/^\s*#(?:[^\n]*\\\n)*[^\n]*/, "").scan(/\b(\w+)\s*\([^;{}]*\)[^;{}]*;/).flatten
+    files.flat_map do |file|
+      uses = Syntax.file(file, flags).to_h { |tree| [tree.name, [tree.node["storageClass"] == "static", tree.body.all.select { |part| part.kind == "DeclRefExpr" }.map(&:name).uniq]] }
+      asks = {}
+      loop do
+        more = uses.reject { |name, (_, words)| asks[name] || words.none? { |word| doors.include?(word) || (asks[word] && uses[word].first) } }
+        break asks.keys if more.empty?
+
+        more.each_key { |name| asks[name] = true }
+      end
+    end
+  end
 
   def self.closed = @closed ||= File.read(File.join(FIXED, "closed.h")).scan(/^struct (\w+);/).flatten
 
