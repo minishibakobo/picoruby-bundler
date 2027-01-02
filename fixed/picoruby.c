@@ -418,7 +418,7 @@ void
 side_text(word v, struct bytes *bytes)
 {
     struct RString *str = mrb_str_ptr(value(v));
-    bytes->lent = lending && !RSTR_EMBED_P(str) && RSTR_SHARED_P(str) && !str->as.heap.ptr[str->as.heap.len];
+    bytes->lent = lending && !RSTR_EMBED_P(str) && (RSTR_SHARED_P(str) || RSTR_FSHARED_P(str)) && !str->as.heap.ptr[str->as.heap.len];
     if (!bytes->lent && !RSTR_EMBED_P(str) && (str->flags & MRB_STR_TYPE_MASK) != MRB_STR_NORMAL) {
         unsigned int frozen = str->frozen, range = RSTR_CODERANGE(str);
         str->frozen = 0;
@@ -445,14 +445,25 @@ text_marks(struct RString *str, const struct bytes *bytes)
     RSTR_CODERANGE_SET(str, MRB_STR_CODERANGE_UNKNOWN);
 }
 
+static struct RString *
+text_holder(struct RString *str)
+{
+    struct RString *holder = mrb_str_ptr(mrb_str_new(mrb, NULL, 0));
+    uint32_t type = str->flags & MRB_STR_TYPE_MASK;
+    holder->as.heap = str->as.heap;
+    RSTR_SET_TYPE(holder, NORMAL);
+    holder->flags |= type;
+    holder->frozen = 1;
+    if (type == MRB_STR_FSHARED) mrb_field_write_barrier(mrb, (struct RBasic *)holder, (struct RBasic *)holder->as.heap.aux.fshared);
+    return holder;
+}
+
 int
 side_text_leave(word v)
 {
-    struct RString *str = mrb_str_ptr(value(v)), *spare;
-    if (RSTR_EMBED_P(str) || !RSTR_SHARED_P(str)) return 0;
-    spare = mrb_str_ptr(mrb_str_new(mrb, NULL, 0));
-    spare->as.heap = str->as.heap;
-    RSTR_SET_TYPE(spare, SHARED);
+    struct RString *str = mrb_str_ptr(value(v));
+    if (RSTR_EMBED_P(str) || (!RSTR_SHARED_P(str) && !RSTR_FSHARED_P(str))) return 0;
+    if (RSTR_SHARED_P(str)) text_holder(str);
     RSTR_SET_TYPE(str, EMBED);
     RSTR_SET_EMBED_LEN(str, 0);
     return 1;
@@ -461,20 +472,24 @@ side_text_leave(word v)
 void
 side_text_share(word v, word from, long skipped, const struct bytes *bytes)
 {
-    struct RString *str = mrb_str_ptr(value(v)), *whole = mrb_str_ptr(value(from)), *spare;
-    mrb_int length = whole->as.heap.len;
-    if (length <= RSTRING_EMBED_LEN_MAX) whole->as.heap.len = RSTRING_EMBED_LEN_MAX + 1;
-    spare = mrb_str_ptr(mrb_str_dup(mrb, value(from)));
-    whole->as.heap.len = length;
-    if (RSTR_EMBED_P(spare) || !RSTR_SHARED_P(spare) || spare->as.heap.ptr != whole->as.heap.ptr) mrb_raise(mrb, E_NOTIMP_ERROR, "PicoRuby gives the bytes of a String no second String");
+    struct RString *str = mrb_str_ptr(value(v)), *whole = mrb_str_ptr(value(from)), *holder;
+    int arena = mrb_gc_arena_save(mrb);
+    char *place = whole->as.heap.ptr + skipped;
+    if (RSTR_FSHARED_P(whole)) holder = whole->as.heap.aux.fshared;
+    else {
+        holder = text_holder(whole);
+        RSTR_SET_TYPE(whole, FSHARED);
+        whole->as.heap.aux.fshared = holder;
+        mrb_field_write_barrier(mrb, (struct RBasic *)whole, (struct RBasic *)holder);
+    }
     side_text_leave(v);
-    str->as.heap = spare->as.heap;
-    str->as.heap.ptr += skipped;
+    RSTR_SET_TYPE(str, FSHARED);
+    str->as.heap.ptr = place;
     str->as.heap.len = bytes->length;
-    RSTR_SET_TYPE(str, SHARED);
-    RSTR_SET_TYPE(spare, EMBED);
-    RSTR_SET_EMBED_LEN(spare, 0);
+    str->as.heap.aux.fshared = holder;
+    mrb_field_write_barrier(mrb, (struct RBasic *)str, (struct RBasic *)holder);
     text_marks(str, bytes);
+    mrb_gc_arena_restore(mrb, arena);
 }
 
 void
