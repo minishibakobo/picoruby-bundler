@@ -106,7 +106,8 @@ class Core
     pass(units, answer)
     @facts = answer.facts
     @pairers = answer.pairers
-    world.flagged = answer.bits
+    unseen = answer.bits - world.flagged
+    abort("what marks a block is not known in time: #{unseen.join(", ")}") if unseen.any?
     @allocating = answer.allocating
     @inner = answer.inner
     answer.homes = @picoruby.maker.made.first.map { |name| name.delete_suffix("_class") }
@@ -843,8 +844,8 @@ class World
   SPACE = /\brb_[cm][A-Z]\w*\s*=\s*\(*\w+\s*\([^;"]*"([A-Z]\w*)"[^;"]*;/
 
   attr_accessor :spread, :relays, :shown
-  attr_reader :state, :wanted, :tags, :types, :told, :brief, :entered
-  attr_writer :entry, :context, :specials, :locks, :flagged
+  attr_reader :state, :wanted, :tags, :types, :told, :brief, :entered, :flagged
+  attr_writer :entry, :context, :specials, :locks
   attr_accessor :caught, :twins, :titles
 
   def initialize(units, machine, root)
@@ -862,6 +863,7 @@ class World
     @written = machine.flat_map { |unit| included(unit).flat_map { |piece| piece.text.scan(/->\s*(\w+)\s*=[^=]/).flatten } }.uniq
     @spaces = machine.flat_map { |unit| unit.functions.select { |piece| piece.origin == main(unit) }.flat_map { |piece| (piece.source || piece.text).scan(SPACE).flatten } }.uniq
     @wanted = []
+    @flagged = units.flat_map { |unit| unit.functions.filter_map { |piece| Answer.bit(piece.text) } }.uniq
     @brief = machine.flat_map(&:functions).select { |piece| piece.text.size < BRIEF }.to_h { |piece| [piece.name, piece.text] }
     @entered = machine.flat_map(&:functions).flat_map { |piece| piece.text.scan(Twin::ENTERED).map(&:reverse) }.reverse.to_h
     @told = machine.flat_map(&:functions).select { |piece| Answer.parameters(piece.text).map(&:last).then { |list| list.size == 2 && list[0].match?(/\AVALUE\b/) && list[1].match?(/\AID\b/) } }.to_h { |piece| [piece.name, piece.text] }
@@ -947,7 +949,7 @@ class World
 
   def spare?(body)
     steps = body[2..-3].split(/(?<=;) /)
-    steps.pop.start_with?("return ") && steps.all? { |step| step.match(/\A(?:struct \w+ (?:\* )?\w+(?: = [^;]*)? ;|\w+ \. \w+ = [^;]* ;|if \( [^()]* \) \w+ -> (?<bit>\w+ \| = [^;]*) ;)\z/) && ($~[:bit].nil? || @flagged.to_a.include?($~[:bit])) } && steps.count { |step| step.start_with?("if ") } < 2
+    steps.pop.start_with?("return ") && steps.all? { |step| step.match(/\A(?:struct \w+ (?:\* )?\w+(?: = [^;]*)? ;|\w+ \. \w+ = [^;]* ;|if \( [^()]* \) \w+ -> (?<bit>\w+ \| = [^;]*) ;)\z/) && ($~[:bit].nil? || @flagged.include?($~[:bit])) } && steps.count { |step| step.start_with?("if ") } < 2
   end
 
   def unfolded(text)

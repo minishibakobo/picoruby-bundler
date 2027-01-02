@@ -8,6 +8,10 @@ class Answer
   MARK = /\A(?:[^,]*\bunsigned int\b[\s)]*\w+[\s)]*|\w+)\z/
   LIST = /(?:[^();{}]|(?<round>\((?:[^();{}]|\g<round>)*\)))*/
 
+  RANGED = /\A\{ (?<before>.*?)VALUE (?<block>\w+) = \w+ \( \w+ \) ; struct \w+ (?<room>\w+) ; (?<guard>if \( \k<block> = = 0 \) \{ [^{}]* \}) \w+ \( & \k<room> , \k<block> \) ; (?<rest>.*) \}\z/
+  CASES = /\bswitch \( \w+ \( & \w+ \) \) (?<round>\{(?:[^{}]|\g<round>)*\})/
+  MARKED = /\bcase \w+ : \{ (?:const )?struct \w+ \* (?<held>\w+) = [^;]* ; if \( \k<held> -> (?<bit>\w+ & [^;]*) \) return (?<told>\d+) ; \}/
+
   attr_reader :facts, :pairers, :bits
 
 
@@ -51,6 +55,15 @@ class Answer
   end
 
   def self.seen(shapes, kind, text) = shapes.filter_map { |name, pattern| pattern.match(text) if name.start_with?(kind) }.first
+
+  def self.set(mark) = mark[:bit].sub(" & ", " | = ")
+
+  def self.bit(text)
+    return unless text.match?(/\bswitch\b/) && (found = plain(text).match(RANGED)) && (cases = found[:rest].match(CASES))
+
+    mark = cases[:round].match(MARKED)
+    mark && set(mark)
+  end
 
   def self.plain(text) = text[/\{.*\z/m].scan(Unit::TOKEN).reject { |word| word.match?(/\A\s/) }.join(" ")
 
@@ -869,7 +882,7 @@ class Answer
 
   def ranges
     @functions.each_value do |piece|
-      found = body(piece).match(/\A\{ (?<before>.*?)VALUE (?<block>\w+) = \w+ \( \w+ \) ; struct \w+ (?<room>\w+) ; (?<guard>if \( \k<block> = = 0 \) \{ [^{}]* \}) \w+ \( & \k<room> , \k<block> \) ; (?<rest>.*) \}\z/) or next
+      found = body(piece).match(RANGED) or next
       rest = found[:rest].gsub(/\b\w+ \( & #{found[:room]} , ((?:& )?\w+) \)/) { "root_range(#{found[:block]}, #{$1})" }
       rest = rest.sub(/\bswitch \( \w+ \( & #{found[:room]} \) \) (?<round>\{(?:[^{}]|\g<round>)*\})/) { way($~[:round], found[:block], piece.name) || $& }
       rest = lambdas(rest) or next
@@ -883,11 +896,11 @@ class Answer
   def way(round, block, name)
     way = round[/\bcase \w+ : (?<way>\{ VALUE \w+ = #{block} ;(?:[^{}]|(?<round>\{(?:[^{}]|\g<round>)*\}))*\})/, "way"] or return
     left = round.sub(way, "")
-    mark = left.match(/\bcase \w+ : \{ (?:const )?struct \w+ \* (?<held>\w+) = [^;]* ; if \( \k<held> -> (?<bit>\w+ & [^;]*) \) return (?<told>\d+) ; \}/)
+    mark = left.match(MARKED)
     return if left.sub(mark.to_s, "").match?(/\bif\b/)
 
     @pairers |= [name] if mark
-    @bits |= [mark[:bit].sub(" & ", " | = ")] if mark
+    @bits |= [Answer.set(mark)] if mark
     "#{"if (root_marks(#{block})) return #{mark[:told]}; " if mark}#{way}"
   end
 
