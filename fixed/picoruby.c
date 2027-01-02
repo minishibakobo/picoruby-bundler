@@ -466,6 +466,7 @@ side_text_share(word v, word from, long skipped, const struct bytes *bytes)
     if (length <= RSTRING_EMBED_LEN_MAX) whole->as.heap.len = RSTRING_EMBED_LEN_MAX + 1;
     spare = mrb_str_ptr(mrb_str_dup(mrb, value(from)));
     whole->as.heap.len = length;
+    if (RSTR_EMBED_P(spare) || !RSTR_SHARED_P(spare) || spare->as.heap.ptr != whole->as.heap.ptr) mrb_raise(mrb, E_NOTIMP_ERROR, "PicoRuby gives the bytes of a String no second String");
     side_text_leave(v);
     str->as.heap = spare->as.heap;
     str->as.heap.ptr += skipped;
