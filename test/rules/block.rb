@@ -16,7 +16,7 @@ Case.same("a block of C refuses no call for the values that it says to take", <<
   end
 RUBY
 
-Case.same("Hash#map gives a lambda of two values what it gives on CRuby", <<~RUBY)
+Case.same("a lambda of two values takes a key and its value as on CRuby when a method in C goes through them", <<~RUBY)
   begin
     p({ a: 1 }.map(&->(k, v) { [k, v] }))
   rescue ArgumentError => error

@@ -66,7 +66,7 @@ class Repository
 
   def data_of(content, common)
     data = content[/^__END__\n(.*)\z/m, 1]
-    data ? TextScan.new(data, **common).findings : []
+    [*data, *content.scan(/^Case\.\w+\("([^"]*)"/).flatten].flat_map { |text| TextScan.new(text, **common).findings }
   end
 
   def names_of_files
