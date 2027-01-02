@@ -19,6 +19,7 @@ HARNESS = <<~C
   static int (*asked)(void *);
   static VALUE in(word v) { return v ^ 1; }
   static word outward(VALUE v) { return v ^ 1; }
+  static VALUE list_in(word object, long place, word *given) { return in(*given); }
   static void side_list(word v, const word **words, long *count) { *words = list; *count = list_count; }
   static void side_list_length(word v, long count) { for (; list_count < count; list_count++) list[list_count] = 0; list_count = count; }
   static void side_list_put(word v, long place, const word *words, long count) { if (place + count > list_count) (void)(puts("put past the end"), exit(3)); memcpy(list + place, words, count * sizeof(word)); sent += count; }
