@@ -1,0 +1,2 @@
+. $S/env.sh; T=$S/ride; export LC_ALL=C.UTF-8 RAILS_ENV=test HOME=$T; cd $T/c/app
+env RUBYLIB=$W/cruby/lib/ruby/4.1.0 BUNDLE_PATH=$W/cn/v BUNDLE_GEMFILE=$PWD/Gemfile timeout ${SEC:-60} $T/filled/build/host/bin/picoruby -e 'load "'$T'/rtemp.rb"; load ARGV.shift' "$@" </dev/null 2>&1 | grep -v "Possibly\|unsupported Ruby engine" | sed "s#$S/##g;s#w/cn/v/ruby/4.1.0/gems/##g" | tail -${N:-10} | cut -c1-300
