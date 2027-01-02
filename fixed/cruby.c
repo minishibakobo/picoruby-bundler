@@ -585,6 +585,8 @@ text_close(struct view *view)
     }
 }
 
+static VALUE list_in(word object, long place, word *given);
+
 #include "pages.h"
 
 static int
@@ -661,6 +663,16 @@ list_seen(struct view *view)
 
 static void list_lent(struct view *view, const VALUE *values) { memcpy((word *)view->copy + view->count, values, view->count * sizeof(VALUE)); }
 
+static VALUE
+list_in(word object, long place, word *given)
+{
+    VALUE v = in(*given);
+    if (SPECIAL_CONST_P(v) || side_kind(*given) != KIND_REAL) return v;
+    *given = outward(v);
+    side_list_put(object, place, given, 1);
+    return v;
+}
+
 static void
 list_open(struct view *view)
 {
@@ -697,7 +709,7 @@ list_open(struct view *view)
         if (!place) side_no_memory();
         ary->as.heap.aux.capa = count;
     }
-    for (i = 0; i < count; i++) place[i] = in(view->copy[i]);
+    for (i = 0; i < count; i++) place[i] = list_in(view->object, i, &view->copy[i]);
     list_lent(view, place);
     ary->as.heap.ptr = place;
     ary->as.heap.len = count;

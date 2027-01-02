@@ -91,12 +91,14 @@ static void
 sheet_fill(struct sheet *sheet, long leaf)
 {
     const word *words;
+    word given[SLOTS];
     long count, i, first = leaf * SLOTS;
     side_list(sheet->object, &words, &count);
     if (count > sheet->count) count = sheet->count;
+    memcpy(given, words + first, within(leaf, count) * sizeof(word));
     sheet_guard(sheet, leaf, 1, PROT_READ | PROT_WRITE);
-    for (i = 0; i < SLOTS; i++) sheet->place[first + i] = first + i < count ? in(words[first + i]) : 0;
-    sheet_note(sheet, leaf, words + first, within(leaf, count));
+    for (i = 0; i < SLOTS; i++) sheet->place[first + i] = first + i < count ? list_in(sheet->object, first + i, &given[i]) : 0;
+    sheet_note(sheet, leaf, given, within(leaf, count));
 }
 
 static int
