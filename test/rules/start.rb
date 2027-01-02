@@ -52,3 +52,17 @@ Case.plain("a form without a rule before the prelude stops with its name") do |n
     Case.expect("#{name}_unfold: no rule for WhileStmt before the prelude: while (it->dump) it->dump--;\n", text)
   end
 end
+
+Case.plain("what another file of CRuby does with the settings is done before, and what the own file does with them is not") do |name|
+  Dir.mktmpdir do |room|
+    Rules.build(room)
+    text = source(name).sub("static void #{name}_unfold(", "extern void #{name}_far(#{name}_t *);\n    static void #{name}_near(#{name}_t *it) { printf(\"near\\n\"); }\n    static void #{name}_unfold(") + "void #{name}_all(#{name}_t *it) { #{name}_near(it); #{name}_far(it); #{name}_unfold(it); }\n"
+    unit = Unit.new(text)
+    Start.add([["#{name}.o", unit]])
+    File.write(file = File.join(room, "made.c"), "#{unit.text}\nvoid #{name}_far(#{name}_t *it) { printf(\"far %d\\n\", it->set); }\nint main(void) { #{Start::NAME}(); return 0; }\n")
+    system("gcc", "-w", "-o", "#{file}.out", file, exception: true)
+    Case.expect("far 5\none 6\nnot two\n", IO.popen(["#{file}.out"], &:read))
+  end
+end
+
+Case.same("what CRuby tells of itself at start is there", "puts Ruby.constants.sort.map { |name| [name, Ruby.const_get(name)].inspect }")

@@ -1,6 +1,8 @@
 require "json"
 require "open3"
 require_relative "rules"
+require_relative "syntax"
+require_relative "tree"
 require_relative "unit"
 
 class Start
@@ -45,10 +47,32 @@ class Start
     abort("#{@name}: #{made.first.last}") if made.first&.first == "error"
     @left = made.filter_map { |kind, text| text if kind == "left" }
     type, name = settings["type"]["qualType"], settings["name"]
-    "void #{NAME}(void) { #{type.sub(/\s*\*\z/, "")} held; #{type}#{name} = #{maker}(&held); #{made.filter_map { |kind, text| text if kind == "run" }.join(" ")} }"
+    "void #{NAME}(void) { #{type.sub(/\s*\*\z/, "")} held; #{type}#{name} = #{maker}(&held); #{handed(type).map { |given| "#{given}(#{name});" }.join(" ")} #{made.filter_map { |kind, text| text if kind == "run" }.join(" ")} }"
   end
 
   private
+
+  def handed(type)
+    kind, own = type[/\w+/], @unit.functions.map(&:name)
+    names = @unit.functions.select { |piece| (piece.source || piece.text).match?(/\b#{kind}\b/) }.map(&:name)
+    Tree.of(@unit, names).flat_map do |name, node|
+      calls, free = Syntax.new(node).body.then { |body| [body.calls, body.free.map(&:node)] }
+      calls.each_with_index.filter_map do |call, index|
+        next if own.include?(call.called) || !call.parts.first.bare.node.dig("referencedDecl", "type", "qualType").to_s.match?(/[(,] ?(?:const )?#{kind} \*/)
+
+        plain = call.type == "void" && call.given.size == 1 && free.any? { |one| one.equal?(call.node) } && calls.drop(index).any? { |later| leads?(later.called) }
+        plain ? call.called : abort("#{name} gives the settings to #{call.called} in a way that no rule reads")
+      end
+    end.uniq
+  end
+
+  def leads?(name, seen = [])
+    return true if name == @name
+    return false if name.nil? || seen.include?(name)
+
+    piece = @unit.functions.find { |one| one.name == name } or return false
+    (piece.source || piece.text)[/\{.*/m].scan(/\b(\w+)\s*\(/).flatten.uniq.any? { |inner| leads?(inner, seen << name) }
+  end
 
   def source = @source ||= @unit.text
 

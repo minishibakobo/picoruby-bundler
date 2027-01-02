@@ -37,9 +37,9 @@ class Native
       piece.text = piece.text.gsub(LOCAL) { "#{$1} = root_local(#{names.index($1)});" }
     end
     @context = context_of(units, functions.lazy.filter_map { |piece| piece.text[/\A[^{(]*\(\s*struct\s+(\w+)\s*\*/, 1] if bodies[piece.name] }.first)
-    @order = ordered(functions)
+    @lost = lost
+    @around = @starts.values.to_h { |name| [name, functions.select { |piece| piece.name != name && piece.text.match?(/\b#{name}\s*\(/) }.map(&:name)] }
     @receiver, @opening = callers
-    @order.reject! { |file| @rows.fetch(file, {}).any? && @starts[file] && lost[@starts[file]] }
   end
 
   def methods = @methods ||= @rows.keys.flat_map { |file| found(file, Ruby::Prism.parse_file(path(file)).value, nil, false) }
@@ -59,11 +59,21 @@ class Native
     node.compact_child_nodes.flat_map { |child| found(file, child, home, single) }
   end
 
+  def order=(begun)
+    homes = @starts.to_h { |file, name| [file, begun.find { |one| one == name || @around[name].include?(one) }] }
+    left = homes.reject { |_, name| name }.keys
+    abort("CRuby loads these and nothing that it begins does: #{left.map { |file| "#{file}.rb in #{@starts[file]}" }.join(", ")}") if left.any?
+
+    @order = homes.keys.sort_by { |file| begun.index(homes[file]) }.reject { |file| idle?(file) }
+  end
+
   def texts = @order.map { |file| [file, text(file)] }
 
   private
 
   def path(file) = File.join(@root, "#{file}.rb")
+
+  def idle?(file) = @rows[file].any? && @lost[@starts[file]]
 
   def context_of(units, kind)
     return unless kind
@@ -71,16 +81,6 @@ class Native
     alias_name = units.lazy.flat_map(&:pieces).filter_map { |item| item.text[/\Atypedef\s+struct\s+#{kind}\s+(\w+)\s*;/, 1] || (item.text[/\Atypedef\s+struct\s+#{kind}\s*\{.*\}\s*(\w+)\s*;/m, 1]) if item.kind == :type }.first
     units.flat_map(&:functions).filter_map { |item| item.text[/\A(?!static)[^{]*\b(?:struct\s+#{kind}|#{alias_name || kind})\s*\*\s*(\w+)\s*\(\s*void\s*\)/, 1] }.min
   end
-
-  def ordered(functions)
-    idle = functions.select { |piece| piece.text.match?(/\A[^{]*\{\s*\}\s*\z/) }.map(&:name)
-    calls = functions.map { |piece| piece.text.scan(/void\s+(\w+)\s*\(\s*void\s*\)\s*;\s*\1\s*\(\s*\)\s*;/).flatten }
-    calls.map { |list| (list - idle).filter_map { |name| known(name) } }.max_by(&:size).to_a.uniq
-  end
-
-  def known(name) = (name.split("_").each_index.map { |index| name.split("_").drop(index).join("_") }.find { |part| @rows[part] || rows?(part) })
-
-  def rows?(file) = File.file?(path(file)) && File.file?("#{path(file)}inc")
 
   def text(file)
     source = File.read(path(file), encoding: "UTF-8")
@@ -140,7 +140,7 @@ class Native
   end
 
   def callers
-    found = @order.flat_map { |file| calls(Ruby::Prism.parse_file(path(file)).value).filter_map { |node| mark(node, @rows.fetch(file, {}).keys) } }
+    found = @starts.keys.sort.reject { |file| idle?(file) }.flat_map { |file| calls(Ruby::Prism.parse_file(path(file)).value).filter_map { |node| mark(node, @rows.fetch(file, {}).keys) } }
     [:constant, :bare].map { |kind| found.filter_map { |own, word| word if own == kind }.tally.max_by(&:last)&.first }
   end
 

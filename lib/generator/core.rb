@@ -63,6 +63,8 @@ class Core
     units = kept
     Rules.build(@work)
     Start.add(units)
+    (@begun = Begun.new(units, machine)).open
+    @native.order = [*@begun.first, *@begun.later]
     shapes = Unit.preprocess(File.join(FIXED, "shapes.c"), flags)
     Indexed.new(units.map(&:last), machine.map(&:last)) { |kind, text| Answer.seen(Answer.shapes(shapes), kind, text) }
     tags = @tags = Casts.tags(units.map(&:last), base, made: true)
@@ -790,8 +792,8 @@ class Core
   end
 
   def ends(units, lost)
-    begun = Begun.new(units)
-    list, more = [begun.first, begun.later].map { |names| names & symbols(units.map(&:first), "T") }
+    warn("CRuby calls these beside what it begins, and the output does not: #{@begun.aside.join(" ")}") if @begun.aside.any?
+    list, more = @begun.made(symbols(units.map(&:first), "TW"))
     lacks, makes, turns, parts, tells, pairs = [LACK, MAKE, TURN, PART, TELL, PAIR].map { |mark| units.flat_map { |_, unit| unit.pieces.filter_map { |piece| piece.name if piece.kind == :variable && piece.name.to_s.start_with?(mark) } }.uniq.sort }
     abort("no method of CRuby asks #{@pairers.join(" ")}") if @pairers.any? && pairs.empty?
     ceded = Ceded.new(units.flat_map { |_, unit| unit.functions.filter_map(&:source) }, @picoruby.scripts)
