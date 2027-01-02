@@ -1,6 +1,6 @@
 Gem::Specification.new do |spec|
   spec.name = "bundler-picoruby"
-  spec.version = "0.1.0"
+  spec.version = "0.2.0"
   spec.summary = "Runs the RubyGems of a bundle on PicoRuby"
   spec.authors = ["minishibakobo"]
   spec.homepage = "https://github.com/minishibakobo/picoruby-bundler"
