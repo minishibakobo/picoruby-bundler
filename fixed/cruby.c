@@ -1727,6 +1727,20 @@ int ruby_stack_check(void) { side_stack_check(); return 0; }
 void root_lift(int count) { side_lift(count > 0 ? count + 1 : count - 1); }
 void rb_lastline_set(VALUE v) { side_scoped_set(SCOPED_LINE, outward(v)); }
 
+static int
+settled(word space, uint32_t name, int more)
+{
+    static struct { word space; uint32_t name; } *list;
+    static int count, room;
+    int i;
+    for (i = 0; !more && i < count; i++) if (list[i].space == space && list[i].name == name) return 1;
+    if (!more) return 0;
+    if (count == room) list = realloc(list, (room = room * 2 + 256) * sizeof(*list));
+    list[count].space = space;
+    list[count++].name = name;
+    return 1;
+}
+
 static VALUE
 class_at(VALUE outer, ID id, VALUE super, int module)
 {
@@ -1734,6 +1748,7 @@ class_at(VALUE outer, ID id, VALUE super, int module)
     uint32_t name = far_name(id);
     int held = side_constant_p(space, name, 1);
     made = BACK(AWAY(side_class_at(space, name, super ? outward(super) : nil, module)));
+    if (starting) settled(space, name, 1);
     if (!held) far_made(made);
     else if (starting && !side_variable_p(made, taken_mark()) && taken(made)) take(made);
     else if (starting && !taken(made)) side_variable_set(made, side_intern("__own__", 7), side_constant(KIND_TRUE));
@@ -2517,7 +2532,7 @@ VALUE rb_const_get_at(VALUE space, ID name) { return side_constant_p(outward(spa
 VALUE rb_const_get_from(VALUE space, ID name) { return rb_const_get(space, name); }
 int rb_const_defined(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 0) ? (int)Qtrue : (int)Qfalse; }
 
-int rb_const_defined_at(VALUE space, ID name) { return ((ready || !starting) && side_constant_p(outward(space), far_name(name), 1)) ? (int)Qtrue : (int)Qfalse; }
+int rb_const_defined_at(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 1) && (ready || !starting || settled(outward(space), far_name(name), 0)) ? (int)Qtrue : (int)Qfalse; }
 int rb_const_defined_from(VALUE space, ID name) { return side_constant_p(outward(space), far_name(name), 0) ? (int)Qtrue : (int)Qfalse; }
 
 static word brought;
@@ -2526,6 +2541,7 @@ void
 rb_const_set(VALUE space, ID name, VALUE val)
 {
     word v = outward(space), held = outward(val);
+    if (starting) settled(v, far_name(name), 1);
     if (starting && side_constant_p(v, far_name(name), 1)) {
         word old = side_constant_get(v, far_name(name));
         if (side_heir_p(old) && side_heir_p(held) && old != held) half_merge(held, old);
