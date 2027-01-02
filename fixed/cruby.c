@@ -403,6 +403,14 @@ extern const VALUE root_locks;
 
 static VALUE lent_mark;
 
+_Static_assert(sizeof(struct RString) - offsetof(struct RString, as.embed.ary) == ROOM_LEAST + 1, "the least room of a String");
+
+static void
+text_roomy(struct RString *str)
+{
+    if ((str->basic.flags & RSTRING_NOEMBED) && !(str->basic.flags & (RUBY_ELTS_SHARED | lent_mark)) && str->as.heap.ptr && str->as.heap.aux.capa < ROOM_LEAST) str->as.heap.aux.capa = ROOM_LEAST;
+}
+
 static void
 lend(void)
 {
@@ -541,10 +549,12 @@ text_close(struct view *view)
     else if (given && text_shared(view, &held, &bytes)) ;
     else if (heap && !shared && held.lent && bytes.place == held.place && bytes.length == held.length && bytes.reading == held.reading) ;
     else if (heap && !shared && !held.lent && bytes.place && bytes.place == held.place) {
+        text_roomy(str);
         bytes.room = str->as.heap.aux.capa;
         side_text_adopt(view->object, &bytes);
     }
     else if (heap && !shared && bytes.place && !(str->basic.flags & lent_mark) && !borrowed(bytes.place)) {
+        text_roomy(str);
         bytes.room = str->as.heap.aux.capa;
         side_text_adopt(view->object, &bytes);
     }
@@ -1081,6 +1091,7 @@ root_view(VALUE v, size_t size)
     }
     if (!view) view = view_open(v);
     else if (view->epoch != epoch) view_renew(view);
+    else if (view->born && view->kind == KIND_TEXT) text_roomy((struct RString *)BODY(view));
     if (size > view->size) absent_content(view->object);
     await(view);
     return (void *)BODY(view);
@@ -2865,9 +2876,11 @@ allocated(void *place)
     return place;
 }
 
-void *rb_gc_impl_malloc(void *space, size_t size, bool allowed) { return allocated(pages(size)); }
-void *rb_gc_impl_calloc(void *space, size_t size, bool allowed) { return memset(allocated(pages(size)), 0, size); }
-void *rb_gc_impl_realloc(void *space, void *place, size_t size, size_t held, bool allowed) { return allocated(resized(place, size)); }
+static size_t roomy(size_t size) { return size < ROOM_LEAST + 1 + ROOM_AFTER ? ROOM_LEAST + 1 + ROOM_AFTER : size; }
+
+void *rb_gc_impl_malloc(void *space, size_t size, bool allowed) { return allocated(pages(roomy(size))); }
+void *rb_gc_impl_calloc(void *space, size_t size, bool allowed) { return memset(allocated(pages(roomy(size))), 0, size); }
+void *rb_gc_impl_realloc(void *space, void *place, size_t size, size_t held, bool allowed) { return allocated(resized(place, roomy(size))); }
 
 static void
 freed_look(void *place)

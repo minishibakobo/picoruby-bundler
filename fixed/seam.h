@@ -12,6 +12,8 @@ enum kind {
 
 enum access { ACCESS_PUBLIC, ACCESS_PRIVATE, ACCESS_PROTECTED };
 
+#define ROOM_LEAST 15
+#define ROOM_AFTER 8
 #define READING_MOST 127
 #define READING_TEXT -1
 

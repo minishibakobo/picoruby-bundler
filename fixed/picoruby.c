@@ -368,17 +368,26 @@ static int lending;
 
 void side_text_lend(void) { lending = 1; }
 
+static char *
+text_room(const char *from, size_t length, size_t *room)
+{
+    char *place;
+    *room = length < ROOM_LEAST ? ROOM_LEAST : length;
+    place = mrb_malloc(mrb, *room + ROOM_AFTER);
+    if (length) memcpy(place, from, length);
+    memset(place + length, 0, *room + ROOM_AFTER - length);
+    return place;
+}
+
 static void
 text_settle(struct RString *str)
 {
-    size_t length = RSTR_EMBED_P(str) ? RSTR_EMBED_LEN(str) : 0;
-    char *place = mrb_malloc(mrb, length + 8);
-    memcpy(place, RSTR_EMBED_PTR(str), length);
-    memset(place + length, 0, 8);
+    size_t length = RSTR_EMBED_P(str) ? RSTR_EMBED_LEN(str) : 0, room;
+    char *place = text_room(RSTR_EMBED_PTR(str), length, &room);
     RSTR_SET_TYPE(str, NORMAL);
     str->as.heap.ptr = place;
     str->as.heap.len = length;
-    str->as.heap.aux.capa = length;
+    str->as.heap.aux.capa = room;
 }
 
 void
@@ -455,10 +464,9 @@ void
 side_text_copy(word v, const struct bytes *bytes)
 {
     struct bytes copy = *bytes;
-    copy.place = mrb_malloc(mrb, bytes->length + 8);
-    if (bytes->length) memcpy(copy.place, bytes->place, bytes->length);
-    memset(copy.place + bytes->length, 0, 8);
-    copy.room = bytes->length;
+    size_t room;
+    copy.place = text_room(bytes->place, bytes->length, &room);
+    copy.room = room;
     side_text_adopt(v, &copy);
 }
 

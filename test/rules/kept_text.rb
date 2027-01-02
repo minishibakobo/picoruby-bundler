@@ -67,3 +67,11 @@ RUBY
   static VALUE NAME(VALUE self, VALUE before, VALUE said, VALUE after) { return rb_sprintf("%s|%"PRIsVALUE"|%s|%"PRIsVALUE, StringValueCStr(before), said, StringValueCStr(after), said); }
   void Init_NAME(void) { rb_define_global_function("NAME", NAME, 3); }
 C
+
+Case.same("a text that C begins empty has the least room that it has on CRuby", <<~'RUBY')
+  at = Time.at(0).utc
+  ["", "%Y", "%Y-%m-%d %H:%M:%S %z", "%50Y", "aaaaa", "%F" * 30].each { |form| puts at.strftime(form) }
+  text = +""
+  40.times { |one| (text << "a") && one % 7 == 0 && text.prepend("b") }
+  puts text, "%s" % "", "ab".center(30), "".ljust(3).size, [""].pack("a20").size
+RUBY
