@@ -421,6 +421,22 @@ try("a keeper that was started by a relative path takes the new scripts as well"
   end
 end
 
+try("the checks wait for the commits that are still to come, and this is told") do |place|
+  commit = ->(text) { place.put("fixed/told", text) && place.git("-c", "user.name=a", "-c", "user.email=a@example.invalid", "commit", "-q", "-a", "-m", text) }
+  place.shell("git checkout -q -b later")
+  %w[second third].each(&commit)
+  place.shell("git update-ref refs/stand/next later && git checkout -q -")
+  ended = -> { Dir.glob(File.join(place.root, ".git", "stand", "*", "checks", "*", "{apps-run,unknown,repeat,entry}")).map { |file| File.read(file)[/^generator: (.*)/, 1] } }
+  kept(place) do
+    _, told = place.hook
+    expect("what was not run is told: #{told}", told.match?(/^not run: apps\/run unknown repeat entry, 2 commits/))
+    sleep(3)
+    expect("none began: #{ended.call}", ended.call.empty?)
+    place.shell("git -c user.name=a -c user.email=a@example.invalid cherry-pick later~1 later >/dev/null 2>&1")
+    expect("all ran on the last version: #{ended.call}", soon { ended.call.size == 4 } && ended.call.uniq.size == 1 && place.runs.last == "end third")
+  end
+end
+
 try("of two hooks at once one tells a result, and with the comparison that holds") do |place|
   place.hook
   place.put("fixed/told", "test")

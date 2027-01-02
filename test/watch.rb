@@ -10,6 +10,7 @@ class Watch
   PROGRAM = File.expand_path(__FILE__)
   LACKS = "Rails was not run: "
   CHECKS = %w[apps/run unknown repeat entry].freeze
+  NEXT = "refs/stand/next"
 
   def self.wait(seconds)
     ends = Process.clock_gettime(Process::CLOCK_MONOTONIC) + seconds
@@ -78,7 +79,9 @@ class Watch
 
   def kept? = File.open(File.join(held, "keeper"), File::RDWR | File::CREAT) { |file| !file.flock(File::LOCK_EX | File::LOCK_NB) }
 
-  def unchecked = text(Stand.result(digest = Made.here)).start_with?("stand: passed\n") && CHECKS.find { |one| !File.file?(ended_at(digest, one)) }
+  def unchecked = coming.zero? && text(Stand.result(digest = Made.here)).start_with?("stand: passed\n") && CHECKS.find { |one| !File.file?(ended_at(digest, one)) }
+
+  def coming = Open3.capture3("git", "-C", ROOT, "cherry", "HEAD", NEXT).first.lines.grep(/\A\+/).size
 
   def work
     yield state
@@ -211,6 +214,7 @@ class Watch
     lines = ["than before: #{farther(before["reached"], reached)}"]
     lines << "before: #{before["generator"]}" if before["generator"]
     lines << "files changed since: #{(before["files"].to_a - now.to_a | now.to_a - before["files"].to_a).map(&:first).uniq.sort.join(" ")}" if before["files"] && now
+    lines << "not run: #{CHECKS.join(" ")}, #{coming} commits of #{NEXT} come first" if coming.positive?
     lines + named(digest)
   end
 
