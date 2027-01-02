@@ -5,6 +5,7 @@ class Recipe
   PROGRAMS = "picoruby-bundler"
   NAMES = %w[MRB_USE_ALL_SYMBOLS MRB_USE_DEBUG_HOOK].freeze
   LOADER = File.expand_path("../../fixed/loader", __dir__)
+  ADDED = File.expand_path("../../mrbgems/*/mrbgem.rake", __dir__)
 
   def initialize(tree, cruby, library, names, flags, program = nil)
     @tree, @cruby, @library, @names, @flags, @program = tree, cruby, library, names, flags, program
@@ -31,7 +32,7 @@ class Recipe
         build.gems.each { |part| part.lazy_init = true if late.include?(part.name) }
 
         Rake::Task.define_task(#{PROGRAMS.dump} => [*build.bins, *build.gems.flat_map(&:bins)].uniq.map { |name| build.exefile(File.join(build.build_dir, "bin", name)) })
-        build.gem #{LOADER.dump}
+        #{[LOADER, *added].map { |place| "build.gem #{place.dump}" }.join("\n        ")}
         build.linker.flags << "-rdynamic" << #{@names.map { |name| "-Wl,-u,#{name}" }.join(" ").dump}
         at_exit { File.write(#{@flags.dump}, Dir.chdir(MRUBY_ROOT) { [build.cc.command, *build.cc.all_flags].join(" ") }) }
       end
@@ -51,6 +52,8 @@ class Recipe
   private
 
   def programs = parts.select { |part| part.runs && (@program.nil? || part.name.end_with?("-#{@program}")) }.map(&:name).uniq
+
+  def added = Dir.glob(ADDED).sort.map { |file| File.dirname(file) }
 
   def vm = Dir.glob(File.join(@tree, "**", "include", "mruby.h")).sort.first.then { |file| File.dirname(file, 2) }
 

@@ -40,3 +40,24 @@ Case.plain("in the source of CRuby and of PicoRuby all is found as before but th
   end
   Case.expect([], lost.reject { |_, rule, detail| ["C function defined", "name of C function"].include?(rule) && SYSTEM.include?(detail) })
 end
+
+Case.plain("an mrbgem written here may give what Ruby has, and may name no RubyGem, no line of PicoRuby and not who builds it") do |name|
+  Dir.mktmpdir do |room|
+    Dir.chdir(room) { system("git", "init", "-q", exception: true) }
+    put = ->(file, text) { FileUtils.mkdir_p(File.dirname(File.join(room, file))) && File.write(File.join(room, file), text) }
+    told = lambda do |file, text|
+      put.(file, text)
+      Repository.new(room, CRubyNames.new(rubygems: [name, "#{name}-two_three"]), PICORUBY, nil, SYSTEM).findings.select { |one| one.file == file }.map(&:rule).uniq.sort
+    ensure
+      FileUtils.rm_f(File.join(room, file))
+    end
+    kind = ObjectSpace.each_object(Class).select { |one| one.name&.match?(/\A[A-Z]\w*\z/) && CRUBY.module?(one.name) && one.instance_methods(false).grep(/\A[a-z]\w*\z/).any? }.sample
+    given = "class #{kind}\n  def #{kind.instance_methods(false).grep(/\A[a-z]\w*\z/).sample} = super\nend\n"
+    Case.expect(
+      [[], true, ["name of RubyGem"], ["name of RubyGem"], ["name of RubyGem"], ["name of the builder"]],
+      [told.("mrbgems/one/mrblib/one.rb", given), told.("lib/one.rb", given).include?("class or module reopened"),
+       told.("mrbgems/one/mrblib/one.rb", "#{given}p #{name.capitalize}::Error\n"), told.("mrbgems/one/mrblib/one.rb", "p #{name.capitalize}TwoThree\n"),
+       told.("mrbgems/one/README.md", "For #{name}.\n"), told.("mrbgems/one/mrblib/one.rb", "p \"picoruby-bundler\"\n")]
+    )
+  end
+end

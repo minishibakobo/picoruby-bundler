@@ -5,5 +5,5 @@ Gem::Specification.new do |spec|
   spec.authors = ["minishibakobo"]
   spec.homepage = "https://github.com/minishibakobo/picoruby-bundler"
   spec.license = "MIT"
-  spec.files = Dir.glob("{bin,fixed,lib}/**/*", base: __dir__).select { |file| File.file?(File.join(__dir__, file)) } + %w[LICENSE cruby.pin picoruby.pin plugins.rb]
+  spec.files = Dir.glob("{bin,fixed,lib,mrbgems}/**/*", base: __dir__).select { |file| File.file?(File.join(__dir__, file)) } + %w[LICENSE cruby.pin picoruby.pin plugins.rb]
 end

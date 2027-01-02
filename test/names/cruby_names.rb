@@ -34,6 +34,13 @@ class CRubyNames
 
   def module?(path) = @modules.include?(path)
 
+  def named_after_rubygem?(text)
+    @folded ||= @rubygems.to_set { |name| fold(name) }
+    !constant?(text) && !@ordinary.include?(text) && @folded.include?(fold(text))
+  end
+
+  def fold(text) = text.downcase.delete("-_")
+
   def rubygem?(text) = @rubygems.include?(text) && !@ordinary.include?(text)
 
   def function?(text) = @functions.include?(text)

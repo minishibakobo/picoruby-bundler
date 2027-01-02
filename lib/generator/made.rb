@@ -4,7 +4,7 @@ require_relative "pin"
 
 module Made
   ROOT = File.expand_path("../..", __dir__)
-  PARTS = %w[bin cruby.pin fixed lib picoruby.pin].freeze
+  PARTS = %w[bin cruby.pin fixed lib mrbgems picoruby.pin].freeze
   FILE = File.join("engine", "made").freeze
 
   module_function

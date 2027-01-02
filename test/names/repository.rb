@@ -9,6 +9,9 @@ require_relative "system_headers"
 class Repository
   RUBY = /\.(?:rb|rake|gemspec|ru|gembox)\z|(?:\A|\/)(?:Rakefile|Gemfile)\z/
   FIXED = %r{\Afixed/}
+  ADDED = %r{\Amrbgems/[^/]+/}
+  GIVEN = ["class or module reopened", "class or module changed", "constant defined", "method defined", "method overridden", "name compared", "name of C function", "name of class and method"].freeze
+  BUILDER = "picoruby-bundler"
   C = /\.(?:c|h|cc|cpp|inc|y)\z/
 
   def initialize(directory, cruby, picoruby, public, system)
@@ -53,6 +56,19 @@ class Repository
   end
 
   def scan(file, tree, facts)
+    return look(file, tree, facts) unless file.match?(ADDED) && readable?(file)
+
+    look(file, tree, facts).reject { |one| GIVEN.include?(one.rule) } + strangers(file)
+  end
+
+  def strangers(file)
+    text(file).each_line.with_index(1).flat_map do |line, number|
+      names = line.scan(/[A-Za-z]\w*(?:-\w+)*/).select { |word| @cruby.named_after_rubygem?(word) }
+      names.map { |word| Finding.new(file, number, "name of RubyGem", word) } + (line.include?(BUILDER) ? [Finding.new(file, number, "name of the builder", BUILDER)] : [])
+    end
+  end
+
+  def look(file, tree, facts)
     return [Finding.new(file, 1, "file that the check cannot read", "")] unless readable?(file)
 
     common = { file: file, cruby: @cruby, picoruby: @picoruby }
