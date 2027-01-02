@@ -68,3 +68,12 @@ Case.plain("a file that a build lacks ends the build") do |name|
   end
   Case.expect([1, true], [tries, told])
 end
+
+Case.plain("the language of the caller does not change what the generator reads") do |name|
+  Dir.mktmpdir do |room|
+    File.write(File.join(room, name), "\u3042")
+    script = "require #{File.expand_path("../../lib/generator", __dir__).dump}; zone = Zone.new(*ARGV.first(2)); zone.enter; text = File.read(ARGV.last); puts [text.encoding, text.size, Open3.capture2(\"cat\", ARGV.last).first.size]"
+    told = %w[C C.UTF-8].map { |language| Open3.capture2e({ "LC_ALL" => language, "LANG" => nil }, RbConfig.ruby, "-ropen3", "-e", script, File.join(room, "work"), File.join(room, "output"), File.join(room, name)).first }
+    Case.expect(["UTF-8\n1\n1\n"] * 2, told)
+  end
+end

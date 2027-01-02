@@ -28,6 +28,7 @@ class Zone
     held = ENV.to_h.slice(*PASSED)
     path = [File.dirname(RbConfig.ruby), held["PATH"]].compact.join(File::PATH_SEPARATOR)
     ENV.replace(held.merge("PATH" => path, "HOME" => home, "LANG" => "C.UTF-8", "SOURCE_DATE_EPOCH" => "0"))
+    Encoding.default_external = Encoding::UTF_8
   end
 
   def rubygem(room, compiler)
